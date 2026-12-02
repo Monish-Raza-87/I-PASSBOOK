@@ -452,6 +452,9 @@ r.ok('index.html ships the pane with an empty body',
   // The first frame is the file picker, written by app.js. Anything baked in here
   // would be a second source for the same screen.
   /<div id="log-body" class="log-body"><\/div>/.test(html));
+r.ok('the analyser reads IR evidence through the signed-in backend, never a public Drive link',
+  /action=listIREvidence/.test(appSrc) && /action=getIREvidenceFile/.test(appSrc) &&
+  /function readLogFromIR/.test(appSrc) && /function loadLogIREvidence/.test(appSrc));
 r.ok('its nav item is a plain hash link with an empty icon span',
   /<a class="nav-item" id="nav-log" href="#\/log"/.test(html) &&
   /id="nav-log"[\s\S]{0,140}<span class="nav-icon" aria-hidden="true"><\/span>/.test(html));
@@ -575,6 +578,31 @@ r.ok('...and only the findings whose message HAS numbers get a jump',
     const html = bodyHTML();
     return /data-jump="VIBE"/.test(html) && /data-jump="RCOU"/.test(html) &&
       !/data-jump="ERR"/.test(html);
+  })());
+
+// ── The optional IR, and its evidence folder ─────────────────────────────────
+// The owner, 2026-12-02: a log already filed under By ID/IRxxx should be readable
+// here without downloading it first and uploading it again. The IR is OPTIONAL —
+// a standalone file still works — and choosing one offers only the .bin/.log/.tlog
+// files the backend lists for that ticket.
+r.ok('the analyser offers an OPTIONAL working IR, and its evidence files when chosen',
+  (() => {
+    L.logState.irNumber = 'IR470';
+    L.logState.irFiles = [{ id: 'file-1', name: 'flight.bin', size: 4096 }];
+    L.logState.irFilesBusy = false;
+    L.logState.irFilesError = '';
+    L.renderLog();
+    const html = bodyHTML();
+    return /id="log-ir"/.test(html) && /optional/i.test(html) &&
+      /id="log-ir-file"/.test(html) && /flight\.bin/.test(html) &&
+      /id="log-read-ir"/.test(html) && /Read from IR folder/.test(html);
+  })(), bodyHTML().slice(0, 400));
+r.ok('...and with no IR chosen it shows no file picker, so a device file is still the default',
+  (() => {
+    L.logState.irNumber = '';
+    L.logState.irFiles = [];
+    L.renderLog();
+    return !/id="log-ir-file"/.test(bodyHTML());
   })());
 
 r.ok('the pushed Summary is prose a human can read, not a dump of the report',

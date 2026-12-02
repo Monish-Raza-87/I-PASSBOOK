@@ -761,8 +761,9 @@ r.ok('on a PHONE the dashboard takes the screen and the list gets out of the way
   return listGone && paneOn && back && listBack;
 })());
 r.ok('...and the dashboard can be left again, on the phone', (() => {
-  // The back button is wired to goIndex(), so "shown" has to mean "goes somewhere".
-  return /backBtn\.addEventListener\('click'[\s\S]{0,80}goIndex\(\)/.test(appCode);
+  // The back button is wired to the router, so "shown" has to mean "goes somewhere".
+  // It now checks the Insights origin first, then falls through to goIndex().
+  return /backBtn\.addEventListener\('click'[\s\S]{0,700}?goIndex\(\)/.test(appCode);
 })());
 r.ok('every view marks its nav item, so a tap is never a silent no-op', (() => {
   // `.nav-item.active` had a rule in base.css and no code ever applied it: tapping
@@ -844,16 +845,17 @@ r.ok('the back button answers to the pane that OWNS the screen, and to the fold 
   // the arrow was invisible on desktop whatever this line said. Asserted as an absence
   // in the stylesheet below, because the rule coming back would silently undo this.
   /backBtn\.style\.display\s*=\s*listHidden \? 'block' : 'none';/.test(appCode) &&
-  /const listHidden\s*=\s*detail \? true : \(full && !desktop\);/.test(appCode) &&
+  /const listHidden\s*=\s*detail \|\| log \? true : \(full && !desktop\);/.test(appCode) &&
   /const full\s*=\s*detail \|\| insights \|\| log \|\| faq \|\| setup;/.test(appCode) &&
   !/#back-btn\s*\{[^}]*!important/.test(baseCode),
   (appCode.match(/backBtn\.style\.display[^\n]*/) || [''])[0]);
 // …and the list-hidden rule itself: a ticket takes the whole row on desktop, and the
 // three panes that are NOT tickets keep the split that smoke-ui pins by name above.
-r.ok('a maximised ticket takes the whole row, and only a ticket does',
+r.ok('a maximised ticket and the analyser take the whole row; the other panes keep the split',
+  /const listHidden\s*=\s*detail \|\| log \? true : \(full && !desktop\);/.test(appCode) &&
   !/const listHidden\s*=\s*[^\n]*\binsights\b/.test(appCode) &&
-  !/const listHidden\s*=\s*[^\n]*\blog\b/.test(appCode) &&
-  !/const listHidden\s*=\s*[^\n]*\bfaq\b/.test(appCode));
+  !/const listHidden\s*=\s*[^\n]*\bfaq\b/.test(appCode) &&
+  !/const listHidden\s*=\s*[^\n]*\bsetup\b/.test(appCode));
 r.ok('...and no stylesheet still tries to hide the back arrow with !important',
   !/#back-btn\s*\{[^}]*!important/.test(baseCode) &&
   /#back-btn\s*\{\s*display:\s*none;/.test(baseCode));
@@ -1087,7 +1089,7 @@ r.ok('every lowercase survivor is a deliberate identifier', (() => {
   // deliberate exception as `goTicket` — this is the code's word for the thing, not
   // the screen's, which says IR everywhere. Anything else added here is a rename
   // that did not finish.
-  const allowed = /nav-tickets|#\/tickets|TICKET_(TYPES|PRIORITIES)|goTicket|litTicket|applyTicketMark|'tickets?'|name: 'ticket'/;
+  const allowed = /nav-tickets|#\/tickets|TICKET_(TYPES|PRIORITIES)|goTicket|litTicket|applyTicketMark|openInsightsTicket|'tickets?'|name: 'ticket'/;
   const bad = appCode.split('\n').filter(l => /ticket/i.test(l) && !allowed.test(l));
   return bad.length === 0;
 })(), appCode.split('\n').filter(l => /ticket/i.test(l)).slice(0, 8));
@@ -1239,10 +1241,11 @@ r.ok('the Overview panel gets its own listeners — it is outside #sections-wrap
 r.ok('the guard is on BOTH ways home — the title and the Back button — and on neither twice',
   (() => {
     const guarded = appCode.match(/if \(confirmLeaveIR\(\)\) goIndex\(\)/g) || [];
-    const back = /backBtn\.addEventListener\('click', \(\) => \{ if \(confirmLeaveIR\(\)\) goIndex\(\); \}\)/.test(appCode);
+    const back = /backBtn\.addEventListener\('click'[\s\S]{0,700}?confirmLeaveIR\(\)[\s\S]{0,700}?goIndex\(\)/.test(appCode);
     const home = /bindHomeLink\(headerTitle\)/.test(appCode);
-    // Back button, title click, title keydown = three call sites, no more.
-    return guarded.length === 3 && back && home;
+    // Title click + title keydown are the two `if (confirmLeaveIR()) goIndex()` sites;
+    // the Back button's guard is the third way home and is matched separately.
+    return guarded.length === 2 && back && home;
   })(), (appCode.match(/.*confirmLeaveIR.*/g) || []).map(l => l.trim()));
 r.ok('goIndex itself is NOT guarded — a redirect must never raise a prompt',
   (() => {
@@ -2121,6 +2124,13 @@ r.ok('...and when it is set it is a Google web client ID, not a deployment URL',
 r.ok('the Setup tab routes through goSetup() and refuses the anchor default',
   /function wireSetupNav\(\)[\s\S]{0,400}?e\.preventDefault\(\);[\s\S]{0,60}?goSetup\(\);/.test(appCode) &&
   /wireSetupNav\(\);/.test(appCode));
+// The analyser needs the width more than it needs the list, and its IR is now an
+// optional CHOICE inside the pane. Insights keeps the list, but it is the dashboard's
+// filtered rows — see smoke-insights for the behaviour.
+r.ok('the analyser takes the whole row, and Insights keeps a list for its own rows',
+  /const listHidden = detail \|\| log \? true/.test(appCode) &&
+  /function renderInsightsList\(rows\)/.test(appCode) &&
+  /renderInsightsList\(allIRs\.filter\(ir => insightsMatches\(ir, f\)\)\)/.test(appCode));
 
 // ── The harness itself ────────────────────────────────────────────────────────
 r.head('the stub DOM is faithful enough for these assertions to be able to fail');

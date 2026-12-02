@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v166';
+const APP_VERSION = 'v167';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -5019,7 +5019,13 @@ function renderLayout() {
   // three other panes keep their desktop split — the dashboard deliberately sits beside
   // the list, and that is pinned by name in smoke-ui.mjs — because an IR is a THING you
   // are working on and they are views OF the list.
-  const listHidden = detail ? true : (full && !desktop);
+  const listHidden = detail || log ? true : (full && !desktop);
+  // The Insights head names the list as "IRs in this view" and replaces the
+  // ordinary toolbar, which would otherwise offer a SECOND set of filters that
+  // the dashboard numbers do not read. CSS does the hiding; this writes the
+  // `hidden` attribute so a reader without the stylesheet still gets the state.
+  const insightsListHead = document.getElementById('insights-list-head');
+  if (insightsListHead) insightsListHead.hidden = !insights;
   // A full-width view owns the whole row, so there is nothing left to fold into a
   // rail — and folding it there WOULD strand the user, because the rail would
   // replace the board or the grid and the detail pane behind it has no ticket in it.
@@ -5142,6 +5148,15 @@ function goTicket(irNumber) {
   const hash = '#/tickets/' + encodeURIComponent(irNumber);
   if (location.hash === hash) { handleRoute(); return; }
   location.hash = hash;
+}
+
+// Opening a ticket FROM the Insights list. The flag is what makes Back return to
+// the filtered dashboard rather than to the ordinary list — otherwise the reader
+// loses the filters they just built and has to rebuild them to see the next one.
+let _returnToInsights = false;
+function openInsightsTicket(irNumber) {
+  _returnToInsights = true;
+  goTicket(irNumber);
 }
 
 /* ══ THE IR DOCK ═════════════════════════════════════════════════════════
@@ -7868,8 +7883,13 @@ function signOut() {
 // ─── MASTER INDEX ────────────────────────────────────────────────────────────
 function showIndex() {
   currentView = 'index';
+  // Coming back from Insights must repaint the ORDINARY list: while Insights was
+  // on screen the list was showing the dashboard's filtered rows. `_returnToInsights`
+  // is cleared here because arriving at the list is the end of that errand.
+  _returnToInsights = false;
   renderLayout();
   headerTitle.textContent = tFloor('app.name', 'I-PASSBOOK');
+  if (allIRs.length) applyListFilters();
 }
 
 // ─── THE CUSTOMER DOOR ────────────────────────────────────────────────────────
@@ -9455,11 +9475,33 @@ const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
 // settled, so the pane is always painted from a list that has already arrived. The
 // stale-filter reset below simply happens when the pane is shown rather than while it
 // is hidden, which is the moment it can be seen at all.
+function renderInsightsList(rows) {
+  const head = document.getElementById('insights-list-head');
+  const count = document.getElementById('insights-list-count');
+  if (head) head.hidden = false;
+  if (count) {
+    count.textContent = rows.length + ' of ' + allIRs.length +
+      ' IR' + (allIRs.length === 1 ? '' : 's');
+  }
+  // A state poll repaints the dashboard; without this the list would jump back to
+  // the top every 90 seconds while the reader is scrolled down it.
+  const y = irList ? irList.scrollTop : 0;
+  renderIRList(rows);
+  if (irList) irList.scrollTop = y;
+}
+
 function renderInsights() {
   if (currentView !== 'insights') return;
   const body = document.getElementById('insights-body');
   if (!body) return;
-  if (!allIRs.length) { body.innerHTML = INSIGHTS_SKELETON; return; }
+  if (!allIRs.length) {
+    body.innerHTML = INSIGHTS_SKELETON;
+    const head = document.getElementById('insights-list-head');
+    if (head) head.hidden = false;
+    const count = document.getElementById('insights-list-count');
+    if (count) count.textContent = '';
+    return;
+  }
 
   const fx = insightsFacets(allIRs);
   const f  = insightsFilters;
@@ -9478,6 +9520,11 @@ function renderInsights() {
 
   const sum = insightsSummary(allIRs, f);
   const filtered = sum.matched !== sum.total;
+  // THE LIST BESIDE THE DASHBOARD IS THE DASHBOARD'S OWN ROWS. It reads the same
+  // predicate every count and chart reads, so a number and the list under it can
+  // never name different tickets. This is also the answer to the owner's 2026-12-02
+  // report: the stats changed with a filter but there was nothing to click.
+  renderInsightsList(allIRs.filter(ir => insightsMatches(ir, f)));
 
   // Everything the charts draw comes from these, so they are computed ONCE per
   // render and shared. `now` is read once here rather than inside each helper,
@@ -10458,6 +10505,7 @@ function showSetup() {
 
 function showInsights() {
   currentView = 'insights';
+  _returnToInsights = false;
   renderLayout();
   headerTitle.textContent = tFloor('nav.insights', 'Insights');
   // The pane renders from whatever is in memory; handleRoute() is what waits for
@@ -10660,6 +10708,10 @@ const LOG_TARGET_KEY = 'ipassbook.log.target';
 // never disagree about what is on screen.
 const logState = {
   target:    '',      // IR number the report will be pushed into
+  irNumber:  '',      // optional "working on" IR — its folder supplies log files
+  irFiles:   [],      // .bin/.log/.tlog in that IR's By ID folder
+  irFilesBusy: false,
+  irFilesError: '',
   model:     '',      // airframe the log is scored AS — see logRules()
   fileName:  '',
   fileSize:  0,
@@ -11060,6 +11112,94 @@ function logTargetSelectHTML() {
     </select>`;
 }
 
+// The OPTIONAL "working on" IR. It is deliberately separate from the push target:
+// reading a log and writing a report are two decisions, and a person may analyse a
+// log for one ticket while the result belongs on another. Choosing an IR here also
+// preselects the push target, because the common case is that they are the same.
+function logWorkingIRSelectHTML() {
+  const known = allIRs.some(ir => ir.irNumber === logState.irNumber);
+  const orphan = logState.irNumber && !known
+    ? `<option value="${escHtml(logState.irNumber)}" selected>${escHtml(logState.irNumber)} (not in the list)</option>` : '';
+  return `<select id="log-ir" class="form-input" aria-label="IR you are working on (optional)">
+      <option value=""${logState.irNumber ? '' : ' selected'}>No IR — just read a file</option>
+      ${orphan}
+      ${allIRs.map(ir => `<option value="${escHtml(ir.irNumber)}"${ir.irNumber === logState.irNumber ? ' selected' : ''}>${escHtml(ir.irNumber)} · ${escHtml(ir.droneId || 'no drone id')}</option>`).join('')}
+    </select>`;
+}
+
+function logIREvidenceHTML() {
+  if (!logState.irNumber) return '';
+  if (logState.irFilesBusy) {
+    return `<p class="log-note">Looking in ${escHtml(logState.irNumber)}'s evidence folder…</p>`;
+  }
+  if (logState.irFilesError) {
+    return `<p class="log-note">${escHtml(logState.irFilesError)}</p>`;
+  }
+  if (!logState.irFiles.length) {
+    return `<p class="log-note">No .bin, .log or .tlog files are filed under ${escHtml(logState.irNumber)} yet.</p>`;
+  }
+  return `<div class="log-actions">
+      <select id="log-ir-file" class="form-input" aria-label="Evidence file from this IR">
+        ${logState.irFiles.map(f => `<option value="${escHtml(f.id)}">${escHtml(f.name)} · ${escHtml(logBytes(f.size))}</option>`).join('')}
+      </select>
+      <button type="button" class="btn" id="log-read-ir">Read from IR folder</button>
+    </div>`;
+}
+
+async function loadLogIREvidence(irNumber) {
+  logState.irFiles = [];
+  logState.irFilesError = '';
+  logState.irFilesBusy = true;
+  renderLog();
+  try {
+    const res = await fetch(`${CONFIG.GAS_URL}?action=listIREvidence&irNumber=${encodeURIComponent(irNumber)}`)
+      .then(r => r.json());
+    if (logState.irNumber !== irNumber) return;        // the reader moved on
+    if (!res || res.status !== 'ok') throw new Error((res && res.message) || 'Could not read that IR folder.');
+    logState.irFiles = res.files || [];
+  } catch (e) {
+    if (logState.irNumber === irNumber) logState.irFilesError = (e && e.message) || 'Could not read that IR folder.';
+  } finally {
+    if (logState.irNumber === irNumber) {
+      logState.irFilesBusy = false;
+      renderLog();
+    }
+  }
+}
+
+async function readLogFromIR() {
+  const ir = logState.irNumber;
+  const sel = document.getElementById('log-ir-file');
+  const fileId = sel && sel.value;
+  if (!ir || !fileId) return;
+  logState.busy = true;
+  logState.progress = 0;
+  logState.error = '';
+  logState.report = null;
+  renderLog();
+  try {
+    const res = await fetch(`${CONFIG.GAS_URL}?action=getIREvidenceFile&irNumber=${encodeURIComponent(ir)}&fileId=${encodeURIComponent(fileId)}`)
+      .then(r => r.json());
+    if (!res || res.status !== 'ok' || !res.base64) {
+      throw new Error((res && res.message) || 'That file could not be read from the IR folder.');
+    }
+    const binary = atob(res.base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const name = res.name || 'evidence.bin';
+    const type = res.mimeType || 'application/octet-stream';
+    let file;
+    try { file = new File([bytes], name, { type: type }); }
+    catch (_) { file = new Blob([bytes], { type: type }); file.name = name; }
+    logState.busy = false;
+    await analyseLogFile(file);
+  } catch (e) {
+    logState.busy = false;
+    logState.error = (e && e.message) || 'That file could not be read from the IR folder.';
+    renderLog();
+  }
+}
+
 function renderLog() {
   const body = document.getElementById('log-body');
   if (!body) return;
@@ -11080,8 +11220,20 @@ function renderLog() {
   // The airframe sits ABOVE the file on purpose: the limits are applied during the
   // read, so a picker underneath the result would be a control that changes nothing
   // until the log is read a second time.
+  //
+  // BEFORE the upload: the optional IR. Its folder is where the log usually already
+  // is, so the reader can pick the ticket first and read the file in place.
   parts.push(`<div class="insights-block">
-    <h3 class="insights-h">Flight log (.bin)</h3>
+    <h3 class="insights-h">Working on an IR <span class="log-optional">optional</span></h3>
+    <div class="log-actions">
+      ${logWorkingIRSelectHTML()}
+    </div>
+    <p class="log-note">Pick an IR to read a .bin, .log or .tlog already filed in its By ID folder — no download and re-upload. Leave it on “No IR” to read a file from this device only.</p>
+    ${logIREvidenceHTML()}
+  </div>`);
+
+  parts.push(`<div class="insights-block">
+    <h3 class="insights-h">Flight log from this device (.bin)</h3>
     <div class="log-actions">
       <label class="log-note" for="log-model">Airframe</label>
       ${logModelSelectHTML()}
@@ -11412,6 +11564,21 @@ if (logView) {
       renderLog();
       return;
     }
+    if (t.id === 'log-ir') {
+      logState.irNumber = t.value || '';
+      logState.irFiles = [];
+      logState.irFilesError = '';
+      // The working IR is the common push target; preselect it so the report's
+      // destination is not a second decision the reader has to remember.
+      if (logState.irNumber) {
+        logState.target = logState.irNumber;
+        try { localStorage.setItem(LOG_TARGET_KEY, logState.target); } catch (_) { /* private mode */ }
+        loadLogIREvidence(logState.irNumber);
+      } else {
+        renderLog();
+      }
+      return;
+    }
     if (t.id === 'log-model') {
       logState.model = t.value || '';
       try { localStorage.setItem(LOG_MODEL_KEY, logState.model); } catch (_) { /* private mode */ }
@@ -11432,6 +11599,7 @@ if (logView) {
     const t = e.target;
     if (!t || !t.closest) return;
     if (t.closest('#log-clear')) { resetLog(); return; }
+    if (t.closest('#log-read-ir')) { readLogFromIR(); return; }
     if (t.closest('#log-push')) { pushLogToIR(); return; }
     if (t.closest('#log-limits')) { openAnalyserLimitsModal(); return; }
     const at = t.closest('[data-jump]');
@@ -12128,6 +12296,11 @@ function renderIRList(records) {
     return;
   }
 
+  // On the Insights pane a row opens the FULL ticket, not the dock: the dock is a
+  // glance over the list you are already in, while these rows are the answer to
+  // "which tickets made that number?" and the next act is to work on one. The
+  // ordinary list keeps the dock it has always had.
+  const opener = currentView === 'insights' ? 'openInsightsTicket' : 'openDock';
   irList.innerHTML = sheetGapNote() + records.map(ir => {
     const owner = ir.assigneeName || ir.assignee || '';
     // Stage 3 and Stage 4, read off the merged record. Both are no-ops when the
@@ -12163,7 +12336,7 @@ function renderIRList(records) {
       age ? escHtml(ageLabel(age)) + (late ? ' · overdue' : '') : '',
     ].filter(Boolean).join(' · ');
     return `
-    <div class="ir-card animate-slide-up${litTicket() === ir.irNumber ? ' is-selected' : ''}" data-id="${escJsAttr(ir.irNumber)}" onclick="openDock('${escJsAttr(ir.irNumber)}')">
+    <div class="ir-card animate-slide-up${litTicket() === ir.irNumber ? ' is-selected' : ''}" data-id="${escJsAttr(ir.irNumber)}" onclick="${opener}('${escJsAttr(ir.irNumber)}')">
       <div class="ir-card-main">
         <div class="ir-title-row">
           <span class="ir-title">${escHtml(ir.irNumber)}</span>
@@ -14426,7 +14599,16 @@ function closeLegacyModal() {
 // guard lives HERE and on the title, never inside goIndex() — goIndex is also the
 // programmatic route (an unknown hash, the legacy deep link), and a prompt in the
 // middle of a redirect would be a bug, not a safeguard.
-backBtn.addEventListener('click', () => { if (confirmLeaveIR()) goIndex(); });
+backBtn.addEventListener('click', () => {
+  if (!confirmLeaveIR()) return;
+  if (_returnToInsights) {
+    _returnToInsights = false;
+    if (location.hash === '#/insights') handleRoute();
+    else location.hash = '#/insights';
+    return;
+  }
+  goIndex();
+});
 
 // The product name is the way home from anywhere. It was a plain label; nothing
 // about it said so. Same guard as the Back button.

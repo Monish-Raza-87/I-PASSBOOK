@@ -460,6 +460,28 @@ r.ok('the match line reports the real numbers', /<strong>7<\/strong> of 7/.test(
   (painted.match(/insights-total[\s\S]{0,180}/) || [''])[0]);
 r.ok('the undated rows are disclosed rather than silently excluded',
   /carry no readable date/.test(painted), (painted.match(/insights-note[^<]*/) || [''])[0]);
+
+// ── The list beside the dashboard IS the dashboard's rows ─────────────────────
+// The owner, 2026-12-02: the stats changed with a filter but there was nothing to
+// click. The list is filtered by the SAME predicate every number uses, so a count
+// and the rows under it can never name different tickets.
+r.head('the IR list beside Insights follows the Insights filters');
+T.insightsFilters = Object.assign({}, ALL_ON, { model: 'SIGMA 100' });
+T.renderInsights();
+const insList = byId.get('ir-list').innerHTML;
+const expectRows = FIXTURE.filter(ir => T.insightsMatches(ir, T.insightsFilters)).map(ir => ir.irNumber);
+r.ok('...and paints exactly the IRs the filter matches',
+  expectRows.length === 2 &&
+  expectRows.every(ir => insList.indexOf('data-id="' + ir + '"') >= 0) &&
+  insList.indexOf('data-id="IRb"') < 0,
+  { expectRows, shown: (insList.match(/data-id="[^"]+"/g) || []) });
+r.ok('...and the head states how many of the whole list are showing',
+  /2 of 7/.test(byId.get('insights-list-count').textContent || ''),
+  byId.get('insights-list-count').textContent);
+r.ok('...and a row opens the full ticket, not the glance dock',
+  /onclick="openInsightsTicket\('IRa'\)"/.test(insList),
+  (insList.match(/onclick="[^"]+"/) || [''])[0]);
+T.insightsFilters = Object.assign({}, ALL_ON);
 r.ok('the REPAIR breakout lists all nine sub-categories, each in the house style',
   T.REPAIR_SUBCATEGORIES.every(k => painted.includes(T.subCategoryLabel(k))));
 // The keys are ALL CAPS because they are keys, and the chips beside them are the

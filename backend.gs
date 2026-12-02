@@ -336,7 +336,12 @@ var CONFIG = {
   //      customer), resolved under the owner's "By ID" folder. Additive and safe on an
   //      older frontend, but it IS a response-shape change, so it is bumped here.
   //      `setByIdFolder` and the two audits are editor-run and add no route.
-  API_VERSION: 28,
+  // 29 = THE LOG ANALYSER READS FROM THE IR FOLDER. `listIREvidence` and
+  //      `getIREvidenceFile` are staff-only reads under `By ID/IRxxx`, so the
+  //      analyser can read a .bin/.log/.tlog already filed against a ticket
+  //      instead of downloading it and uploading it again. Additive, but a new
+  //      action set, so it is bumped.
+  API_VERSION: 29,
 
   // The ONE admin. Admins bypass every permission check and are the only accounts
   // that can provision people, set department grants or reset passwords. Must
@@ -666,6 +671,68 @@ function byIdIRFolderId(irNumber) {
 function byIdIRFolderUrl(irNumber) {
   var id = byIdIRFolderId(irNumber);
   return id ? 'https://drive.google.com/drive/folders/' + id : '';
+}
+
+// ── THE LOG ANALYSER READS THE TICKET'S OWN FOLDER ───────────────────────────
+// The owner, 2026-12-02: a log already filed under `By ID/IRxxx` should be
+// readable in the analyser without downloading it first and uploading it again.
+// Both reads are STAFF-ONLY and both are scoped to one IR's folder: a caller
+// cannot name a file from another ticket, and the folder id is resolved from the
+// IR rather than from the request.
+//
+// Only the three extensions the analyser can open are listed, so the picker is
+// not a file browser for a customer's photographs.
+var IR_LOG_FILE_RE = /\.(bin|log|tlog)$/i;
+var IR_LOG_MAX_BYTES = 20 * 1024 * 1024;
+
+function listIREvidenceFiles(irNumber, authEmail) {
+  refuseCustomer(getEffectiveAccess(authEmail), 'the evidence folder');
+  var ir = normalizeIRNumber(irNumber);
+  if (!ir) throw new Error('Which IR? Expected the form IR409.');
+  var folderId = byIdIRFolderId(ir);
+  if (!folderId) return { status: 'ok', irNumber: ir, files: [] };
+  var folder = DriveApp.getFolderById(folderId);
+  var out = [];
+  var it = folder.getFiles();
+  while (it.hasNext()) {
+    var f = it.next();
+    var name = f.getName();
+    if (!IR_LOG_FILE_RE.test(name)) continue;
+    out.push({
+      id: f.getId(),
+      name: name,
+      size: f.getSize(),
+      mimeType: f.getMimeType(),
+      updatedAt: f.getLastUpdated().getTime()
+    });
+  }
+  out.sort(function (a, b) { return b.updatedAt - a.updatedAt || a.name.localeCompare(b.name); });
+  return { status: 'ok', irNumber: ir, files: out.slice(0, 50), apiVersion: CONFIG.API_VERSION };
+}
+
+function getIREvidenceFile(fileId, irNumber, authEmail) {
+  refuseCustomer(getEffectiveAccess(authEmail), 'the evidence folder');
+  var ir = normalizeIRNumber(irNumber);
+  if (!ir) throw new Error('Which IR? Expected the form IR409.');
+  var id = String(fileId || '').trim();
+  if (!/^[-\w]{25,}$/.test(id)) throw new Error('Which file?');
+  var folderId = byIdIRFolderId(ir);
+  if (!folderId) throw new Error('No evidence folder exists for ' + ir + ' yet.');
+  var file = DriveApp.getFileById(id);
+  if (!IR_LOG_FILE_RE.test(file.getName())) {
+    throw new Error('That file is not a .bin, .log or .tlog.');
+  }
+  if (!fileIsUnderFolder(file, folderId)) {
+    throw new Error('That file is not in ' + ir + "'s folder.");
+  }
+  if (file.getSize() > IR_LOG_MAX_BYTES) {
+    throw new Error('That file is larger than 20 MB, which is more than the analyser can read here.');
+  }
+  return {
+    status: 'ok', irNumber: ir, name: file.getName(), mimeType: file.getMimeType(),
+    base64: Utilities.base64Encode(file.getBlob().getBytes()),
+    apiVersion: CONFIG.API_VERSION
+  };
 }
 
 // ── THE APP-OWNED IR REGISTRY ────────────────────────────────────────────────
@@ -5123,6 +5190,11 @@ function doGet(e) {
       getPortalActivity: function () { return getPortalActivity(email); },
       listIRs:       function () { return listIRs(email); },
       getPassbook:   function () { return getPassbook(e.parameter.irNumber, email); },
+      // The analyser's optional IR picker: the log files already in that
+      // ticket's By ID folder, and the bytes of one of them. Staff-only, and
+      // scoped to the IR's own folder inside each function.
+      listIREvidence: function () { return listIREvidenceFiles(e.parameter.irNumber, email); },
+      getIREvidenceFile: function () { return getIREvidenceFile(e.parameter.fileId, e.parameter.irNumber, email); },
       getAuditLog:   function () { return getAuditLog(e.parameter.irNumber, e.parameter.limit, e.parameter.fieldId, email); },
       // The ticket's own correspondence, read live from the email crawl's tab in the
       // intake spreadsheet. Context, not content: nobody edits a mail here, so it is

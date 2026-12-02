@@ -115,9 +115,10 @@ r.head('the owner\'s security decisions');
 // below are about the two things that are invisible until they are wrong — that a
 // customer's company is always the session's and never the body's, and that a rating is
 // only taken on a ticket that is actually closed.
-r.ok('API_VERSION is 28, customer feedback and the portal writes are routed',
-  /API_VERSION:\s*28\b/.test(code) && /submitFeedback:\s*function/.test(code) &&
-  /getPortalActivity: function/.test(code) && /signAcknowledgement:function/.test(code),
+r.ok('API_VERSION is 29, and the analyser\'s IR-folder reads are routed',
+  /API_VERSION:\s*29\b/.test(code) && /submitFeedback:\s*function/.test(code) &&
+  /getPortalActivity: function/.test(code) && /signAcknowledgement:function/.test(code) &&
+  /listIREvidence:\s*function/.test(code) && /getIREvidenceFile:/.test(code),
   (code.match(/API_VERSION:[^\n]*/) || [''])[0]);
 r.ok('a per-IR reporter correction exists and is keyed by the ticket',
   /kind === 'person-ir'/.test(code) && /'person:ir:'/.test(code));
@@ -1909,15 +1910,17 @@ r.ok('the seed derives its names from the live sheet, and hard-codes none',
   !/\b(Pvt|Private|Limited|LLP|Industries|Technologies)\b/.test(fnBody('seedCompanies')));
 
 // ─── the doors with no per-record ACL ────────────────────────────────────────
-// Narrowing a customer's LIST is not enough on its own. These five endpoints do not
-// consult a per-record permission at all: the audit log, the two legacy reads and the
-// comment relay trust the caller's token for whatever IR number they are handed, and
-// `saveSection` writes to whatever number it is given. A scoped list would be a
-// decoration if a customer could then name any ticket directly — so `refuseCustomer`
-// is the WHOLE control on each of them, and it is asserted per function rather than in
-// the aggregate. A single call site removed by a later refactor is the failure this
-// test exists to catch, and an aggregate check would still pass with one missing.
-const NO_ACL = ['saveSection', 'sendNudgeEmail', 'getAuditLog', 'listLegacyIRs', 'getLegacyIR'];
+// Narrowing a customer's LIST is not enough on its own. These seven endpoints do not
+// consult a per-record permission at all: the audit log, the two legacy reads, the
+// comment relay and the analyser's two IR-folder reads trust the caller's token for
+// whatever IR number they are handed, and `saveSection` writes to whatever number it
+// is given. A scoped list would be a decoration if a customer could then name any
+// ticket directly — so `refuseCustomer` is the WHOLE control on each of them, and it
+// is asserted per function rather than in the aggregate. A single call site removed by
+// a later refactor is the failure this test exists to catch, and an aggregate check
+// would still pass with one missing.
+const NO_ACL = ['saveSection', 'sendNudgeEmail', 'getAuditLog', 'listLegacyIRs', 'getLegacyIR',
+                'listIREvidenceFiles', 'getIREvidenceFile'];
 NO_ACL.forEach(fn => {
   r.ok(fn + ' refuses a customer outright',
     /refuseCustomer\(/.test(fnBody(fn)),
@@ -1932,7 +1935,7 @@ r.ok('the refusal is by role, and it throws rather than returning a soft envelop
 // The list above has to stay exhaustive. If a new no-ACL endpoint appears and is not
 // named here, nothing fails — so the count of call sites is pinned and a sixth one
 // forces this test to be looked at rather than silently skipped.
-r.ok('every refuseCustomer call site is one of the five named above, and there are exactly five',
+r.ok('every refuseCustomer call site is one of the seven named above, and there are exactly seven',
   (code.match(/refuseCustomer\(/g) || []).length === NO_ACL.length + 1,
   'call sites (incl. the definition): ' + (code.match(/refuseCustomer\(/g) || []).length);
 

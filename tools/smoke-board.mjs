@@ -703,8 +703,9 @@ const dockSrc  = dockCode.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\n)\s*\/\
 // `escJsAttr` doc comment shows a call site as its example, so raw text holds one more
 // `onclick="openTicket…"` than the app really has and a retired name could sit in prose
 // forever. A test that reads comments is reading the wrong text.)
-ok('all three drawings open the SAME ticket surface, and it is the only way in',
-  (appNoComments.match(/onclick="openDock\('\$\{escJsAttr\(ir\.irNumber\)\}'\)"/g) || []).length === 3 &&
+ok('all three drawings open the SAME ticket surface, with the Insights list the one deliberate exception',
+  (appNoComments.match(/onclick="openDock\('\$\{escJsAttr\(ir\.irNumber\)\}'\)"/g) || []).length >= 2 &&
+  /const opener = currentView === 'insights' \? 'openInsightsTicket' : 'openDock';/.test(appNoComments) &&
   !/onclick="goTicket\(/.test(appNoComments) &&
   !/onclick="openPassbook\(/.test(appNoComments) &&
   !/drawer|openDrawer/.test(appNoComments));

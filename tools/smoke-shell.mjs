@@ -1518,9 +1518,10 @@ head('the landing page offers two doors, stacked, each of them collapsible');
   ok('...and "Report a problem" is off the sign-in screen entirely',
     !/customer-door-open/.test(footHtml) &&
     footHtml.indexOf('auth-faq-link') > -1);
-  ok('...because it moved behind the sign-in as the CS Form link to the portal form',
-    /<a class="nav-item" id="customer-door-open"[^>]*href="customer\.html\?route=support\/new"/.test(html) &&
-    /getElementById\('customer-door-open'\)/.test(appCode));
+  ok('...because it moved behind the sign-in as the CS Form button that opens the in-app form',
+    /<button[^>]*class="nav-item"[^>]*id="customer-door-open"/.test(html) &&
+    /getElementById\('customer-door-open'\)/.test(appCode) &&
+    /wireStaffCsForm\(/.test(appCode));
 
   // ── THE CORNER: WHAT REPLACES "SIGN UP" ────────────────────────────────────────
   // The owner, 2026-10-08: *"since we do not have any signup options … we would have whatsapp

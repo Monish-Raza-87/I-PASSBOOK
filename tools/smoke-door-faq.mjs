@@ -96,12 +96,14 @@ ok('...and it is called from the load handler, not from showAuth()',
   /window\.I18N\.applyStatic\(\);[\s\S]{0,400}wireCustomerDoor\(\);/.test(appCode),
   (appCode.match(/wireCustomerDoor\(\);/g) || []).length);
 
-// The one rule that keeps this from becoming a visible button that opens nothing.
-// Order matters: the display flip must come AFTER the guard, or a device with no
-// URL configured gets an entry that leads nowhere.
-ok('the entry is only revealed after the URL guard',
-  wire.indexOf('if (!CUSTOMER_FORM_URL) return;') < wire.indexOf("open.style.display = ''"),
-  wire.indexOf('if (!CUSTOMER_FORM_URL) return;') + ' / ' + wire.indexOf("open.style.display = ''"));
+// The one rule that keeps the LEGACY Google entry from becoming a visible button
+// that opens nothing: its display flip must come after the URL guard. The current
+// entry is the in-app CS button, which is revealed by its own branch above and
+// needs no URL at all — both orders are pinned here.
+ok('the legacy entry is only revealed after its URL guard, and the in-app entry is revealed on its own',
+  /if \(!CUSTOMER_FORM_URL\) return;[\s\S]{0,400}?open\.style\.display = ''/.test(wire) &&
+  /if \(open\.tagName !== 'A'\) \{\s*open\.style\.display = '';\s*wireStaffCsForm\(open\);/.test(wire),
+  (wire.match(/if \(!CUSTOMER_FORM_URL\) return;/) || [''])[0]);
 
 // ── The frame is GONE, and that is the design ────────────────────────────────
 head('there is no frame, and nothing to phone home with');
@@ -485,14 +487,23 @@ ok('...and both labels keep their own keys — the login link and the hidden por
   /'nav\.help':/.test(i18nJs) && /'door\.faq':/.test(i18nJs),
   'login + portal keys');
 
-// ── CS Form: the portal's own form, not the Google Form ──────────────────────
-head('the CS Form entry opens the app-built form, not the Google Form');
-ok('the signed-in entry is a link to the customer portal support form',
-  /<a class="nav-item" id="customer-door-open"[^>]*href="customer\.html\?route=support\/new"/.test(indexCode),
-  (indexCode.match(/<a class="nav-item" id="customer-door-open"[\s\S]{0,180}?<\/a>/) || [''])[0].slice(0, 180));
-ok('...and it points at no Google Form at all',
-  !/<a class="nav-item" id="customer-door-open"[^>]*docs\.google\.com/.test(indexCode));
-ok('...and the portal opens its own report form for that route',
+// ── CS Form: the app's own form, in the app ──────────────────────────────────
+head('the CS Form entry opens the app-built form, not a Google Form');
+ok('the signed-in entry is a BUTTON, so a tap can never open a second window',
+  /<button[^>]*class="nav-item"[^>]*id="customer-door-open"/.test(indexCode) &&
+  !/<a[^>]*id="customer-door-open"[^>]*target="_blank"/.test(indexCode),
+  (indexCode.match(/<button[^>]*id="customer-door-open"[\s\S]{0,180}?<\/button>/) || [''])[0].slice(0, 180));
+ok('...and it opens the in-app CS sheet, not a Google Form',
+  /id="cs-door"/.test(indexCode) && /id="cs-form"/.test(indexCode) &&
+  !/id="customer-door-open"[^>]*docs\.google\.com/.test(indexCode));
+ok('...and the sheet posts the same createIR the portal uses, with the staff session',
+  /function wireStaffCsForm\(open\)[\s\S]{0,6000}?fd\.append\('action', 'createIR'\)/.test(appJs) &&
+  /fd\.append\('companyName', co\)/.test(appJs) &&
+  /fd\.append\('reporterTeam', teamValue\)/.test(appJs) &&
+  /wireStaffCsForm\(open\)/.test(appJs));
+// A direct customer.html?route=support/new link still works for a customer or a
+// shortcut, even though the staff nav no longer uses it.
+ok('...and the portal still opens its own report form for that route',
   /route === 'support\/new'[\s\S]{0,120}?openReportForm\(\)/.test(read('../portal.js')));
 // The cold entry is the part that failed in the field (owner, 2026-11-27): the link
 // opened a tab, customer.html bounced to index.html WITHOUT the query, and a tab that

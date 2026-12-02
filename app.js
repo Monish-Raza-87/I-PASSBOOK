@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v165';
+const APP_VERSION = 'v166';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -7909,11 +7909,22 @@ function showIndex() {
 const CUSTOMER_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScKxygN_FWBo_pD-uc9g6y5fPx4Mc0BB7pyA8Vy2BPTXAkJlw/viewform';
 
 function wireCustomerDoor() {
-  const open  = document.getElementById('customer-door-open');
+  const open = document.getElementById('customer-door-open');
+  if (!open) return;
+
+  // Since 2026-12-02 the entry is a BUTTON and opens the in-app CS form. A cached
+  // index.html from before that still carries the old <a>, so the old modal wiring
+  // below is kept for that shell and never runs for the current markup.
+  if (open.tagName !== 'A') {
+    open.style.display = '';
+    wireStaffCsForm(open);
+    return;
+  }
+
   const door  = document.getElementById('customer-door');
   const go    = document.getElementById('customer-door-go');
   const close = document.getElementById('customer-door-close');
-  if (!open || !door || !go) return;
+  if (!door || !go) return;
 
   // No URL configured: the entry does not exist, and neither does the modal. The
   // FAQ link beside it is markup and stays.
@@ -7950,6 +7961,187 @@ function wireCustomerDoor() {
   door.addEventListener('click', e => { if (e.target === door) hide(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && door.style.display !== 'none') hide();
+  });
+}
+
+// ─── THE STAFF CS FORM ───────────────────────────────────────────────────────
+// The owner, 2026-12-02: the CS Form is for our own team to raise an IR from
+// inside the app — not a second window, and not a customer sign-in. It posts the
+// SAME `createIR` action the portal uses; the backend has accepted a staff
+// session with a `companyName` and a `reporterTeam` since v144, so this is the
+// staff half of one form rather than a second backend.
+//
+// The serial is one text field, not the portal's model-prefix pair. The backend
+// is the authority on the format (`assertSerialForModel`), and a staff member
+// copying a serial off a ticket is better served by a box that takes the whole
+// thing than by one that insists on splitting it.
+const CS_MODELS = [
+  'SIGMA25G', 'SIGMA 25 PRO', 'SIGMA 100', 'SIGMA 75',
+  'FUJIN', 'STRIVER', 'TALON', 'HECTOR', 'VECTOR',
+  'AGISOFT', 'OTHER - RS2', 'OTHER - ACCESSORY'
+];
+function csIsAccessory(model) { return /OTHER\s*-\s*ACCESSORY|^ACCESSORY$/i.test(String(model || '')); }
+function csIsRs2(model) { return /OTHER\s*-\s*RS2|^RS2$/i.test(String(model || '')); }
+function csNoSerial(model) { return /AGISOFT/i.test(String(model || '')) || csIsAccessory(model); }
+
+function wireStaffCsForm(open) {
+  const door    = document.getElementById('cs-door');
+  const form    = document.getElementById('cs-form');
+  const close   = document.getElementById('cs-close');
+  if (!door || !form || !close) return;
+  if (open.dataset.csWired === '1') return;
+  open.dataset.csWired = '1';
+
+  const company     = document.getElementById('cs-company');
+  const companyList = document.getElementById('cs-company-list');
+  const team        = document.getElementById('cs-team');
+  const teamField   = document.getElementById('cs-team-field');
+  const model       = document.getElementById('cs-model');
+  const serial      = document.getElementById('cs-serial');
+  const serialField = document.getElementById('cs-serial-field');
+  const serialLabel = document.getElementById('cs-serial-label');
+  const accessory   = document.getElementById('cs-accessory');
+  const accessoryField = document.getElementById('cs-accessory-field');
+  const date        = document.getElementById('cs-date');
+  const time        = document.getElementById('cs-time');
+  const type        = document.getElementById('cs-type');
+  const desc        = document.getElementById('cs-desc');
+  const loc         = document.getElementById('cs-loc');
+  const phone       = document.getElementById('cs-phone');
+  const spoc        = document.getElementById('cs-spoc');
+  const files       = document.getElementById('cs-files');
+  const msg         = document.getElementById('cs-msg');
+  const submit      = document.getElementById('cs-submit');
+  if (!company || !model || !serial || !submit) return;
+
+  // One list for both select and paintModel().
+  model.innerHTML = '<option value="">Select the model</option>' +
+    CS_MODELS.map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('');
+
+  let done = '';
+  const isEmployee = () => /@indrones\.com$/i.test((currentUser && currentUser.email) || '');
+  const setMsg = (text, kind) => {
+    msg.textContent = text || '';
+    msg.className = 'msg' + (kind ? ' ' + kind : '');
+  };
+
+  function paintModel() {
+    const m = String(model.value || '');
+    const accessoryModel = csIsAccessory(m);
+    const noSerial = csNoSerial(m);
+    serialField.hidden = noSerial;
+    accessoryField.hidden = !accessoryModel;
+    serialLabel.textContent = csIsRs2(m) ? 'RS2 serial number' : 'UAS serial number';
+    serial.placeholder = csIsRs2(m) ? 'RS2-001' : 'S25001';
+  }
+
+  function reset() {
+    form.reset();
+    done = '';
+    submit.type = 'submit';
+    submit.textContent = 'Submit report';
+    submit.disabled = false;
+    submit.onclick = null;
+    setMsg('', '');
+    if (teamField) teamField.hidden = !isEmployee();
+    companyList.innerHTML = knownCompanies()
+      .map(n => `<option value="${escHtml(n)}"></option>`).join('');
+    date.value = new Date().toISOString().slice(0, 10);
+    paintModel();
+  }
+
+  let prevFocus = null;
+  function show() {
+    prevFocus = document.activeElement;
+    reset();
+    door.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => company.focus(), 30);
+  }
+  function hide() {
+    door.style.display = 'none';
+    document.body.style.overflow = '';
+    if (prevFocus && prevFocus.focus) prevFocus.focus();
+  }
+
+  open.addEventListener('click', show);
+  close.addEventListener('click', hide);
+  door.addEventListener('click', e => { if (e.target === door) hide(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && door.style.display !== 'none') hide();
+  });
+  model.addEventListener('change', paintModel);
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (done) return;
+    setMsg('', '');
+
+    const co = String(company.value || '').trim();
+    const m = String(model.value || '').trim();
+    const teamValue = String(team && team.value || '').trim();
+    const serialValue = String(serial.value || '').trim();
+    const accessoryName = String(accessory && accessory.value || '').trim();
+    const description = String(desc.value || '').trim();
+    const noSerial = csNoSerial(m);
+    const accessoryModel = csIsAccessory(m);
+
+    if (!co) return setMsg('Choose the customer company this report is for.', 'err');
+    if (!m) return setMsg('Select the product or UAS model.', 'err');
+    if (isEmployee() && !teamValue) return setMsg('Choose the team you belong to.', 'err');
+    if (!noSerial && !serialValue) return setMsg('Enter the UAS serial number.', 'err');
+    if (accessoryModel && !accessoryName) return setMsg('Name the accessory or product you are reporting.', 'err');
+    if (!description) return setMsg('Describe the problem before submitting.', 'err');
+
+    const picked = Array.from(files.files || []);
+    for (const f of picked) {
+      if (f.size > 50 * 1024 * 1024) return setMsg(f.name + ' is larger than 50 MB.', 'err');
+    }
+
+    submit.disabled = true;
+    submit.textContent = 'Submitting…';
+    try {
+      const payloadFiles = [];
+      for (const f of picked) {
+        payloadFiles.push({
+          name: f.name,
+          mimeType: resolveFileMime(f),
+          base64: await fileToBase64(f),
+          fieldId: 'evidenceFormN'
+        });
+      }
+      const fd = new FormData();
+      fd.append('action', 'createIR');
+      fd.append('companyName', co);
+      fd.append('droneModel', m);
+      if (!noSerial) fd.append('droneSerial', serialValue);
+      if (accessoryModel) fd.append('accessoryName', accessoryName);
+      fd.append('incidentDate', date.value || '');
+      fd.append('incidentTime', time.value || '');
+      fd.append('reporterTeam', teamValue);
+      fd.append('issueType', type.value || '');
+      fd.append('issueDesc', description);
+      fd.append('incidentLocationWeather', loc.value || '');
+      fd.append('contactPhone', phone.value || '');
+      fd.append('spoc', spoc.value || '');
+      fd.append('customerName', spoc.value || '');
+      fd.append('files', JSON.stringify(payloadFiles));
+
+      const res = await postJson(fetch, fd);
+      if (!res || res.status !== 'ok' || !res.irNumber) {
+        throw new Error((res && res.message) || 'The report could not be submitted. Try again.');
+      }
+      done = String(res.irNumber);
+      setMsg('IR ' + done + ' raised. The acknowledgement has been emailed to you.', 'ok');
+      submit.textContent = 'Open ' + done;
+      submit.type = 'button';
+      submit.disabled = false;
+      submit.onclick = () => { hide(); goTicket(done); };
+    } catch (err) {
+      submit.disabled = false;
+      submit.textContent = 'Submit report';
+      setMsg((err && err.message) || 'The report could not be submitted. Try again.', 'err');
+    }
   });
 }
 

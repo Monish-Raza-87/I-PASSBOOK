@@ -987,6 +987,29 @@ input[type="radio"] { accent-color: var(--surface-gray-10); }
    a 320px viewport inside the overlay's own 1rem padding, so it stays a card with
    margins rather than becoming a full-bleed sheet for no reason. */
 
+/* ── The staff CS form ──
+   The same overlay as the old Google door, widened for a real form. The card is
+   the scroll container, not the page: a phone must be able to reach Submit
+   without the header behind it moving, and the header stays put while the fields
+   scroll under it. Two columns fold to one below 640px. */
+.cs-card { max-width: 44rem; max-height: min(92vh, 56rem); }
+.cs-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 0.8rem;
+}
+.cs-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+.cs-field { display: grid; gap: 6px; min-width: 0; }
+.cs-field .form-label { margin: 0; }
+.cs-field .customer-door-hint { margin: 0; }
+@media (max-width: 640px) {
+  .cs-grid { grid-template-columns: 1fr; }
+}
+
 /* ── The post-login Quick unlock offer ──
    A one-time, dismissible sheet. It shares the modal ground and card language;
    on a phone it becomes a bottom sheet so the primary action sits under the

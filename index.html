@@ -889,20 +889,19 @@
 
         <!-- ── CS FORM, FOR SOMEONE ALREADY SIGNED IN ──
              Stands where "Report a problem" stood. Renamed and repointed on the
-             owner's instruction, 2026-11-27: it no longer opens the Google Form, it
-             opens the app's OWN Customer Support form, which lives in the customer
-             portal (portal.js). A new tab keeps the staff app where it was. The
-             portal asks for a sign-in if this device has no portal session; that is
-             the same email + code door, and the form's "Which team do you belong
-             to?" field is there for staff.
-             ⚠ IT KEEPS THE ID `customer-door-open`: app.js and smoke-door-faq.md
-             hold the wiring to this id, and the id still describes where it goes. -->
-        <a class="nav-item" id="customer-door-open" href="customer.html?route=support/new"
-           target="_blank" rel="noopener noreferrer"
-           title="Open the Customer Support form" data-i18n-title="nav.csForm">
+             owner's instruction, 2026-11-27: it opens the app's OWN Customer
+             Support form. On 2026-12-02 the owner corrected the last part: it is
+             for our own team to raise an IR from inside the app, so it must not
+             open a second window or a customer sign-in. It opens the in-app sheet
+             below, uses the staff session, and asks which customer the report is
+             for. ⚠ IT KEEPS THE ID `customer-door-open`: app.js and
+             smoke-door-faq.mjs hold the wiring to this id, and the id still
+             describes where it goes. -->
+        <button type="button" class="nav-item" id="customer-door-open"
+                title="Open the Customer Support form" data-i18n-title="nav.csForm">
           <span class="nav-icon" aria-hidden="true"></span>
           <span class="nav-label" data-i18n="nav.csForm">CS Form</span>
-        </a>
+        </button>
 
         <div class="sidebar-section-label" id="nav-admin-label" style="display:none" data-i18n="nav.administration">Administration</div>
         <button type="button" class="nav-item" id="nav-access" style="display:none">
@@ -1544,6 +1543,109 @@
         <p class="customer-door-escape" data-i18n="door.escape">It opens in a new tab, so this page is still here when you come back.</p>
       </div>
       <p class="customer-door-note" data-i18n="door.note">This form is hosted by Google and your answers go straight to the service desk. Nothing is loaded from Google until you press the button — and if you never press it, nothing is.</p>
+    </div>
+  </div>
+
+  <!-- ── CS FORM, IN THE APP ─────────────────────────────────────────────────
+       The staff app's own support form. It posts the same `createIR` action the
+       customer portal uses, with the staff session and a company the reviewer
+       chooses, so an employee can raise an IR without leaving the app or holding
+       a customer's sign-in. The fields mirror the customer form; the backend is
+       the authority on serial formats and evidence limits. -->
+  <div class="customer-door" id="cs-door" style="display:none">
+    <div class="customer-door-card cs-card" role="dialog" aria-modal="true" aria-labelledby="cs-title">
+      <div class="customer-door-head">
+        <h2 class="customer-door-title" id="cs-title">Customer support form</h2>
+        <button type="button" class="customer-door-close" id="cs-close" aria-label="Close">&times;</button>
+      </div>
+      <form id="cs-form" class="customer-door-body cs-body" novalidate>
+        <p class="customer-door-hint">Raise a support request for a customer. The IR is created under the company you choose, and the desk is notified as usual.</p>
+
+        <div class="cs-grid">
+          <div class="cs-field">
+            <label class="form-label" for="cs-company">Customer company</label>
+            <input class="form-input" id="cs-company" list="cs-company-list" autocomplete="off"
+                   placeholder="Start typing the company name" required>
+            <datalist id="cs-company-list"></datalist>
+          </div>
+          <div class="cs-field" id="cs-team-field">
+            <label class="form-label" for="cs-team">Which team do you belong to?</label>
+            <select class="form-input" id="cs-team">
+              <option value="">Select your team</option>
+              <option>QC/Testing Team</option>
+              <option>R&amp;D Team</option>
+              <option>Operations Team</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="cs-grid">
+          <div class="cs-field">
+            <label class="form-label" for="cs-model">Product or UAS model</label>
+            <select class="form-input" id="cs-model" required></select>
+          </div>
+          <div class="cs-field" id="cs-serial-field">
+            <label class="form-label" for="cs-serial" id="cs-serial-label">UAS serial number</label>
+            <input class="form-input" id="cs-serial" placeholder="S25001" autocomplete="off">
+          </div>
+        </div>
+        <div class="cs-field" id="cs-accessory-field" hidden>
+          <label class="form-label" for="cs-accessory">Name the accessory or product</label>
+          <input class="form-input" id="cs-accessory" placeholder="Battery, charger, bag, propeller...">
+        </div>
+
+        <div class="cs-grid">
+          <div class="cs-field">
+            <label class="form-label" for="cs-date">Date of incident</label>
+            <input class="form-input" id="cs-date" type="date">
+          </div>
+          <div class="cs-field">
+            <label class="form-label" for="cs-time">Time of incident</label>
+            <input class="form-input" id="cs-time" type="time">
+          </div>
+        </div>
+
+        <div class="cs-field">
+          <label class="form-label" for="cs-type">Support required</label>
+          <select class="form-input" id="cs-type">
+            <option>A Crash Related Support</option>
+            <option>Problems or Issues Without Crash</option>
+            <option>Any Other Assistance</option>
+            <option>Service/Maintenance (Under-Warranty)</option>
+            <option>Service/Maintenance (Out Of Warranty)</option>
+          </select>
+        </div>
+
+        <div class="cs-field">
+          <label class="form-label" for="cs-desc">Describe the problem</label>
+          <textarea class="form-input" id="cs-desc" required placeholder="What happened, and what should we look at?"></textarea>
+        </div>
+        <div class="cs-field">
+          <label class="form-label" for="cs-loc">Incident location and weather</label>
+          <textarea class="form-input" id="cs-loc" placeholder="Where did it happen? What were the conditions?"></textarea>
+        </div>
+
+        <div class="cs-grid">
+          <div class="cs-field">
+            <label class="form-label" for="cs-phone">Contact phone</label>
+            <input class="form-input" id="cs-phone" type="tel" autocomplete="tel">
+          </div>
+          <div class="cs-field">
+            <label class="form-label" for="cs-spoc">Contact name</label>
+            <input class="form-input" id="cs-spoc" autocomplete="name">
+          </div>
+        </div>
+
+        <div class="cs-field">
+          <label class="form-label" for="cs-files">Evidence files</label>
+          <input class="form-input" id="cs-files" type="file" multiple
+                 accept="image/png,image/jpeg,image/webp,application/pdf,.bin,.log,.txt">
+          <p class="customer-door-hint">Up to 50 MB per file. Photos, PDFs and flight logs are all welcome.</p>
+        </div>
+
+        <p class="msg" id="cs-msg" aria-live="polite"></p>
+        <button type="submit" class="btn btn-primary customer-door-go" id="cs-submit">Submit report</button>
+      </form>
     </div>
   </div>
 

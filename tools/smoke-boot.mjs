@@ -199,6 +199,11 @@ const AUTH_STUB = `<script>
     if (u.indexOf('script.google.com') < 0) return Promise.reject(new Error('blocked in test'));
     var action = '';
     try { action = (init && init.body && init.body.get) ? String(init.body.get('action') || '') : ''; } catch (e) {}
+    if (action === 'createIR') {
+      return Promise.resolve(new Response(JSON.stringify({ status: 'ok', irNumber: 'IR999',
+        message: 'IR IR999 raised.' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }
     if (action !== 'login') {
       return Promise.resolve(new Response(JSON.stringify({ status: 'error', message: 'blocked in test' }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }));
@@ -368,6 +373,31 @@ const AUTH_DRIVER = `<script>
       log(rt[3] + 'Shown', shown(rt[1]));
       log(rt[3] + 'Len', el(rt[2]) ? el(rt[2]).textContent.trim().length : 0);
     }
+
+    // The CS Form is a BUTTON now and opens an in-app sheet. A real engine is the
+    // only place the difference between "routed" and "downloaded/navigated" can be
+    // seen, and the URL is what proves no second window or customer page opened.
+    if (el('customer-door-open')) el('customer-door-open').click();
+    var csShown = false;
+    try { await waitFor(function () { return shown('cs-door'); }, 5000); csShown = true; } catch (e) { csShown = false; }
+    log('csFormShown', csShown);
+    log('csCompanyOptions', el('cs-company-list') ? el('cs-company-list').children.length : -1);
+    log('csFormLocation', location.pathname + location.hash);
+    log('csModelOptions', el('cs-model') ? el('cs-model').options.length : -1);
+    var csSubmitted = false;
+    try {
+      el('cs-company').value = 'Acme Survey';
+      el('cs-model').value = 'SIGMA25G';
+      el('cs-model').dispatchEvent(new Event('change', { bubbles: true }));
+      el('cs-serial').value = 'S25001';
+      el('cs-team').value = 'QC/Testing Team';
+      el('cs-desc').value = 'Probe CS form submission';
+      el('cs-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await waitFor(function () { return /IR999/.test((el('cs-msg') || {}).textContent || ''); }, 8000);
+      csSubmitted = true;
+    } catch (e) { csSubmitted = false; }
+    log('csSubmitted', csSubmitted);
+    log('csSubmitMsg', el('cs-msg') ? el('cs-msg').textContent : '');
   } catch (e) {
     log('failedAt', out.steps[out.steps.length - 1] || 'start');
     log('error', String((e && e.message) || e));
@@ -890,6 +920,14 @@ if (probe && !probe.error) {
         probe[key + 'Shown'] === true && probe[key + 'Len'] > 20,
         { shown: probe[key + 'Shown'], len: probe[key + 'Len'] });
     });
+  ok('CS Form opens an in-app sheet, without a new window or the customer page',
+    probe.csFormShown === true &&
+    !/customer\.html/.test(probe.csFormLocation || '') &&
+    probe.csModelOptions > 2,
+    { shown: probe.csFormShown, url: probe.csFormLocation, models: probe.csModelOptions });
+  ok('...and submitting it posts createIR and shows the new IR',
+    probe.csSubmitted === true && /IR999/.test(probe.csSubmitMsg || ''),
+    { submitted: probe.csSubmitted, message: probe.csSubmitMsg });
 }
 
 // ── Phase 4: the intro plays once per device ──────────────────────────────────

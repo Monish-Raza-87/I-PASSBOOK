@@ -404,11 +404,23 @@ r.ok('...and the serials, UINs and loop counts keep the mono face',
 r.ok('the bright theme\'s section rules can be seen, instead of matching the page',
   /:root:not\(\[data-theme="dark"\]\) section \+ section\s*\{\s*border-top-color:\s*var\(--line-strong\)/.test(portalCss));
 const narrowBar = (typeLayer.match(/@media \(max-width: 900px\)\s*\{([\s\S]*?)\n\}/) || [])[1] || '';
-r.ok('below 900px the header wraps, and neither menu can leave the screen',
-  /\.bar-in\s*\{[^}]*grid-template-columns:\s*auto minmax\(0, 1fr\) auto/.test(narrowBar) &&
-  /\.portal-nav\s*\{[^}]*flex-wrap:\s*wrap/.test(narrowBar) &&
-  /\.portal-drop\s*\{[^}]*max-width:\s*calc\(100vw - 24px\)/.test(narrowBar) &&
-  /\.portal-nav-drop:last-of-type \.portal-drop\s*\{[^}]*right:\s*0/.test(narrowBar),
+r.ok('below 900px the bar is a fixed two-row grid: brand + account, then 3 + 2 tabs',
+  /\.bar-in\s*\{[^}]*grid-template-areas:\s*"brand \. who"\s*"nav\s+nav nav"/.test(narrowBar) &&
+  /\.portal-nav\s*\{[^}]*grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\)/.test(narrowBar) &&
+  /\.portal-nav > \*:nth-child\(4\),\s*\.portal-nav > \*:nth-child\(5\)\s*\{[^}]*grid-column:\s*span 3/.test(narrowBar),
   (narrowBar.match(/\.portal-nav\s*\{[^}]*\}/) || [''])[0]);
+r.ok('...and every tab menu opens as one full-width panel under the bar, never off-screen',
+  /\.portal-nav-drop\s*\{[^}]*position:\s*static/.test(narrowBar) &&
+  /\.portal-drop\s*\{[^}]*left:\s*0;[^}]*right:\s*0/.test(narrowBar) &&
+  /\.portal-nav-drop:last-of-type \.portal-drop\s*\{\s*left:\s*0;\s*right:\s*0/.test(narrowBar) &&
+  !/max-width:\s*calc\(100vw - 24px\)/.test(narrowBar));
+r.ok('the header takes the hero\'s ink instead of a white strip above it',
+  /header\.bar\s*\{[^}]*background:\s*#131416/.test(portalCss) &&
+  /header\.bar \.portal-nav button\s*\{[^}]*rgba\(245, 245, 242/.test(portalCss) &&
+  /header\.bar \.company-menu-wrap\s*\{\s*--who-ink:\s*var\(--yellow\)/.test(portalCss));
+r.ok('Support history keeps Refresh on the heading line, and its status line is not justified',
+  /\.reports-head\s*\{[^}]*flex-wrap:\s*nowrap/.test(portalCss) &&
+  /\.reports-head h2\s*\{[^}]*font-size:\s*clamp\(18px, 5\.4vw, 28px\)/.test(portalCss) &&
+  /#reports-sub\s*\{\s*text-align:\s*left/.test(portalCss));
 
 r.finish();

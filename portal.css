@@ -993,7 +993,8 @@
   .ann-model > button { width: 100%; display: flex; justify-content: space-between; padding: 14px; border: 0; background: transparent; color: var(--fg); font-family: var(--mono); text-transform: uppercase; font-size: 11px; letter-spacing: .12em; cursor: pointer; }
   .ann-model ul { list-style: none; margin: 0; padding: 0 14px 14px; display: grid; gap: 8px; }
   .ann-model li { color: var(--fg-muted); font-size: 13px; }
-  #panel-report, #panel-library, #panel-feedback, #reports, #panel-details, #panel-contact,\n  #detail-company, #detail-users, #detail-fleet {
+  #panel-report, #panel-library, #panel-feedback, #reports, #panel-details, #panel-contact,
+  #detail-company, #detail-users, #detail-fleet {
     scroll-margin-top: 84px;
   }
 
@@ -1674,34 +1675,137 @@
    page itself. A rule that cannot be seen is not a separator. */
 :root:not([data-theme="dark"]) section + section { border-top-color: var(--line-strong); }
 
+/* ── THE HEADER WEARS THE HERO'S INK ──────────────────────────────────────────
+   The portal's first band is near-black (#131416, .home-hero-band) and the chat
+   head is already the ink colour. A white header above that band was the one
+   seam between the two halves of the page — it read as a separate strip glued
+   on, and on a phone it was also the tallest white block on screen. So the bar
+   takes the same ink, the brand and the tabs take paper, and the account name
+   keeps the one accent: brand yellow. It is the same bar on inner pages, which
+   is where a branded top rule looks deliberate rather than accidental. */
+header.bar {
+  background: #131416;
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+  color: #f5f5f2;
+}
+header.bar .brand b { color: #f5f5f2; }
+header.bar .brand span { color: rgba(245, 245, 242, .62); }
+header.bar .company-menu-wrap { --who-ink: var(--yellow); }
+header.bar .who { color: var(--yellow); }
+header.bar .portal-nav button { color: rgba(245, 245, 242, .70); }
+header.bar .portal-nav button:hover,
+header.bar .portal-nav button.is-active,
+header.bar .portal-nav-drop.is-active > button { color: #ffffff; }
+header.bar .portal-drop,
+header.bar .company-menu {
+  background: #1b1c1f;
+  border-color: rgba(255, 255, 255, .16);
+}
+header.bar .portal-drop button,
+header.bar .company-menu button { color: #f5f5f2; }
+header.bar .portal-drop button:hover,
+header.bar .company-menu button:hover { background: rgba(255, 255, 255, .08); }
+header.bar .company-menu .menu-signout { border-top-color: rgba(255, 255, 255, .16); }
+header.bar .btn:not(.btn-primary) {
+  color: #f5f5f2;
+  border-color: rgba(255, 255, 255, .38);
+}
+header.bar .btn:not(.btn-primary):hover {
+  background: #f5f5f2;
+  color: #131416;
+  border-color: #f5f5f2;
+}
+
+/* The hero is measured against the bar it actually sits under. The old 65px was
+   right on a desktop and wrong on a phone, where the tabs need a second row, so
+   the first screen quietly overflowed the viewport. */
+:root { --portal-bar-h: 65px; }
+.home-hero-band {
+  min-height: calc(100vh - var(--portal-bar-h));
+  min-height: calc(100svh - var(--portal-bar-h));
+}
+
+/* ── THE PHONE BAR: TWO FIXED ROWS, 3 + 2 TABS ────────────────────────────────
+   The old mobile bar let flex wrap decide, so the same five tabs split 4 + 1 at
+   414px and 3 + 2 at 320px, leaving "What we offer" alone on a line. A six-column
+   grid with 2/2/2/3/3 spans is the same arrangement at every phone width: three
+   tabs, then two. It also gives each tab a full cell to be centred in.
+   
+   The dropdowns are the other half. They were positioned against their own tab,
+   so Mandates — the first tab of the SECOND row — opened a 200px menu with
+   right: 0, pushing "Service bulletins" and "Acknowledgement" off the left edge.
+   On a phone the nearest positioned ancestor is now the whole tab strip, so every
+   menu opens as one full-width panel UNDER the bar. Nothing has an edge to fall
+   off, whichever tab is pressed. */
 @media (max-width: 900px) {
+  :root { --portal-bar-h: 133px; }
   .bar-in {
+    display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand . who"
+      "nav   nav nav";
+    align-items: center;
     column-gap: 8px;
-    row-gap: 4px;
-  }
-  .portal-nav {
-    flex-wrap: wrap;
-    overflow: visible;
-    margin: 4px -16px 0;
-    padding: 4px 16px;
-    border-top: 1px solid var(--line);
     row-gap: 0;
+    padding-block: 0;
   }
+  .brand { grid-area: brand; min-height: 56px; }
+  .bar-spacer { display: none; }
+  .company-menu-wrap,
+  #header-signin { grid-area: who; justify-self: end; }
+  .portal-nav {
+    grid-area: nav;
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    margin: 0 -16px;
+    padding: 0 16px;
+    border-top: 1px solid rgba(255, 255, 255, .12);
+    overflow: visible;
+  }
+  .portal-nav > * { grid-column: span 2; min-width: 0; }
+  .portal-nav > *:nth-child(4),
+  .portal-nav > *:nth-child(5) { grid-column: span 3; }
   .portal-nav button {
-    min-height: 36px;
-    padding: 8px 10px;
+    width: 100%;
+    min-height: 38px;
+    padding: 8px 4px;
     border-left: 0;
   }
+  .portal-nav-drop { position: static; display: flex; align-items: stretch; }
   .portal-nav-drop > button { border-left: 0; }
-  .portal-nav-drop { flex: 0 0 auto; }
   .portal-drop {
     position: absolute;
     left: 0;
-    right: auto;
+    right: 0;
     top: 100%;
-    min-width: 200px;
-    max-width: calc(100vw - 24px);
+    min-width: 0;
+    max-width: none;
   }
-  .portal-nav-drop:last-of-type .portal-drop { left: auto; right: 0; }
+  .portal-nav-drop:last-of-type .portal-drop { left: 0; right: 0; }
+}
+
+/* ── SUPPORT HISTORY'S HEAD IS A LINE, NOT A WRAP ─────────────────────────────
+   At 320px "SUPPORT HISTORY" and Refresh could not share a line, so the button
+   dropped under the heading and the status line underneath was justified into
+   "Signed      in      as". The heading now shrinks to fit beside the button, and
+   the status line is plain left-aligned prose. */
+.reports-head {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+.reports-head h2 { min-width: 0; margin: 0; font-size: clamp(18px, 5.4vw, 28px); }
+#reports-refresh { flex: none; }
+#reports-sub { text-align: left; }
+/* Under 400px there is no honest way to fit "SUPPORT HISTORY" and a labelled
+   Refresh on one line, and squeezing the heading to 15px to pretend otherwise is
+   worse than giving it the line. The button then sits under it, right-aligned,
+   where a thumb can reach it. */
+@media (max-width: 400px) {
+  .reports-head { flex-wrap: wrap; }
+  .reports-head h2 { flex: 1 0 100%; }
+  #reports-refresh { margin-left: auto; }
 }

@@ -392,6 +392,19 @@ try {
   await call('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
 
   const WIDTHS = [320, 360, 414, 768, 1024];
+  // PORTAL_SHOT=1 writes a PNG of the states below to tools/.cache. The suite's
+  // verdict must never depend on a picture, so this is off by default; it is here
+  // because "judging CSS by reading it fails" (see the header note).
+  const SHOT = !!process.env.PORTAL_SHOT;
+  const shot = async (name) => {
+    if (!SHOT) return;
+    try {
+      const cap = await call('Page.captureScreenshot', { format: 'png' });
+      const file = path.join(ROOT, 'tools', '.cache', name + '.png');
+      fs.writeFileSync(file, Buffer.from(cap.data, 'base64'));
+      console.log('          shot: ' + file);
+    } catch (e) { console.log('          shot failed: ' + e.message); }
+  };
   const overflow = async (label, widths) => {
     for (const w of widths) {
       await call('Emulation.setDeviceMetricsOverride', { width: w, height: 1000, deviceScaleFactor: 1, mobile: w < 640 });
@@ -526,6 +539,16 @@ try {
   // ════════════════════════════════════════════════════════════════════════════
   await goto('customer', 414);
   await waitFor(`document.querySelectorAll('#ticket-list .ticket').length > 0`);
+  await shot('portal-414-home');
+  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 1000, deviceScaleFactor: 1, mobile: true });
+  await SLEEP(220);
+  await shot('portal-320-home');
+  await evaluate(`document.querySelector('#mandates-nav [data-nav-group]').click()`);
+  await SLEEP(120);
+  await shot('portal-320-mandates');
+  await evaluate(`document.querySelector('#mandates-nav [data-nav-group]').click()`);
+  await call('Emulation.setDeviceMetricsOverride', { width: 414, height: 1000, deviceScaleFactor: 1, mobile: true });
+  await SLEEP(200);
   ok('...and the header names the account, not the person', /Acme Survey/.test(await evaluate(`document.getElementById('header-who').textContent`)));
 
   // THE BLANK PAGE THIS SUITE IS HERE TO CATCH. The home route deliberately
@@ -558,6 +581,12 @@ try {
   // really sees it.
   await evaluate(`location.hash = '#/support/history'`);
   await waitFor(`!document.getElementById('portal').hidden && !document.getElementById('reports').hidden`);
+  await shot('portal-414-history');
+  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 1000, deviceScaleFactor: 1, mobile: true });
+  await SLEEP(220);
+  await shot('portal-320-history');
+  await call('Emulation.setDeviceMetricsOverride', { width: 414, height: 1000, deviceScaleFactor: 1, mobile: true });
+  await SLEEP(200);
   ok('the list paints on the history route',
     await visible('#reports') && await visible('#reports-list'));
 
@@ -638,8 +667,19 @@ try {
     await visible('#panel-details') && await visible('#detail-users') && !(await visible('#company-menu')));
   await evaluate(`document.getElementById('chat-fab').click()`);
   await SLEEP(120);
+  const chatLog = await evaluate(`document.getElementById('chat-log').innerText`);
+  const chatHour = await evaluate(`new Date().getHours()`);
+  const chatPart = (chatHour >= 5 && chatHour < 12) ? 'Good morning'
+                 : (chatHour >= 12 && chatHour < 17) ? 'Good afternoon'
+                 : 'Good evening';
   ok('the floating support chat opens',
-    await visible('#chat-panel') && /what can i help/i.test(await evaluate(`document.getElementById('chat-log').innerText`)));
+    await visible('#chat-panel') && /what can i help/i.test(chatLog));
+  ok('...and IIRA greets by the device clock and names itself',
+    chatLog.indexOf(chatPart + '. I am IIRA') === 0 &&
+    /IIRA/.test(await evaluate(`document.querySelector('#chat-panel .chat-head').innerText`)) &&
+    /Indrones IR Assistant/.test(await evaluate(`document.querySelector('#chat-panel .chat-head').innerText`)) &&
+    /IIRA/.test(await evaluate(`document.getElementById('chat-fab').getAttribute('aria-label')`)),
+    { chatLog, chatPart });
   await evaluate(`Array.from(document.querySelectorAll('#chat-choices .btn')).find(b => /raise a request/i.test(b.textContent)).click()`);
   await SLEEP(100);
   await evaluate(`Array.from(document.querySelectorAll('#chat-choices .btn')).find(b => /report form/i.test(b.textContent)).click()`);
@@ -899,7 +939,11 @@ try {
   ok('...at the separate customer URL',
     /\/customer\.html$/.test(await evaluate('location.pathname')), await evaluate('location.pathname'));
   ok('...under the portal\'s stylesheet only, never the app\'s',
-    await evaluate("Array.from(document.querySelectorAll('link[rel=\"stylesheet\"]')).every(l => /portal[.]css/.test(l.href))"),
+    await evaluate(`(() => {
+      const hrefs = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(l => l.getAttribute('href') || '');
+      const app = hrefs.filter(h => /(?:^|\\/)(tokens|palette|theme|base|components|views|industrial)[.]css(?:\\?|$)/i.test(h));
+      return hrefs.some(h => /portal[.]css/.test(h)) && app.length === 0;
+    })()`),
     await evaluate("Array.from(document.querySelectorAll('link[rel=\"stylesheet\"]')).map(l => l.getAttribute('href'))"));
   ok('...and the portal really read the customer\'s own record',
     /Acme Survey/.test(await evaluate("document.getElementById('portal-title').textContent")),

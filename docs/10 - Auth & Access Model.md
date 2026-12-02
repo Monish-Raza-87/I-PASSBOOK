@@ -102,6 +102,25 @@ separate deployment of the same backend (see
 [05](05 - Configuration & Secrets.md)); `CONFIG.SSO_URL` empty means the button is
 not shown at all, and nothing else changes.
 
+**Since v159 there are two Google doors, and the newer one is the default.** When
+`CONFIG.GOOGLE_CLIENT_ID` is set (the same public Web Client ID in `app.js` and
+`backend.gs`), the screen renders **Google Identity Services** instead of the
+domain-scoped button above. GIS shows Google's real **account picker**, so a phone
+whose browser default is a personal account no longer meets Google's "unable to open
+the file" page before our code runs. The credential is an **ID token**, posted to the
+pre-auth `googleIdExchange`; the backend verifies it with Google's `tokeninfo` and
+checks `aud`/`iss`/`email_verified`/`exp` itself, then runs the **same**
+`googleAccountFor` ladder (domain, account row, disabled, temp password) and the same
+mint as the older door. The picker is the whole reason for the token door: Apps Script
+gives a domain-restricted deployment no way to ask for a different account, and a
+personal default makes it refuse before our code runs.
+
+The old `SSO_URL` half is kept as the fallback for a deployment with no Client ID.
+Its mechanism is different and still true: the click **navigates** to Google's account
+picker and then to the domain-scoped deployment, which answers with a page carrying a
+one-time handoff code back. Neither door signs anyone in automatically, and both refuse
+a temporary-password account so the forced first change still happens.
+
 That click **leaves the page**, and that is the mechanism rather than a side effect:
 a background `fetch` to the domain-restricted deployment is refused by Google with a
 **401 before any of our code runs**, because a cross-site background request does not

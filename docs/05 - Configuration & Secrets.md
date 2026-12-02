@@ -9,15 +9,24 @@
 | Dev Auth Bypass | `CONFIG.ENABLE_DEV_AUTH_BYPASS` | `true` | Set to `false` in production |
 | IR Repository sheet | `_store/ids.json` → `irRepoSheetId` + `CONFIG.IR_REPO_TAB` | *(not in the repo)* / `Form Responses` | Read by the **backend** (`action=listIRs`), token-gated. The **file is restricted to the company**, and the frontend no longer reads it at all — see [07](07 - Known Issues & TODO.md). The id left `app.js` in 2026-10 and left `backend.gs` in v13 |
 | Google door | `CONFIG.SSO_URL` | `https://script.google.com/a/macros/indrones.com/s/AKfycbybK8zQxCvU8-.../exec` (set 2026-09-20) | The **second** deployment's `/exec` URL. Note the `/a/macros/indrones.com/` segment — that is what marks it as the domain-scoped deployment, not the primary one. Empty is a working state: the Google button is not shown and nothing else changes. See below and [08](08 - Development Guide.md) |
+| GIS Client ID | `CONFIG.GOOGLE_CLIENT_ID` | *(public)* | The modern Google door — an OAuth 2.0 **Web** Client ID from Google Cloud Console, and the SAME string in `backend.gs`. The token is minted for that client and the backend checks `aud`, so a half-set pair refuses every sign-in. Empty = GIS off and the `SSO_URL` door above stays. |
 
-There is **no Google OAuth client ID**. The `CONFIG.SSO_URL` row above is not a
-Client ID and does not need one: it points at a *second deployment of the same
+**There are two Google doors, and the modern one owns a public Client ID.**
+`CONFIG.GOOGLE_CLIENT_ID` is a public OAuth 2.0 Web Client ID, not a secret: Google
+mints an ID token for it, `app.js` renders Google's own account picker (GIS), and the
+backend verifies that token with Google's `tokeninfo` endpoint and checks
+`aud`/`iss`/`email_verified`/`exp` itself. The SAME ID must be in both files — the
+backend's copy exists only for the `aud` check. Setup is in
+[08](08 - Development Guide.md#google-cloud-setup); the verifier is the **only**
+`UrlFetchApp` call in the backend, and `smoke-backend.mjs` pins that.
+
+When that ID is **empty**, the app falls back to the older `CONFIG.SSO_URL` door. It is
+not a Client ID and does not need one: it points at a *second deployment of the same
 Apps Script project*, set to **Execute as: Me → Who has access: Anyone within
 indrones.com**, where `Session.getActiveUser().getEmail()` reports the signed-in
-Workspace account of the person making the request. That is the whole mechanism —
-documented Google behaviour, no Cloud Console project and no `UrlFetchApp` (which
-`smoke-backend.mjs` forbids outright, because it broke Google sign-in once).
-Deleting that second deployment turns the feature off with no code change.
+Workspace account of the person making the request. Documented Google behaviour — no
+Cloud Console project and no network call of ours. Deleting that second deployment
+turns the fallback off with no code change.
 
 **That URL is OPENED, never fetched — and that is measured, not assumed.** The first
 version of this door called it with a background `fetch`, and it could never have

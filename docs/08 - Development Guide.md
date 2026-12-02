@@ -447,10 +447,34 @@ session store that cannot be read must never be reported as "your session died".
 
 ## Google Cloud Setup
 
-**Not required.** Auth is email + password handled entirely by `backend.gs`; there
-is no `CONFIG.GOOGLE_CLIENT_ID` and no OAuth client to create. The only Google
-Cloud–adjacent requirement is that the Apps Script deployment runs as an account
-that can read the Sheets and Drive folders listed in `CONFIG` at the top of
+**Required for the modern Google door (GIS); not required for the password door.**
+Auth is otherwise handled entirely by `backend.gs`. The one Cloud Console object is a
+**public OAuth 2.0 Web Client ID**, pasted into `CONFIG.GOOGLE_CLIENT_ID` in **both**
+`app.js` and `backend.gs` (they must match — the backend checks the token's `aud`).
+With it empty, the app falls back to the older domain-scoped `CONFIG.SSO_URL`
+deployment and nothing else changes.
+
+1. **Google Cloud Console → APIs & Services → OAuth consent screen.** User type
+   **Internal** — the door only admits `@indrones.com`, so publishing externally would
+   only widen the account picker. App name `I-PASSBOOK`, plus a support and a developer
+   email.
+2. **Credentials → Create credentials → OAuth client ID → Web application.** Add
+   **Authorized JavaScript origins** (origins only, no path):
+   - `https://monish-raza-87.github.io`
+   - `http://localhost:8080` if the app is tested locally.
+   No redirect URI is needed: GIS uses a popup and posts the credential back.
+3. Copy the `…apps.googleusercontent.com` ID into both `CONFIG` objects and deploy
+   both halves. A frontend with the ID and a backend without it answers every sign-in
+   with "issued for a different app" **after** the account picker succeeds.
+
+The verifier calls `https://oauth2.googleapis.com/tokeninfo`, so the Apps Script
+project needs the `script.external_request` scope. After pasting `backend.gs`, run any
+function once in the editor to re-authorize, then deploy a new version. That call is
+the **only** network request in the backend; `smoke-backend.mjs` fails if a second one
+appears.
+
+The other Google Cloud–adjacent requirement is that the Apps Script deployment runs as
+an account that can read the Sheets and Drive folders listed in `CONFIG` at the top of
 `backend.gs`, and that it holds the `script.send_mail` scope for the email flows.
 
 ## Google Drive Setup

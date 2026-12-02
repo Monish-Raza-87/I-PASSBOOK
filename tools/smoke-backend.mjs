@@ -3323,7 +3323,8 @@ r.ok('...then the SAME account ladder as the other Google door',
 r.ok('...and the SAME mint, carrying the persistent app flag',
   /mintGoogleSession\(c\.email, params\.device, params\.version, params\.persistent\)/.test(gib));
 r.ok('the client ID is a CONFIG value, so verification can check the audience',
-  /GOOGLE_CLIENT_ID:\s*''/.test(src));
+  /GOOGLE_CLIENT_ID:\s*'[^']*'/.test(src) &&
+  /String\(info\.aud\) !== CONFIG\.GOOGLE_CLIENT_ID/.test(git));
 
 r.head('a Google handoff is invisible to the emailed-code throttle');
 // A handoff is not a mailed six-digit code, and counting it would let three Google

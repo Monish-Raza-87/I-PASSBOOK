@@ -33,6 +33,7 @@ const baseSrc = fs.readFileSync(new URL('../base.css', import.meta.url), 'utf8')
 // absence, which is the same class of mistake as a probe measuring the wrong thing.
 const baseCode = baseSrc.replace(/\/\*[\s\S]*?\*\//g, '');
 const swSrc   = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+const backendSrc = fs.readFileSync(new URL('../backend.gs', import.meta.url), 'utf8');
 
 // Comments are prose ABOUT the change, and several of them name the thing that was
 // removed ("no Sign as … button any more"). Every source assertion below therefore
@@ -1343,25 +1344,46 @@ r.ok('SSO_URL is its own deployment — empty (the off switch) or a /exec that i
 // ZERO Google calls — there is nothing to probe and nothing to fetch.
 r.ok('a plain load makes no Google call at all — the door is opened by a CLICK, not a probe',
   gPosts.length === 0, gPosts.map(p => p.url));
-r.ok('an EMPTY SSO_URL hides the button AND the separator, so there is no orphan "or" line',
+r.ok('an EMPTY SSO_URL hides the legacy button AND the separator, when no GIS client is set',
   (() => {
-    const real = G.T.CONFIG.SSO_URL;
+    const realSso = G.T.CONFIG.SSO_URL;
+    const realGis = G.T.CONFIG.GOOGLE_CLIENT_ID;
     G.T.CONFIG.SSO_URL = '';
+    G.T.CONFIG.GOOGLE_CLIENT_ID = '';
     G.T.setAuthMode('login');
     const hidden = G.byId.get('auth-google-btn').style.display === 'none' &&
                    G.byId.get('auth-or').style.display === 'none';
-    G.T.CONFIG.SSO_URL = real;
+    G.T.CONFIG.SSO_URL = realSso;
+    G.T.CONFIG.GOOGLE_CLIENT_ID = realGis;
+    G.T.setAuthMode('login');
     return hidden;
   })());
-r.ok('...and a set SSO_URL is what reveals them, through the one mode sync',
+r.ok('...and a set SSO_URL is what reveals it, when GIS is not configured',
   (() => {
+    const realSso = G.T.CONFIG.SSO_URL;
+    const realGis = G.T.CONFIG.GOOGLE_CLIENT_ID;
+    G.T.CONFIG.GOOGLE_CLIENT_ID = '';
     G.T.CONFIG.SSO_URL = 'https://sso.example.invalid/exec';
     G.T.setAuthMode('login');
     const shown = G.byId.get('auth-google-btn').style.display === '' &&
                   G.byId.get('auth-or').style.display === '';
-    G.T.CONFIG.SSO_URL = '';
+    G.T.CONFIG.SSO_URL = realSso;
+    G.T.CONFIG.GOOGLE_CLIENT_ID = realGis;
     G.T.setAuthMode('login');
     return shown;
+  })());
+r.ok('...but a configured GIS client takes the slot, and the legacy button gives way',
+  (() => {
+    const realSso = G.T.CONFIG.SSO_URL;
+    G.T.CONFIG.SSO_URL = 'https://sso.example.invalid/exec';
+    G.T.setAuthMode('login');
+    const swapped = G.T.CONFIG.GOOGLE_CLIENT_ID !== '' &&
+                    G.byId.get('auth-google-btn').style.display === 'none' &&
+                    G.byId.get('auth-google-slot').style.display === '' &&
+                    G.byId.get('auth-or').style.display === '';
+    G.T.CONFIG.SSO_URL = realSso;
+    G.T.setAuthMode('login');
+    return swapped;
   })());
 r.ok('...and the button is not merely hidden — its markup ships hidden',
   /id="auth-google-btn"[^>]*style="display:none"/.test(indexSrc),
@@ -2082,6 +2104,17 @@ r.ok('...and the exchange is an auth call, so no session token is attached to it
 r.ok('...and the slot is styled where the custom button used to sit',
   /\.auth-google-slot \{[^}]*justify-content:\s*center/.test(componentsCode) &&
   /\.auth-google-slot \{[^}]*min-height:\s*44px/.test(componentsCode));
+// The ID token Google mints is bound to ONE client, and the backend checks `aud`
+// against its own copy of the same value. Two different copies means every attempt is
+// refused AFTER the account picker has already succeeded, as "issued for a different
+// app" — the least debuggable failure this door has. Empty is the unconfigured state
+// and is legal; a half-configured pair is not.
+const gisApp = (appSrc.match(/GOOGLE_CLIENT_ID:\s*'([^']*)'/) || [])[1];
+const gisBackend = (backendSrc.match(/GOOGLE_CLIENT_ID:\s*'([^']*)'/) || [])[1];
+r.ok('the GIS client ID is the SAME string in app.js and backend.gs',
+  gisApp !== undefined && gisApp === gisBackend, { app: gisApp, backend: gisBackend });
+r.ok('...and when it is set it is a Google web client ID, not a deployment URL',
+  !gisApp || /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(gisApp), gisApp);
 
 // ── The harness itself ────────────────────────────────────────────────────────
 r.head('the stub DOM is faithful enough for these assertions to be able to fail');

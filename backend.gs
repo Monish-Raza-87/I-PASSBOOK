@@ -202,7 +202,7 @@ var CONFIG = {
   // exists only so the backend can check the ID token's `aud` (a token minted for
   // another app must not be accepted). Empty = the new door is off and the app falls
   // back to the old domain-scoped deployment, if one is configured.
-  GOOGLE_CLIENT_ID: '',
+  GOOGLE_CLIENT_ID: '225269149510-o4ub3td6f469jc3cio2aj8feolcqdqo1.apps.googleusercontent.com',
 
 
   // Bump this whenever the action set or a response shape changes. `ping` reports

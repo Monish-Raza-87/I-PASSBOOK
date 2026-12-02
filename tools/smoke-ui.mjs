@@ -2115,6 +2115,12 @@ r.ok('the GIS client ID is the SAME string in app.js and backend.gs',
   gisApp !== undefined && gisApp === gisBackend, { app: gisApp, backend: gisBackend });
 r.ok('...and when it is set it is a Google web client ID, not a deployment URL',
   !gisApp || /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(gisApp), gisApp);
+// A field report, 2026-12-02: Setup on one installed browser downloaded a .htm
+// instead of opening the pane. A hash route must never become a file, so the item
+// cancels the anchor default and calls the router's own goSetup().
+r.ok('the Setup tab routes through goSetup() and refuses the anchor default',
+  /function wireSetupNav\(\)[\s\S]{0,400}?e\.preventDefault\(\);[\s\S]{0,60}?goSetup\(\);/.test(appCode) &&
+  /wireSetupNav\(\);/.test(appCode));
 
 // ── The harness itself ────────────────────────────────────────────────────────
 r.head('the stub DOM is faithful enough for these assertions to be able to fail');

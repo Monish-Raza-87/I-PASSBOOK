@@ -115,6 +115,12 @@ mint as the older door. The picker is the whole reason for the token door: Apps 
 gives a domain-restricted deployment no way to ask for a different account, and a
 personal default makes it refuse before our code runs.
 
+**It is live since 2026-12-02.** The Client ID is in both files (project
+`I-PASSBOOK APP`, Internal audience, origin `https://monish-raza-87.github.io`), the
+verifier's external-request scope was approved, and the main deployment carries the
+new version. The account picker is therefore the door every browser sees; the older
+domain-scoped deployment remains only as the fallback if the Client ID is ever cleared.
+
 The old `SSO_URL` half is kept as the fallback for a deployment with no Client ID.
 Its mechanism is different and still true: the click **navigates** to Google's account
 picker and then to the domain-scoped deployment, which answers with a page carrying a

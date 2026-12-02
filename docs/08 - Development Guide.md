@@ -468,10 +468,18 @@ deployment and nothing else changes.
    with "issued for a different app" **after** the account picker succeeds.
 
 The verifier calls `https://oauth2.googleapis.com/tokeninfo`, so the Apps Script
-project needs the `script.external_request` scope. After pasting `backend.gs`, run any
-function once in the editor to re-authorize, then deploy a new version. That call is
-the **only** network request in the backend; `smoke-backend.mjs` fails if a second one
-appears.
+project needs the `script.external_request` scope. After pasting `backend.gs`, run
+**`authorizeGoogleVerifier()`** once in the editor and approve the prompt (it sends a
+junk token on purpose; the graceful refusal is success), then deploy a new version of
+the **main** deployment. That call is the **only** network request in the backend;
+`smoke-backend.mjs` fails if a second one appears.
+
+**Live configuration (2026-12-02).** Client ID created in the `I-PASSBOOK APP` project,
+audience **Internal**, JavaScript origin `https://monish-raza-87.github.io`; the same ID
+is in `app.js` and `backend.gs`; `authorizeGoogleVerifier()` was approved and the main
+deployment updated. Both the web and phone sign-ins were confirmed with Google's own
+account picker. The old `/a/macros/indrones.com/` deployment is untouched and stays as
+the fallback.
 
 The other Google Cloud–adjacent requirement is that the Apps Script deployment runs as
 an account that can read the Sheets and Drive folders listed in `CONFIG` at the top of

@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v162';
+const APP_VERSION = 'v163';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -128,7 +128,7 @@ const CONFIG = {
   // screen uses Google's own account picker and an ID token instead of the
   // domain-scoped deployment, which is the fix for a phone whose default Google
   // account is a personal one. Empty falls back to SSO_URL above.
-  GOOGLE_CLIENT_ID: '',
+  GOOGLE_CLIENT_ID: '225269149510-o4ub3td6f469jc3cio2aj8feolcqdqo1.apps.googleusercontent.com',
 
   // Local development helper. Use http://localhost:PORT/?dev=1 to inspect the app
   // without Google auth while this prototype is still being built.
@@ -2511,7 +2511,9 @@ function loadGis() {
     s.defer = true;
     s.onload = () => resolve(true);
     s.onerror = () => resolve(false);
-    document.head.appendChild(s);
+    // `document.head` is the real browser's home for this; the fallbacks keep a
+    // harness (which has only body/documentElement) able to exercise the door.
+    (document.head || document.body || document.documentElement).appendChild(s);
   });
   return _gisLoading;
 }

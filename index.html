@@ -1093,6 +1093,15 @@
             </div>
           </div>
           <div id="sync-status"></div>
+          <!-- While Insights is the pane, the list beside it is not the ordinary
+               filtered list: it is THE TICKETS BEHIND THE DASHBOARD, driven by the
+               Insights filters. The ordinary toolbar is hidden (body.view-insights)
+               and this header names what the list is, so a second set of filters
+               cannot appear to be filtering numbers it does not touch. -->
+          <div id="insights-list-head" class="insights-list-head" hidden>
+            <span class="list-title">IRs in this view</span>
+            <span id="insights-list-count" class="insights-list-count"></span>
+          </div>
           <div id="ir-list" class="ir-list">
             <div class="ir-skeleton"></div>
             <div class="ir-skeleton"></div>

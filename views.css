@@ -3661,6 +3661,38 @@ body.has-dock #index-view.is-board .ir-board  { padding-bottom: calc(var(--dock-
    #panes stops there too, so the overlap is the strip's own height on both. */
 body.has-dock #detail-view { padding-bottom: var(--dock-tab-h); }
 
+/* ── INSIGHTS: THE LIST BESIDE THE DASHBOARD IS THE DASHBOARD'S OWN TICKETS ──
+   While Insights is on screen the ordinary list toolbar is hidden and this head
+   takes its place. The rows below are filtered by the Insights controls, not by
+   the list's own filters, so showing those controls would be two filter sets for
+   one list. The count is the honest answer to "how many did that leave?".
+   The class is on <body> because renderLayout() already owns that one write. */
+.insights-list-head {
+  display: none;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.7rem 0.9rem 0.45rem;
+  border-bottom: 1px solid var(--outline-gray-2);
+}
+body.view-insights .insights-list-head { display: flex; }
+body.view-insights #list-toolbar { display: none; }
+.insights-list-count {
+  margin-left: auto;
+  color: var(--ink-gray-6);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The analyser's optional IR: the word is a hint, not a heading suffix that
+   competes with the pane title. */
+.log-optional {
+  margin-left: 0.35rem;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-gray-5);
+}
 /* ══════════════════════════════════════════════════════════
    POLISH — level: NOTICEABLE
 
@@ -3735,4 +3767,5 @@ body.has-dock #detail-view { padding-bottom: var(--dock-tab-h); }
 @media (prefers-reduced-motion: no-preference) {
   .ir-card:hover { transform: translateX(3px); }
 }
+
 

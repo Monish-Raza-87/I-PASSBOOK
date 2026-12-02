@@ -706,7 +706,13 @@ function listIREvidenceFiles(irNumber, authEmail) {
       updatedAt: f.getLastUpdated().getTime()
     });
   }
-  out.sort(function (a, b) { return b.updatedAt - a.updatedAt || a.name.localeCompare(b.name); });
+  out.sort(function (a, b) {
+    // A .bin first: it is the one format this reader can parse, so the default
+    // choice in the picker should be a readable file whenever one exists.
+    var ab = /\.bin$/i.test(a.name) ? 0 : 1;
+    var bb = /\.bin$/i.test(b.name) ? 0 : 1;
+    return ab - bb || b.updatedAt - a.updatedAt || a.name.localeCompare(b.name);
+  });
   return { status: 'ok', irNumber: ir, files: out.slice(0, 50), apiVersion: CONFIG.API_VERSION };
 }
 

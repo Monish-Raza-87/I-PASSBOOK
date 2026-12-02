@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v167';
+const APP_VERSION = 'v168';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -11140,7 +11140,10 @@ function logIREvidenceHTML() {
   }
   return `<div class="log-actions">
       <select id="log-ir-file" class="form-input" aria-label="Evidence file from this IR">
-        ${logState.irFiles.map(f => `<option value="${escHtml(f.id)}">${escHtml(f.name)} · ${escHtml(logBytes(f.size))}</option>`).join('')}
+        ${logState.irFiles.map(f => {
+          const notBin = !/\.bin$/i.test(f.name);
+          return `<option value="${escHtml(f.id)}">${escHtml(f.name)} · ${escHtml(logBytes(f.size))}${notBin ? ' · not DataFlash' : ''}</option>`;
+        }).join('')}
       </select>
       <button type="button" class="btn" id="log-read-ir">Read from IR folder</button>
     </div>`;
@@ -11186,6 +11189,14 @@ async function readLogFromIR() {
     const binary = atob(res.base64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    // The list already told us the file's size. A decoded byte count that differs
+    // means the transfer was cut short — a very different fault from "this is not
+    // a DataFlash log", and one the parser cannot see because it only gets bytes.
+    const meta = logState.irFiles.find(f => String(f.id) === String(fileId));
+    if (meta && meta.size && bytes.length !== Number(meta.size)) {
+      throw new Error('The file arrived incomplete (' + bytes.length + ' of ' + meta.size +
+        ' bytes). Try reading it again; if it keeps happening, the file is too large for this path.');
+    }
     const name = res.name || 'evidence.bin';
     const type = res.mimeType || 'application/octet-stream';
     let file;
@@ -11193,6 +11204,16 @@ async function readLogFromIR() {
     catch (_) { file = new Blob([bytes], { type: type }); file.name = name; }
     logState.busy = false;
     await analyseLogFile(file);
+    // The reader is a DataFlash (.bin) analyser. A .log is usually a text log and
+    // a .tlog is MAVLink telemetry; both can contain 0xA3 0x95 by chance, which is
+    // what makes the parser's "frames but no FMT" message misleading. Say the real
+    // reason when the extension is not the one this reader understands.
+    if (logState.error && !/\.bin$/i.test(name)) {
+      const ext = (name.match(/\.[a-z0-9]+$/i) || [''])[0] || 'non-.bin';
+      logState.error += ' This file is a ' + ext +
+        ' file; the analyser reads ArduPilot DataFlash .bin logs only.';
+      renderLog();
+    }
   } catch (e) {
     logState.busy = false;
     logState.error = (e && e.message) || 'That file could not be read from the IR folder.';
@@ -11229,6 +11250,7 @@ function renderLog() {
       ${logWorkingIRSelectHTML()}
     </div>
     <p class="log-note">Pick an IR to read a .bin, .log or .tlog already filed in its By ID folder — no download and re-upload. Leave it on “No IR” to read a file from this device only.</p>
+    <p class="log-note">The analyser reads ArduPilot DataFlash <b>.bin</b> logs. A <b>.log</b> is usually a text log and a <b>.tlog</b> is MAVLink telemetry; they are listed because they are in the folder, but this reader cannot parse them.</p>
     ${logIREvidenceHTML()}
   </div>`);
 

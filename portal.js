@@ -654,13 +654,13 @@
 
 <!-- Floating support chat: a WhatsApp-style entry point to the fixed guide and the
      in-app report form. It is not a second login or a second intake. -->
-<button type="button" class="chat-fab" id="chat-fab" aria-label="Open AERO, the I-PASSBOOK Support Assistant" aria-expanded="false">
+<button type="button" class="chat-fab" id="chat-fab" aria-label="Open IIRA, the I-PASSBOOK support assistant" aria-expanded="false">
   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M3.5 5h17v11.5H9.8L3.5 20.5z"/>
     <path d="M14.9 8.2l-1.6 4.1-4.1 1.6 1.6-4.1z" fill="currentColor" stroke="none"/>
   </svg>
 </button>
-<section class="chat-panel" id="chat-panel" hidden aria-label="AERO, the I-PASSBOOK Support Assistant">
+<section class="chat-panel" id="chat-panel" hidden aria-label="IIRA, the I-PASSBOOK support assistant">
   <div class="chat-head">
     <div class="chat-head-icon" aria-hidden="true">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -668,7 +668,7 @@
         <path d="M14.9 8.2l-1.6 4.1-4.1 1.6 1.6-4.1z" fill="currentColor" stroke="none"/>
       </svg>
     </div>
-    <span><b>AERO</b><small>I-PASSBOOK Support Assistant</small><small>Indrones Customer Relations</small></span>
+    <span><b>IIRA</b><small>Indrones IR Assistant</small><small>I-PASSBOOK support</small></span>
     <button type="button" class="chat-x" id="chat-x" aria-label="Close chat">&times;</button>
   </div>
   <div class="chat-log" id="chat-log" aria-live="polite"></div>
@@ -2615,7 +2615,7 @@
     }
   }
 
-  // ── AERO's answer tree ───────────────────────────────────────────────────────
+  // ── IIRA's answer tree ───────────────────────────────────────────────────────
   // A fixed tree with written answers, used by the floating chat at the bottom
   // right. It cannot raise a request, cannot promise a date, and every branch ends
   // with a door that a person answers.
@@ -2643,14 +2643,27 @@
     }
   };
   // ── Floating support chat ───────────────────────────────────────────────────
-  function chatShow(key) {
-    const step = BOT[key] || BOT.start;
+  function chatSay(text) {
     const log = $('chat-log');
     const p = document.createElement('p');
     p.className = 'chat-say';
-    p.textContent = step.say;
+    p.textContent = text;
     log.appendChild(p);
     log.scrollTop = log.scrollHeight;
+  }
+  // The name is IIRA — Indrones IR Assistant. The greeting is the device's own
+  // clock, because "Good morning" at 9pm is the one thing a helper must not say.
+  // 05:00–11:59 morning, 12:00–16:59 afternoon, everything else evening.
+  function iiraGreeting() {
+    const h = new Date().getHours();
+    const part = (h >= 5 && h < 12) ? 'Good morning'
+               : (h >= 12 && h < 17) ? 'Good afternoon'
+               : 'Good evening';
+    return part + '. I am IIRA, your Indrones IR Assistant.';
+  }
+  function chatShow(key) {
+    const step = BOT[key] || BOT.start;
+    chatSay(step.say);
     const box = $('chat-choices');
     box.innerHTML = '';
     step.choices.forEach(([label, go]) => {
@@ -2672,6 +2685,7 @@
     $('chat-panel').hidden = false;
     $('chat-fab').setAttribute('aria-expanded', 'true');
     $('chat-log').innerHTML = '';
+    chatSay(iiraGreeting());
     chatShow('start');
   }
   function closeChat() {

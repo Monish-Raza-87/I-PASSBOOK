@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v164';
+const APP_VERSION = 'v165';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -5573,6 +5573,21 @@ function goSetup() {
   location.hash = '#/setup';
 }
 
+// One field report, 2026-12-02: on an installed browser, clicking Setup downloaded
+// a .htm file instead of opening the pane. A hash route must never be a file, so
+// this one control routes explicitly and refuses the anchor's default — the only
+// nav item with a handler. It is not a second router: it calls the same goSetup()
+// the hashchange path ends in, and the other four items keep their plain links.
+function wireSetupNav() {
+  const el = document.getElementById('nav-setup');
+  if (!el || el.dataset.routeWired === '1') return;
+  el.dataset.routeWired = '1';
+  el.addEventListener('click', (e) => {
+    e.preventDefault();
+    goSetup();
+  });
+}
+
 function goFaq() {
   if (location.hash === '#/faq') { showFaq(); return; }
   location.hash = '#/faq';
@@ -5776,6 +5791,7 @@ function showApp() {
   applyTheme();          // sync <html> with the stored light/dark preference
   applyPalette();        // ...and with the stored accent, before anything paints
   initIcons();           // the inline-SVG family — every static glyph comes from ICON_PATHS
+  wireSetupNav();        // Setup routes itself; see the note on the field report
   wireDock();      // the dock's one delegated listener, bound once for the session
   applyChromeState();    // ...and the sidebar / IR-list folds
   applyFiltersState();   // ...and the toolbar's filters panel, shut unless asked for

@@ -4928,6 +4928,16 @@ function doGoogleIdExchange(params) {
   return mintGoogleSession(c.email, params.device, params.version, params.persistent);
 }
 
+// EDITOR-RUN, once after pasting this file. It sends a junk token on purpose: reaching
+// the graceful refusal proves the deployment can reach Google, and the run is what
+// makes Apps Script ask for the `script.external_request` scope the verifier needs. It
+// adds no route and no client behaviour; the only side effect is the authorization
+// grant. Run it from the editor's function dropdown, approve the prompt, then run it
+// again — the second run logs the refusal rather than the prompt.
+function authorizeGoogleVerifier() {
+  Logger.log(JSON.stringify(verifyGoogleIdToken('editor-authorization-probe')));
+}
+
 // POST googleSignIn — REMOVED, and deliberately not kept "for later".
 //
 // It read the caller's Workspace identity from a POST body, which is unreachable:

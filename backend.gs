@@ -344,7 +344,10 @@ var CONFIG = {
   //      analyser can read a .bin/.log/.tlog already filed against a ticket
   //      instead of downloading it and uploading it again. Additive, but a new
   //      action set, so it is bumped.
-  API_VERSION: 29,
+  // 30 = LARGE LOGS ARE READ IN RANGES. `getIREvidenceChunk` slices a Drive log
+  //      with the API's Range header, so an 80 MB DataFlash file can be streamed
+  //      into the analyser without a 100 MB JSON response. New action = bump.
+  API_VERSION: 30,
 
   // The ONE admin. Admins bypass every permission check and are the only accounts
   // that can provision people, set department grants or reset passwords. Must
@@ -735,11 +738,82 @@ function getIREvidenceFile(fileId, irNumber, authEmail) {
     throw new Error('That file is not in ' + ir + "'s folder.");
   }
   if (file.getSize() > IR_LOG_MAX_BYTES) {
-    throw new Error('That file is larger than 20 MB, which is more than the analyser can read here.');
+    throw new Error('That file is larger than 30 MB, which is more than the analyser can read here.');
   }
   return {
     status: 'ok', irNumber: ir, name: file.getName(), mimeType: file.getMimeType(),
     base64: Utilities.base64Encode(file.getBlob().getBytes()),
+    apiVersion: CONFIG.API_VERSION
+  };
+}
+
+// A RANGE READ, for logs larger than the whole-file limit. An 80 MB DataFlash log
+// cannot travel in one JSON response, so the analyser asks for 4 MB at a time and
+// feeds the parser as the bytes arrive. Drive's REST API accepts a Range header;
+// the script's own token is used, so no file has to be made public.
+function getIREvidenceChunk(fileId, irNumber, offset, length, authEmail) {
+  refuseCustomer(getEffectiveAccess(authEmail), 'the evidence folder');
+  var ir = normalizeIRNumber(irNumber);
+  if (!ir) throw new Error('Which IR? Expected the form IR409.');
+  var id = String(fileId || '').trim();
+  if (!/^[-\w]{25,}$/.test(id)) throw new Error('Which file?');
+  var folderId = byIdIRFolderId(ir);
+  if (!folderId) throw new Error('No evidence folder exists for ' + ir + ' yet.');
+  var file = DriveApp.getFileById(id);
+  if (!IR_LOG_FILE_RE.test(file.getName())) throw new Error('That file is not a .bin, .log or .tlog.');
+  if (!fileIsUnderFolder(file, folderId)) throw new Error('That file is not in ' + ir + "'s folder.");
+
+  var total = file.getSize();
+  var start = Math.max(0, Math.floor(Number(offset) || 0));
+  if (start >= total) {
+    return { status: 'ok', base64: '', offset: start, length: 0, total: total, eof: true,
+             apiVersion: CONFIG.API_VERSION };
+  }
+  var max = 4 * 1024 * 1024;
+  var len = Math.min(max, Math.max(1, Math.floor(Number(length) || max)), total - start);
+  var end = start + len - 1;
+
+  var resp;
+  try {
+    resp = UrlFetchApp.fetch(
+      'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) +
+      '?alt=media&supportsAllDrives=true',
+      {
+        headers: {
+          Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
+          Range: 'bytes=' + start + '-' + end
+        },
+        muteHttpExceptions: true
+      }
+    );
+  } catch (e) {
+    throw new Error('Could not read that file from Drive: ' + ((e && e.message) || String(e)));
+  }
+  var code = resp.getResponseCode();
+  if (code !== 206 && code !== 200) {
+    // The REST API can be disabled on a project that has never used it. DriveApp's
+    // own blob is the fallback; it costs memory, but a chunk is worth trying before
+    // telling an operator to open Cloud Console.
+    try {
+      var all = file.getBlob().getBytes();
+      if (all.length > start) bytes = all.slice(start, end + 1);
+    } catch (e2) {
+      throw new Error('Google Drive refused the read (HTTP ' + code + '). If this is a ' +
+                      'new Apps Script project, enable the Drive API for it once, then try again.');
+    }
+  } else {
+    var bytes = resp.getContent();
+    // A server that ignores Range answers the whole file. Slice it so the client is
+    // not handed 80 MB under a 4 MB promise; this costs memory once, at the edge.
+    if (code === 200 && bytes.length > len) bytes = bytes.slice(start, end + 1);
+  }
+  if (!bytes) {
+    throw new Error('Google Drive returned no bytes for that range. The log may be larger than this script can read; try the Drive API enablement step.');
+  }
+  return {
+    status: 'ok', base64: Utilities.base64Encode(bytes),
+    offset: start, length: bytes.length, total: total,
+    eof: start + bytes.length >= total,
     apiVersion: CONFIG.API_VERSION
   };
 }
@@ -5204,6 +5278,7 @@ function doGet(e) {
       // scoped to the IR's own folder inside each function.
       listIREvidence: function () { return listIREvidenceFiles(e.parameter.irNumber, email); },
       getIREvidenceFile: function () { return getIREvidenceFile(e.parameter.fileId, e.parameter.irNumber, email); },
+      getIREvidenceChunk: function () { return getIREvidenceChunk(e.parameter.fileId, e.parameter.irNumber, e.parameter.offset, e.parameter.length, email); },
       getAuditLog:   function () { return getAuditLog(e.parameter.irNumber, e.parameter.limit, e.parameter.fieldId, email); },
       // The ticket's own correspondence, read live from the email crawl's tab in the
       // intake spreadsheet. Context, not content: nobody edits a mail here, so it is
@@ -13734,7 +13809,6 @@ function importEmailEvidenceForIRCore(irNumber, apply) {
                'Mode: ' + (apply ? 'APPLY' : 'DRY RUN'),
                'Threads found: ' + threads.length];
   var saved = 0, skipped = 0, denied = 0, tooBig = 0, seenFiles = {};
-  var bodyRe = /https?:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)([-\w]{25,})/g;
 
   function saveBlob(name, blob, where) {
     if (!/\.(bin|log|tlog)$/i.test(name)) return;
@@ -13759,16 +13833,57 @@ function importEmailEvidenceForIRCore(irNumber, apply) {
       lines.push('  saved: ' + finalName + ' from ' + where);
     } catch (e) {
       denied++;
-      lines.push('  DENIED: ' + name + ' — ' + ((e && e.message) || String(e)));
+      lines.push('  DENIED: ' + name + ' - ' + ((e && e.message) || String(e)));
     }
+  }
+
+  function saveDriveFile(file, where) {
+    var name = file.getName();
+    if (!/\.(bin|log|tlog)$/i.test(name)) return;
+    var key = String(name).toLowerCase();
+    if (seenFiles[key]) { skipped++; return; }
+    seenFiles[key] = true;
+    if (hasFileInFolder(folder, name) || emailAttachmentAlreadyInFolder(folder, name)) {
+      skipped++;
+      lines.push('  already there: ' + name);
+      return;
+    }
+    var size = file.getSize ? file.getSize() : 0;
+    if (!apply) {
+      saved++;
+      lines.push('  WOULD SAVE: ' + name + ' (' + Math.round(size / 1024 / 1024) + ' MB) from ' + where);
+      return;
+    }
+    try {
+      // makeCopy is a SERVER-SIDE copy. It never pulls the bytes into this script,
+      // which is the only way an 80 MB log can be brought in without hitting the
+      // execution memory limit. The original Drive file is left where it is.
+      file.makeCopy(uniqueFileName(folder, name), folder);
+      saved++;
+      lines.push('  saved: ' + name + ' (' + Math.round(size / 1024 / 1024) + ' MB) from ' + where);
+    } catch (e) {
+      denied++;
+      lines.push('  DENIED: ' + name + ' - ' + ((e && e.message) || String(e)));
+    }
+  }
+
+  // A customer often shares one FOLDER containing several logs. Walk it (two
+  // levels is enough for the date/serial subfolders people use) and copy each log.
+  function saveDriveFolder(driveFolder, where, depth) {
+    if (!driveFolder || depth > 2) return;
+    listAll(driveFolder.getFiles()).forEach(function (f) { saveDriveFile(f, where); });
+    listAll(driveFolder.getFolders()).forEach(function (sub) {
+      saveDriveFolder(sub, where + '/' + sub.getName(), depth + 1);
+    });
   }
 
   threads.forEach(function (thread) {
     var msgs = [];
     try { msgs = thread.getMessages(); } catch (e) { denied++; return; }
     var threadText = msgs.map(function (m) {
-      try { return String(m.getSubject() || '') + ' ' + String(m.getPlainBody() || ''); }
-      catch (e) { return ''; }
+      try {
+        return String(m.getSubject() || '') + ' ' + String(m.getPlainBody() || '') + ' ' + String(m.getBody() || '');
+      } catch (e) { return ''; }
     }).join(' ');
     if (irNumbersInName(threadText).indexOf(ir) < 0) return;
 
@@ -13788,20 +13903,31 @@ function importEmailEvidenceForIRCore(irNumber, apply) {
         saveBlob(att.getName(), att.copyBlob(), label);
       });
 
-      // A customer usually shares a large DataFlash log as a Drive link rather
-      // than an attachment. Follow the link in the body and copy the file in.
+      // The customer usually shares a large log as a DRIVE FILE or a DRIVE FOLDER
+      // link, not as an attachment; an 80 MB file cannot be a Gmail attachment.
+      // Gmail's rendered HTML is where the link lives, while getPlainBody() often
+      // keeps only the filename — so scan BOTH. `&amp;` is decoded first because
+      // the href in the HTML carries `&amp;`.
       var body = '';
-      try { body = String(msg.getPlainBody() || ''); } catch (e) { body = ''; }
+      try { body = String(msg.getBody() || '') + '\n' + String(msg.getPlainBody() || ''); }
+      catch (e) { body = ''; }
+      body = body.replace(/&amp;/g, '&');
+      var fileRe = /https?:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^"'\s]*?&)?id=)([-\w]{25,})/g;
+      var folderRe = /https?:\/\/drive\.google\.com\/(?:drive\/)?(?:u\/\d+\/)?folders\/([-\w]{25,})/g;
       var m;
-      bodyRe.lastIndex = 0;
-      while ((m = bodyRe.exec(body))) {
-        var id = m[1];
+      fileRe.lastIndex = 0;
+      while ((m = fileRe.exec(body))) {
         var file = null;
-        try { file = DriveApp.getFileById(id); } catch (e) { file = null; }
-        if (!file) { denied++; lines.push('  LINK NOT ACCESSIBLE: ' + id); continue; }
-        var name = file.getName();
-        if (!/\.(bin|log|tlog)$/i.test(name)) continue;
-        saveBlob(name, file.getBlob(), 'Drive link · ' + label);
+        try { file = DriveApp.getFileById(m[1]); } catch (e) { file = null; }
+        if (!file) { denied++; lines.push('  FILE LINK NOT ACCESSIBLE: ' + m[1]); continue; }
+        saveDriveFile(file, 'Drive file · ' + label);
+      }
+      folderRe.lastIndex = 0;
+      while ((m = folderRe.exec(body))) {
+        var shared = null;
+        try { shared = DriveApp.getFolderById(m[1]); } catch (e) { shared = null; }
+        if (!shared) { denied++; lines.push('  FOLDER LINK NOT ACCESSIBLE: ' + m[1]); continue; }
+        saveDriveFolder(shared, 'Drive folder "' + shared.getName() + '" · ' + label, 0);
       }
     });
   });

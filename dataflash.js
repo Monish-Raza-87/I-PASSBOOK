@@ -1318,6 +1318,28 @@ globalThis.DataFlash = (function () {
     };
   }
 
+  // A parser the CALLER feeds, for a log too large to hold as one buffer. The
+  // analyser's own `analyseFile` already slices a File, but a file fetched from the
+  // IR folder arrives as range responses; this is the seam that lets those bytes go
+  // straight into the parser. Same parser, same analysis, no second implementation.
+  function createAnalysisStream() {
+    const messages = [];
+    const time = new Stats();
+    const parser = createParser(msg => {
+      messages.push(msg);
+      if (typeof msg.TimeUS === 'number') time.push(msg.TimeUS / 1e6, msg.TimeUS / 1e6);
+    });
+    return {
+      push: function (u8) { parser.push(u8); },
+      finish: function (rules) {
+        const parsed = parser.finish();
+        parsed.__messages = messages;
+        parsed.__time = time;
+        return analyse(parsed, rules);
+      },
+    };
+  }
+
   return {
     VERSION: '1.0.0',
     LIMITS,
@@ -1327,6 +1349,7 @@ globalThis.DataFlash = (function () {
     WATCHED,
     parseFormat,
     createParser,
+    createAnalysisStream,
     analyseBuffer,
     analyseFile,
     scoreFlightLog,

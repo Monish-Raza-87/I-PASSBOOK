@@ -180,10 +180,11 @@ r.ok('getBackupHealth is unchanged and still gated on isAdminEmail',
 r.ok('...and it is STILL the one allowed to return the counts and the sheet address',
   /sheetUrl: h\.sheetUrl/.test(code) && /files: h\.files/.test(code));
 
-r.ok('the only network call is the Google ID-token verifier',
+r.ok('the only network calls are the Google ID-token verifier and the large-log range read',
   (() => {
     const gv = (code.match(/function verifyGoogleIdToken[\s\S]*?\n\}/) || [''])[0];
-    return (code.match(/UrlFetchApp/g) || []).length === (gv.match(/UrlFetchApp/g) || []).length;
+    const gc = (code.match(/function getIREvidenceChunk[\s\S]*?\n\}/) || [''])[0];
+    return (code.match(/UrlFetchApp/g) || []).length === ((gv + gc).match(/UrlFetchApp/g) || []).length;
   })(), (code.match(/[^\n]*UrlFetchApp[^\n]*/) || ['none'])[0]);
 
 // ── 4. The page ────────────────────────────────────────────────────────────────

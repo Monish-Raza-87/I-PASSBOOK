@@ -40,7 +40,8 @@ const DF = globalThis.DataFlash;
 r.ok('it evaluates as a plain script with no module system', !loadError && !!DF, loadError && loadError.message);
 r.ok('...and needs no import or export to do it', !/^\s*(import|export)\s/m.test(source));
 r.ok('...exposing exactly the documented surface',
-  DF && ['VERSION', 'LIMITS', 'WATCHED', 'parseFormat', 'createParser', 'analyseBuffer', 'analyseFile']
+  DF && ['VERSION', 'LIMITS', 'WATCHED', 'parseFormat', 'createParser', 'createAnalysisStream',
+         'analyseBuffer', 'analyseFile']
     .every(k => k in DF), DF && Object.keys(DF));
 
 // ── the fixture builder ──────────────────────────────────────────────────────
@@ -137,6 +138,21 @@ const titles = report => (report.findings || []).map(f => `${f.severity}: ${f.ti
 // ── 1. The clean flight ──────────────────────────────────────────────────────
 r.head('a clean flight reads clean');
 const clean = DF.analyseBuffer(cleanFlight());
+// The range-read path feeds the parser 4 MB at a time. Prove the streaming seam
+// produces the SAME report as the whole-buffer call, with deliberately awkward
+// chunk sizes so the parser's carry logic is exercised too.
+const cleanStreamed = (() => {
+  const s = DF.createAnalysisStream();
+  const bytes = cleanFlight();
+  for (let at = 0; at < bytes.length; at += 7) s.push(bytes.slice(at, Math.min(at + 7, bytes.length)));
+  return s.finish();
+})();
+r.ok('...and a streamed read gives the same verdict and findings as the whole buffer',
+  cleanStreamed.verdict === clean.verdict &&
+  cleanStreamed.findings.length === clean.findings.length &&
+  cleanStreamed.meta.frames === clean.meta.frames,
+  { buffered: { verdict: clean.verdict, findings: clean.findings.length, frames: clean.meta.frames },
+    streamed: { verdict: cleanStreamed.verdict, findings: cleanStreamed.findings.length, frames: cleanStreamed.meta.frames } });
 r.ok('the file parses', clean.ok, clean.error);
 r.ok('the verdict is PASS', clean.verdict === 'PASS', titles(clean));
 r.ok('...and it says so with an empty findings list', clean.findings.length === 0, titles(clean));
@@ -454,7 +470,9 @@ r.ok('index.html ships the pane with an empty body',
   /<div id="log-body" class="log-body"><\/div>/.test(html));
 r.ok('the analyser reads IR evidence through the signed-in backend, never a public Drive link',
   /action=listIREvidence/.test(appSrc) && /action=getIREvidenceFile/.test(appSrc) &&
-  /function readLogFromIR/.test(appSrc) && /function loadLogIREvidence/.test(appSrc));
+  /action=getIREvidenceChunk/.test(appSrc) && /function readLogFromIR/.test(appSrc) &&
+  /function loadLogIREvidence/.test(appSrc) &&
+  /function readLargeIREvidence/.test(appSrc) && /createAnalysisStream/.test(appSrc));
 r.ok('its nav item is a plain hash link with an empty icon span',
   /<a class="nav-item" id="nav-log" href="#\/log"/.test(html) &&
   /id="nav-log"[\s\S]{0,140}<span class="nav-icon" aria-hidden="true"><\/span>/.test(html));

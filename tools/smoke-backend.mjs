@@ -115,10 +115,11 @@ r.head('the owner\'s security decisions');
 // below are about the two things that are invisible until they are wrong — that a
 // customer's company is always the session's and never the body's, and that a rating is
 // only taken on a ticket that is actually closed.
-r.ok('API_VERSION is 29, and the analyser\'s IR-folder reads are routed',
-  /API_VERSION:\s*29\b/.test(code) && /submitFeedback:\s*function/.test(code) &&
+r.ok('API_VERSION is 30, and the analyser\'s IR-folder reads are routed',
+  /API_VERSION:\s*30\b/.test(code) && /submitFeedback:\s*function/.test(code) &&
   /getPortalActivity: function/.test(code) && /signAcknowledgement:function/.test(code) &&
-  /listIREvidence:\s*function/.test(code) && /getIREvidenceFile:/.test(code),
+  /listIREvidence:\s*function/.test(code) && /getIREvidenceFile:/.test(code) &&
+  /getIREvidenceChunk:/.test(code),
   (code.match(/API_VERSION:[^\n]*/) || [''])[0]);
 r.ok('a per-IR reporter correction exists and is keyed by the ticket',
   /kind === 'person-ir'/.test(code) && /'person:ir:'/.test(code));
@@ -702,9 +703,9 @@ r.ok('neither door tells an attacker which address exists',
 // ── Mail and sessions ─────────────────────────────────────────────────────────
 r.head('mail uses the already-granted scope');
 r.ok('MailApp.sendEmail is used', /MailApp\.sendEmail/.test(code));
-r.ok('the only network call is the ID-token verifier — mail still uses MailApp',
+r.ok('the only network calls are the ID-token verifier and the large-log range read - mail still uses MailApp',
   (code.match(/UrlFetchApp/g) || []).length ===
-  (fnBody('verifyGoogleIdToken').match(/UrlFetchApp/g) || []).length,
+  ((fnBody('verifyGoogleIdToken') + fnBody('getIREvidenceChunk')).match(/UrlFetchApp/g) || []).length,
   (code.match(/UrlFetchApp[^\n]*/) || [''])[0]);
 r.ok('the recipient guard exists and reads the store, not the source',
   /isMailRecipientAllowed/.test(code) && /storeIds\(\)\.externalEmails/.test(code));
@@ -1910,9 +1911,9 @@ r.ok('the seed derives its names from the live sheet, and hard-codes none',
   !/\b(Pvt|Private|Limited|LLP|Industries|Technologies)\b/.test(fnBody('seedCompanies')));
 
 // ─── the doors with no per-record ACL ────────────────────────────────────────
-// Narrowing a customer's LIST is not enough on its own. These seven endpoints do not
+// Narrowing a customer's LIST is not enough on its own. These eight endpoints do not
 // consult a per-record permission at all: the audit log, the two legacy reads, the
-// comment relay and the analyser's two IR-folder reads trust the caller's token for
+// comment relay and the analyser's three IR-folder reads trust the caller's token for
 // whatever IR number they are handed, and `saveSection` writes to whatever number it
 // is given. A scoped list would be a decoration if a customer could then name any
 // ticket directly — so `refuseCustomer` is the WHOLE control on each of them, and it
@@ -1920,7 +1921,7 @@ r.ok('the seed derives its names from the live sheet, and hard-codes none',
 // a later refactor is the failure this test exists to catch, and an aggregate check
 // would still pass with one missing.
 const NO_ACL = ['saveSection', 'sendNudgeEmail', 'getAuditLog', 'listLegacyIRs', 'getLegacyIR',
-                'listIREvidenceFiles', 'getIREvidenceFile'];
+                'listIREvidenceFiles', 'getIREvidenceFile', 'getIREvidenceChunk'];
 NO_ACL.forEach(fn => {
   r.ok(fn + ' refuses a customer outright',
     /refuseCustomer\(/.test(fnBody(fn)),
@@ -1935,7 +1936,7 @@ r.ok('the refusal is by role, and it throws rather than returning a soft envelop
 // The list above has to stay exhaustive. If a new no-ACL endpoint appears and is not
 // named here, nothing fails — so the count of call sites is pinned and a sixth one
 // forces this test to be looked at rather than silently skipped.
-r.ok('every refuseCustomer call site is one of the seven named above, and there are exactly seven',
+r.ok('every refuseCustomer call site is one of the eight named above, and there are exactly eight',
   (code.match(/refuseCustomer\(/g) || []).length === NO_ACL.length + 1,
   'call sites (incl. the definition): ' + (code.match(/refuseCustomer\(/g) || []).length);
 
@@ -2896,7 +2897,8 @@ const scriptAppUses = (code.match(/ScriptApp\.\w+/g) || []);
 r.ok('ScriptApp appears only in the trigger functions, and in the door\'s own-address read',
   (function () {
     const allowed = ['installArchiveTrigger', 'removeArchiveTrigger',
-                     'installKeepWarmTrigger', 'removeKeepWarmTrigger', 'googleSwitchUrl']
+                     'installKeepWarmTrigger', 'removeKeepWarmTrigger', 'googleSwitchUrl',
+                     'getIREvidenceChunk']
       .map(fn => fnBody(fn)).join('\n');
     return scriptAppUses.every(u => allowed.indexOf(u) > -1);
   })(), scriptAppUses);
@@ -3351,12 +3353,14 @@ r.head('the new Google door is the one place that calls out, and only to verify 
 // default Google account is a personal one, so the ID-token door was chosen instead.
 // It needs the script's own external-request scope; that is a deployment step, not a
 // reason to leave the phone unable to sign in.
-r.ok('UrlFetchApp appears only inside verifyGoogleIdToken',
+r.ok('UrlFetchApp appears only inside verifyGoogleIdToken and getIREvidenceChunk',
   (code.match(/UrlFetchApp/g) || []).length ===
-  (fnBody('verifyGoogleIdToken').match(/UrlFetchApp/g) || []).length,
+  ((fnBody('verifyGoogleIdToken') + fnBody('getIREvidenceChunk')).match(/UrlFetchApp/g) || []).length,
   (code.match(/UrlFetchApp[^\n]*/) || ['none'])[0]);
-r.ok('it needs no OAuth2 library and no script token — the ID token is the credential',
-  !/ScriptApp\.getOAuthToken|OAuth2/.test(code));
+r.ok('it needs no OAuth2 library, and the script token is used only for the Drive range read',
+  !/OAuth2/.test(code) &&
+  (code.match(/ScriptApp\.getOAuthToken/g) || []).length ===
+  (fnBody('getIREvidenceChunk').match(/ScriptApp\.getOAuthToken/g) || []).length);
 
 // ══════════════════════════════════════════════════════════════════════════════
 // PHASE 1 — THE SAFETY NET (the change journal, the nightly export, the rotation)

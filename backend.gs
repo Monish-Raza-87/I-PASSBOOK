@@ -56,6 +56,9 @@ function A0_RUN_ADMIN_TASK() {
     searchEmailSourceForIRApply: searchEmailSourceForIRApply,
     importEmailEvidenceForIRApply: function () { return importEmailEvidenceForIRApply(ADMIN_IR); },
     auditEmailEvidenceForIR: function () { return auditEmailEvidenceForIR(ADMIN_IR); },
+    auditEmailEvidenceBackfill: auditEmailEvidenceBackfill,
+    backfillEmailEvidenceApply: backfillEmailEvidenceApply,
+    resetEmailEvidenceBackfill: resetEmailEvidenceBackfill,
     resetEmailSyncCursor: resetEmailSyncCursor,
     syncNewEmailApply: syncNewEmailApply,
     installDailyEmailSync: installDailyEmailSync,
@@ -13077,6 +13080,48 @@ function saveEmailAttachmentsForIR(root, ir, msg) {
       folder.createFile(blob);
     });
   } catch (e) { /* attachments are best-effort */ }
+
+  // A LARGE LOG IS USUALLY A DRIVE LINK, NOT AN ATTACHMENT. Gmail's attachment
+  // ceiling is 25 MB; an 80 MB DataFlash file is shared as a Drive file or folder
+  // and the plain-text body often shows only its NAME. Scan the HTML body too, and
+  // copy with makeCopy so the bytes never enter this script.
+  try {
+    var body = '';
+    try { body = String(msg.getBody() || '') + '\n' + String(msg.getPlainBody() || ''); }
+    catch (e) { body = ''; }
+    body = body.replace(/&amp;/g, '&');
+    var fileRe = /https?:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^"'\s]*?&)?id=)([-\w]{25,})/g;
+    var folderRe = /https?:\/\/drive\.google\.com\/(?:drive\/)?(?:u\/\d+\/)?folders\/([-\w]{25,})/g;
+    var m;
+    fileRe.lastIndex = 0;
+    while ((m = fileRe.exec(body))) {
+      try {
+        var f = DriveApp.getFileById(m[1]);
+        var name = f.getName();
+        if (!/\.(bin|log|tlog)$/i.test(name)) continue;
+        if (hasFileInFolder(folder, name) || emailAttachmentAlreadyInFolder(folder, name)) continue;
+        f.makeCopy(uniqueFileName(folder, name), folder);
+      } catch (e) { /* one link must not stop the rest */ }
+    }
+    folderRe.lastIndex = 0;
+    while ((m = folderRe.exec(body))) {
+      try { copyEmailDriveFolder(folder, DriveApp.getFolderById(m[1]), 0); }
+      catch (e) { /* inaccessible folder */ }
+    }
+  } catch (e) { /* evidence links are best-effort */ }
+}
+
+function copyEmailDriveFolder(target, src, depth) {
+  if (!src || depth > 2) return;
+  listAll(src.getFiles()).forEach(function (f) {
+    var name = f.getName();
+    if (!/\.(bin|log|tlog)$/i.test(name)) return;
+    if (hasFileInFolder(target, name) || emailAttachmentAlreadyInFolder(target, name)) return;
+    try { f.makeCopy(uniqueFileName(target, name), target); } catch (e) { /* skip */ }
+  });
+  listAll(src.getFolders()).forEach(function (sub) {
+    copyEmailDriveFolder(target, sub, depth + 1);
+  });
 }
 
 function syncNewEmailApply() {
@@ -13630,6 +13675,10 @@ function runDailyEmailIngest() {
   var started = Date.now();
   var rounds = 0;
   report('DAILY EMAIL INGEST - ' + (me || 'unknown account'));
+  // New mail first: this is the pass that follows Drive FILE/FOLDER links and
+  // saves attachments. The thread/attachment passes below are for the historical
+  // crawl and run in batches.
+  try { syncNewEmailApply(); } catch (e) { report('DAILY EMAIL INGEST: recent-mail pass failed: ' + ((e && e.message) || String(e))); }
   // 20 rounds x (50 thread groups + 250 attachment rows) fits comfortably in
   // one daily window and resumes from the cursors if it does not.
   while (Date.now() - started < 20 * 60 * 1000 && rounds < 20) {
@@ -13775,9 +13824,12 @@ function importEmailAttachmentsCore(ignoreMailbox, lockWaitMs) {
 function auditEmailEvidenceForIR(irNumber) { return importEmailEvidenceForIRCore(irNumber, false); }
 function importEmailEvidenceForIRApply(irNumber) { return importEmailEvidenceForIRCore(irNumber, true); }
 
-function importEmailEvidenceForIRCore(irNumber, apply) {
+function importEmailEvidenceForIRCore(irNumber, apply, quiet) {
   var ir = normalizeIRNumber(irNumber);
-  if (!ir) return report('EMAIL EVIDENCE: which IR? Expected the form IR514.');
+  if (!ir) {
+    var why = 'EMAIL EVIDENCE: which IR? Expected the form IR514.';
+    return quiet ? { ir: '', error: why } : report(why);
+  }
   var me = '';
   try { me = Session.getEffectiveUser().getEmail() || ''; } catch (e) { /* unknown */ }
   var root = null;
@@ -13789,7 +13841,10 @@ function importEmailEvidenceForIRCore(irNumber, apply) {
   var it = root.getFoldersByName(ir);
   if (it.hasNext()) folder = it.next();
   else if (apply) folder = root.createFolder(ir);
-  if (!folder && !apply) return report('EMAIL EVIDENCE: ' + ir + ' has no folder yet. Run the apply step.');
+  if (!folder && !apply) {
+    var noFolder = 'EMAIL EVIDENCE: ' + ir + ' has no folder yet. Run the apply step.';
+    return quiet ? { ir: ir, error: noFolder, saved: 0, skipped: 0, tooBig: 0, denied: 0 } : report(noFolder);
+  }
 
   var digits = ir.replace(/^IR0*/, 'IR');
   var queries = ['"' + ir + '"', '"' + digits + '"', '"IR ' + digits.replace(/^IR/, '') + '"'];
@@ -13809,6 +13864,8 @@ function importEmailEvidenceForIRCore(irNumber, apply) {
                'Mode: ' + (apply ? 'APPLY' : 'DRY RUN'),
                'Threads found: ' + threads.length];
   var saved = 0, skipped = 0, denied = 0, tooBig = 0, seenFiles = {};
+  var conversation = [];
+  var conversationUpdated = false;
 
   function saveBlob(name, blob, where) {
     if (!/\.(bin|log|tlog)$/i.test(name)) return;
@@ -13888,6 +13945,7 @@ function importEmailEvidenceForIRCore(irNumber, apply) {
     if (irNumbersInName(threadText).indexOf(ir) < 0) return;
 
     msgs.forEach(function (msg) {
+      try { conversation.push(emailSyncMessageObject(msg, me)); } catch (e) { /* one unreadable message */ }
       var label = '';
       try { label = String(msg.getSubject() || '') + ' · ' + msg.getDate().toISOString().slice(0, 10); }
       catch (e) { label = 'message'; }
@@ -13932,12 +13990,99 @@ function importEmailEvidenceForIRCore(irNumber, apply) {
     });
   });
 
+  // The thread also carries the IR's correspondence. Write it through the SAME
+  // source/merge path the daily sync uses, so a targeted repair creates the
+  // `IRxxx - Email Conversation.txt` instead of leaving the folder with evidence
+  // and no conversation.
+  if (apply && conversation.length) {
+    try {
+      writeEmailSource(root, me, ir, conversation);
+      var cov = readEmailCoverage(root);
+      var supersededRoot = getOrCreateSubfolder(byIdReviewFolder(root), 'superseded-email');
+      mergeOneEmailConversation(root, ir, [me], cov, supersededRoot);
+      emailCoverageFile(root, true).setContent(JSON.stringify(cov, null, 2));
+      conversationUpdated = true;
+    } catch (e) {
+      lines.push('  conversation could not be written: ' + ((e && e.message) || String(e)));
+    }
+  }
+
   lines.push('Saved: ' + saved + ' · already there: ' + skipped +
-             ' · too big: ' + tooBig + ' · denied/not found: ' + denied);
+             ' · too big: ' + tooBig + ' · denied/not found: ' + denied +
+             (apply ? ' · conversation: ' + (conversationUpdated ? 'updated' : 'not found') : ''));
   if (!apply) lines.push('Dry run only. Run importEmailEvidenceForIRApply(\'' + ir + '\') to copy.');
   if (!saved && !apply) lines.push('If nothing was found here, run this under the other mailbox account; then try importFormResponseEvidenceApply() for evidence filed with the form.');
+  if (quiet) {
+    return { ir: ir, saved: saved, skipped: skipped, tooBig: tooBig, denied: denied,
+             threads: threads.length, lines: lines };
+  }
   lines.forEach(function (l) { report(l); });
   return 'Email evidence ' + ir + ': ' + saved + ' saved, ' + skipped + ' already there, ' + tooBig + ' too big, ' + denied + ' denied.';
+}
+
+// ── THE WHOLE MAILBOX, ONE TICKET AT A TIME ─────────────────────────────────
+// The targeted lever above fixes one IR. This walks every current IR in batches
+// (20 per run) through the same code, so a reply that was missed before the Drive
+// links/folder handling existed is picked up without knowing which ticket it was.
+// It is resumable: the cursor lives in Script Properties, and running it again
+// continues. The dry run uses the same search and says what WOULD be copied.
+//
+// It is deliberately editor-run. It performs one Gmail search per IR and a copy
+// per file; a browser action would time out and would put that power behind a
+// token instead of the editor's own account.
+function auditEmailEvidenceBackfill() { return backfillEmailEvidenceCore(false); }
+function backfillEmailEvidenceApply()  { return backfillEmailEvidenceCore(true); }
+
+function backfillEmailEvidenceCore(apply) {
+  var current = currentIRRegistry();
+  var irs = Object.keys(current).sort();
+  if (!irs.length) return report('EMAIL BACKFILL: no current IRs.');
+
+  var props = PropertiesService.getScriptProperties();
+  var key = 'EMAIL_EVIDENCE_BACKFILL_CURSOR';
+  var start = parseInt(props.getProperty(key) || '0', 10);
+  if (!(start >= 0) || start >= irs.length) start = 0;
+  var batch = 20;
+  var end = Math.min(irs.length, start + batch);
+
+  var agg = { saved: 0, skipped: 0, tooBig: 0, denied: 0, withEvidence: 0, errors: 0 };
+  var lines = ['EMAIL EVIDENCE BACKFILL — ' + (apply ? 'APPLY' : 'DRY RUN'),
+               'Batch ' + (start + 1) + '–' + end + ' of ' + irs.length];
+  for (var i = start; i < end; i++) {
+    var r = importEmailEvidenceForIRCore(irs[i], apply, true);
+    if (!r || r.error) {
+      agg.errors++;
+      lines.push('  ' + irs[i] + ': ' + ((r && r.error) || 'no answer'));
+      continue;
+    }
+    agg.saved += r.saved; agg.skipped += r.skipped;
+    agg.tooBig += r.tooBig; agg.denied += r.denied;
+    if (r.saved || r.denied || r.tooBig) {
+      agg.withEvidence++;
+      lines.push('  ' + irs[i] + ': ' + (apply ? 'saved ' : 'would save ') + r.saved +
+                 ' · already ' + r.skipped + ' · too big ' + r.tooBig + ' · denied ' + r.denied);
+    }
+  }
+  props.setProperty(key, String(end));
+  lines.push('Files ' + (apply ? 'saved' : 'to save') + ': ' + agg.saved +
+             ' · already there: ' + agg.skipped + ' · too big: ' + agg.tooBig +
+             ' · denied: ' + agg.denied + ' · IRs with something: ' + agg.withEvidence);
+  if (end >= irs.length) {
+    props.deleteProperty(key);
+    lines.push('All current IRs processed; cursor reset.');
+  } else {
+    lines.push('Batch complete. Run again to continue from ' + (end + 1) + '.');
+  }
+  if (!apply) lines.push('Dry run only. Run backfillEmailEvidenceApply() to copy.');
+  lines.forEach(function (l) { report(l); });
+  return 'Email evidence backfill: ' + agg.saved + ' ' + (apply ? 'saved' : 'to save') +
+         ', ' + agg.denied + ' denied, ' + agg.tooBig + ' too big.';
+}
+
+function resetEmailEvidenceBackfill() {
+  try { PropertiesService.getScriptProperties().deleteProperty('EMAIL_EVIDENCE_BACKFILL_CURSOR'); }
+  catch (e) { /* nothing to reset */ }
+  return report('Email evidence backfill cursor reset. The next run starts at the first IR.');
 }
 
 // Clear the incremental email-sync watermark so the next syncNewEmailApply()

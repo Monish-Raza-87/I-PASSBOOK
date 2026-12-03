@@ -59,6 +59,7 @@ function A0_RUN_ADMIN_TASK() {
     auditEmailEvidenceBackfill: auditEmailEvidenceBackfill,
     backfillEmailEvidenceApply: backfillEmailEvidenceApply,
     resetEmailEvidenceBackfill: resetEmailEvidenceBackfill,
+    stopEmailEvidenceBackfill: stopEmailEvidenceBackfill,
     resetEmailSyncCursor: resetEmailSyncCursor,
     syncNewEmailApply: syncNewEmailApply,
     installDailyEmailSync: installDailyEmailSync,
@@ -14021,71 +14022,195 @@ function importEmailEvidenceForIRCore(irNumber, apply, quiet) {
 }
 
 // ── THE WHOLE MAILBOX, ONE TICKET AT A TIME ─────────────────────────────────
-// The targeted lever above fixes one IR. This walks every current IR in batches
-// (20 per run) through the same code, so a reply that was missed before the Drive
-// links/folder handling existed is picked up without knowing which ticket it was.
-// It is resumable: the cursor lives in Script Properties, and running it again
-// continues. The dry run uses the same search and says what WOULD be copied.
+// The targeted lever above fixes one IR. This walks every current IR through the
+// same code, so a reply that was missed before the Drive links/folder handling
+// existed is picked up without knowing which ticket it was.
+//
+// ONE CLICK FINISHES THE WHOLE MAILBOX. The first run processes IRs until it is
+// close to the six-minute execution limit, saves its cursor, then installs a
+// one-time trigger for `continueEmailEvidenceBackfill` that picks up where it
+// stopped and re-arms itself until the last ticket. Nothing is copied twice: the
+// cursor advances per IR, and every file name is checked before a copy.
+//
+// A watchdog trigger is armed BEFORE the work starts. If an execution is killed
+// at the six-minute mark, that trigger is still there to resume the chain; a
+// normal finish replaces it with an earlier one. Both chains (audit and apply)
+// keep their own cursor, so a dry run never makes the apply run skip tickets.
 //
 // It is deliberately editor-run. It performs one Gmail search per IR and a copy
 // per file; a browser action would time out and would put that power behind a
 // token instead of the editor's own account.
-function auditEmailEvidenceBackfill() { return backfillEmailEvidenceCore(false); }
-function backfillEmailEvidenceApply()  { return backfillEmailEvidenceCore(true); }
+var EMAIL_BACKFILL_CURSOR_PREFIX = 'EMAIL_EVIDENCE_BACKFILL_CURSOR';
+var EMAIL_BACKFILL_MODE_PROPERTY = 'EMAIL_EVIDENCE_BACKFILL_MODE';
+var EMAIL_BACKFILL_TRIGGER = 'continueEmailEvidenceBackfill';
+var EMAIL_BACKFILL_BUDGET_MS = Math.round(4.5 * 60 * 1000); // stay inside the 6-minute cap
+var EMAIL_BACKFILL_RESUME_MS = 60 * 1000;                   // next run, after a clean stop
+var EMAIL_BACKFILL_WATCHDOG_MS = Math.round(7 * 60 * 1000); // next run, if this one dies
+
+function auditEmailEvidenceBackfill() { return startEmailEvidenceBackfill(false); }
+function backfillEmailEvidenceApply()  { return startEmailEvidenceBackfill(true); }
+
+function startEmailEvidenceBackfill(apply) {
+  // Record the mode before taking the lock: if another run is still finishing,
+  // it will re-arm the next trigger in this mode, so a click during the gap is
+  // not lost. The fresh run itself removes any stale trigger once it owns the lock.
+  PropertiesService.getScriptProperties()
+    .setProperty(EMAIL_BACKFILL_MODE_PROPERTY, apply ? 'apply' : 'audit');
+  return chainEmailEvidenceBackfill(apply, true);
+}
+
+// The trigger handler. It reads the mode from Script Properties rather than its
+// event, so a re-armed trigger after a died execution still knows whether it is
+// copying or only reporting.
+function continueEmailEvidenceBackfill() {
+  var mode = PropertiesService.getScriptProperties().getProperty(EMAIL_BACKFILL_MODE_PROPERTY) || '';
+  if (mode !== 'apply' && mode !== 'audit') {
+    removeEmailBackfillTriggers();
+    return report('EMAIL EVIDENCE BACKFILL: nothing left to continue.');
+  }
+  return chainEmailEvidenceBackfill(mode === 'apply', false);
+}
+
+function stopEmailEvidenceBackfill() {
+  removeEmailBackfillTriggers();
+  PropertiesService.getScriptProperties().deleteProperty(EMAIL_BACKFILL_MODE_PROPERTY);
+  return report('Email evidence backfill stopped. Progress is kept, so starting it again resumes.');
+}
+
+function chainEmailEvidenceBackfill(apply, fresh) {
+  // Two runs must never walk the same cursor: a trigger can land while the manual
+  // run is still finishing. The second one exits; the active one re-arms.
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(2000)) {
+    return report('EMAIL EVIDENCE BACKFILL: another run is active. It will pick up the ' +
+                  (apply ? 'apply' : 'audit') + ' chain when it finishes.');
+  }
+  var props = PropertiesService.getScriptProperties();
+  try {
+    if (fresh) removeEmailBackfillTriggers();
+    // Armed before any work: a killed execution still resumes.
+    armEmailBackfillResume(EMAIL_BACKFILL_WATCHDOG_MS);
+    var result = backfillEmailEvidenceCore(apply);
+    if (result && result.done) {
+      removeEmailBackfillTriggers();
+      props.deleteProperty(EMAIL_BACKFILL_MODE_PROPERTY);
+      props.deleteProperty(emailBackfillCursorKey(apply));
+      console.log('EMAIL EVIDENCE BACKFILL: complete.');
+    } else {
+      armEmailBackfillResume(EMAIL_BACKFILL_RESUME_MS);
+      console.log('EMAIL EVIDENCE BACKFILL: continuing automatically in about a minute.');
+    }
+    return (result && result.message) || '';
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function emailBackfillCursorKey(apply) {
+  return EMAIL_BACKFILL_CURSOR_PREFIX + ':' + (apply ? 'apply' : 'audit');
+}
+
+function removeEmailBackfillTriggers() {
+  var removed = 0;
+  try {
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      if (t.getHandlerFunction() === EMAIL_BACKFILL_TRIGGER) {
+        ScriptApp.deleteTrigger(t);
+        removed++;
+      }
+    });
+  } catch (e) { /* no trigger access; the chain simply stops */ }
+  return removed;
+}
+
+function armEmailBackfillResume(ms) {
+  removeEmailBackfillTriggers();
+  try {
+    ScriptApp.newTrigger(EMAIL_BACKFILL_TRIGGER).timeBased().after(ms).create();
+    return true;
+  } catch (e) {
+    report('EMAIL EVIDENCE BACKFILL: could not arm the next run: ' + ((e && e.message) || String(e)) +
+           '\nRun the same function again to resume.');
+    return false;
+  }
+}
 
 function backfillEmailEvidenceCore(apply) {
+  var startedAt = Date.now();
   var current = currentIRRegistry();
   var irs = Object.keys(current).sort();
-  if (!irs.length) return report('EMAIL BACKFILL: no current IRs.');
+  if (!irs.length) {
+    var empty = 'EMAIL BACKFILL: no current IRs.';
+    report(empty);
+    return { done: true, message: empty };
+  }
 
   var props = PropertiesService.getScriptProperties();
-  var key = 'EMAIL_EVIDENCE_BACKFILL_CURSOR';
+  var key = emailBackfillCursorKey(apply);
   var start = parseInt(props.getProperty(key) || '0', 10);
   if (!(start >= 0) || start >= irs.length) start = 0;
-  var batch = 20;
-  var end = Math.min(irs.length, start + batch);
 
-  var agg = { saved: 0, skipped: 0, tooBig: 0, denied: 0, withEvidence: 0, errors: 0 };
-  var lines = ['EMAIL EVIDENCE BACKFILL — ' + (apply ? 'APPLY' : 'DRY RUN'),
-               'Batch ' + (start + 1) + '–' + end + ' of ' + irs.length];
-  for (var i = start; i < end; i++) {
+  var agg = { saved: 0, skipped: 0, tooBig: 0, denied: 0, withEvidence: 0, errors: 0, processed: 0 };
+  var lines = ['EMAIL EVIDENCE BACKFILL — ' + (apply ? 'APPLY' : 'DRY RUN') + ' (automatic chain)',
+               'Starting at IR ' + (start + 1) + ' of ' + irs.length];
+  var end = start;
+  for (var i = start; i < irs.length; i++) {
+    // Stop early enough to report and re-arm. A single ticket can still overrun;
+    // the per-ticket cursor and the watchdog cover that case.
+    if (i > start && Date.now() - startedAt > EMAIL_BACKFILL_BUDGET_MS) break;
     var r = importEmailEvidenceForIRCore(irs[i], apply, true);
-    if (!r || r.error) {
+    if (!r || typeof r !== 'object' || r.error) {
       agg.errors++;
+      agg.processed++;
       lines.push('  ' + irs[i] + ': ' + ((r && r.error) || 'no answer'));
-      continue;
+    } else {
+      agg.saved += r.saved; agg.skipped += r.skipped;
+      agg.tooBig += r.tooBig; agg.denied += r.denied;
+      agg.processed++;
+      if (r.saved || r.denied || r.tooBig) {
+        agg.withEvidence++;
+        lines.push('  ' + irs[i] + ': ' + (apply ? 'saved ' : 'would save ') + r.saved +
+                   ' · already ' + r.skipped + ' · too big ' + r.tooBig + ' · denied ' + r.denied);
+      }
     }
-    agg.saved += r.saved; agg.skipped += r.skipped;
-    agg.tooBig += r.tooBig; agg.denied += r.denied;
-    if (r.saved || r.denied || r.tooBig) {
-      agg.withEvidence++;
-      lines.push('  ' + irs[i] + ': ' + (apply ? 'saved ' : 'would save ') + r.saved +
-                 ' · already ' + r.skipped + ' · too big ' + r.tooBig + ' · denied ' + r.denied);
-    }
-    // Save progress per IR. If the six-minute limit lands mid-batch, the next
-    // run continues at the next ticket; an interrupted ticket is simply retried,
-    // and the copy/skip checks are idempotent.
+    // Save progress per IR. An interrupted ticket is simply retried, and the
+    // copy/skip checks are idempotent.
     props.setProperty(key, String(i + 1));
+    end = i + 1;
   }
-  lines.push('Files ' + (apply ? 'saved' : 'to save') + ': ' + agg.saved +
+
+  var done = end >= irs.length;
+  lines.push('This run: ' + agg.processed + ' IR(s) · ' + (apply ? 'saved ' : 'would save ') + agg.saved +
              ' · already there: ' + agg.skipped + ' · too big: ' + agg.tooBig +
-             ' · denied: ' + agg.denied + ' · IRs with something: ' + agg.withEvidence);
-  if (end >= irs.length) {
-    props.deleteProperty(key);
-    lines.push('All current IRs processed; cursor reset.');
+             ' · denied: ' + agg.denied + ' · IRs with something: ' + agg.withEvidence +
+             (agg.errors ? ' · errors: ' + agg.errors : ''));
+  if (done) {
+    lines.push('All ' + irs.length + ' current IRs processed.');
+    if (!apply) lines.push('Dry run only. Run backfillEmailEvidenceApply() to copy.');
   } else {
-    lines.push('Batch complete. Run again to continue from ' + (end + 1) + '.');
+    lines.push('Stopped at IR ' + end + ' of ' + irs.length + '. The next run starts at IR ' +
+               (end + 1) + ' automatically — you can close this tab.');
   }
-  if (!apply) lines.push('Dry run only. Run backfillEmailEvidenceApply() to copy.');
   lines.forEach(function (l) { report(l); });
-  return 'Email evidence backfill: ' + agg.saved + ' ' + (apply ? 'saved' : 'to save') +
-         ', ' + agg.denied + ' denied, ' + agg.tooBig + ' too big.';
+  return {
+    done: done,
+    message: 'Email evidence backfill: ' + agg.processed + ' IR(s), ' + agg.saved +
+             (apply ? ' saved' : ' to save') + ', ' + agg.denied + ' denied, ' +
+             agg.tooBig + ' too big.' + (done ? ' Complete.' : ' Continuing automatically.')
+  };
 }
 
 function resetEmailEvidenceBackfill() {
-  try { PropertiesService.getScriptProperties().deleteProperty('EMAIL_EVIDENCE_BACKFILL_CURSOR'); }
-  catch (e) { /* nothing to reset */ }
-  return report('Email evidence backfill cursor reset. The next run starts at the first IR.');
+  try {
+    var props = PropertiesService.getScriptProperties();
+    props.getKeys().forEach(function (k) {
+      if (k.indexOf(EMAIL_BACKFILL_CURSOR_PREFIX) === 0) props.deleteProperty(k);
+    });
+    props.deleteProperty(EMAIL_BACKFILL_MODE_PROPERTY);
+  } catch (e) { /* nothing to reset */ }
+  removeEmailBackfillTriggers();
+  return report('Email evidence backfill reset. Both cursors are cleared and the chain is stopped; ' +
+                'the next run starts at the first IR.');
 }
 
 // Clear the incremental email-sync watermark so the next syncNewEmailApply()

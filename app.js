@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v168';
+const APP_VERSION = 'v169';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -11138,15 +11138,30 @@ function logIREvidenceHTML() {
   if (!logState.irFiles.length) {
     return `<p class="log-note">No .bin, .log or .tlog files are filed under ${escHtml(logState.irNumber)} yet.</p>`;
   }
+  // ONLY .bin FILES GET AN ACTION. The analyser is a DataFlash reader; a .tlog is
+  // MAVLink telemetry and a .log is usually text, so offering them under a button
+  // called "Read" is a promise the reader cannot keep. They stay named, because
+  // their presence is still useful to know, but they are not selectable.
+  const bins = logState.irFiles.filter(f => /\.bin$/i.test(f.name));
+  const others = logState.irFiles.filter(f => !/\.bin$/i.test(f.name));
+  if (!bins.length) {
+    return `<p class="log-note">This IR has no DataFlash <b>.bin</b> file.${
+      others.length
+        ? ' It has ' + others.map(f => escHtml(f.name)).join(', ') +
+          ' — evidence, but not a format this analyser can read.'
+        : ''
+    }</p>`;
+  }
   return `<div class="log-actions">
-      <select id="log-ir-file" class="form-input" aria-label="Evidence file from this IR">
-        ${logState.irFiles.map(f => {
-          const notBin = !/\.bin$/i.test(f.name);
-          return `<option value="${escHtml(f.id)}">${escHtml(f.name)} · ${escHtml(logBytes(f.size))}${notBin ? ' · not DataFlash' : ''}</option>`;
-        }).join('')}
+      <select id="log-ir-file" class="form-input" aria-label="DataFlash .bin file from this IR">
+        ${bins.map(f => `<option value="${escHtml(f.id)}">${escHtml(f.name)} · ${escHtml(logBytes(f.size))}</option>`).join('')}
       </select>
       <button type="button" class="btn" id="log-read-ir">Read from IR folder</button>
-    </div>`;
+    </div>${
+      others.length
+        ? `<p class="log-note">Also filed here, but not DataFlash: ${others.map(f => escHtml(f.name)).join(', ')}.</p>`
+        : ''
+    }`;
 }
 
 async function loadLogIREvidence(irNumber) {
@@ -11249,7 +11264,7 @@ function renderLog() {
     <div class="log-actions">
       ${logWorkingIRSelectHTML()}
     </div>
-    <p class="log-note">Pick an IR to read a .bin, .log or .tlog already filed in its By ID folder — no download and re-upload. Leave it on “No IR” to read a file from this device only.</p>
+    <p class="log-note">Pick an IR to read a DataFlash <b>.bin</b> already filed in its By ID folder — no download and re-upload. Leave it on “No IR” to read a file from this device only.</p>
     <p class="log-note">The analyser reads ArduPilot DataFlash <b>.bin</b> logs. A <b>.log</b> is usually a text log and a <b>.tlog</b> is MAVLink telemetry; they are listed because they are in the folder, but this reader cannot parse them.</p>
     ${logIREvidenceHTML()}
   </div>`);

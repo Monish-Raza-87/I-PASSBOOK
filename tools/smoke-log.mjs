@@ -604,6 +604,17 @@ r.ok('...and with no IR chosen it shows no file picker, so a device file is stil
     L.renderLog();
     return !/id="log-ir-file"/.test(bodyHTML());
   })());
+r.ok('...and a .tlog/.log-only folder is named, not offered as a readable file',
+  (() => {
+    L.logState.irNumber = 'IR470';
+    L.logState.irFiles = [{ id: 'tlog-1', name: 'flight.tlog', size: 2048 }];
+    L.logState.irFilesBusy = false;
+    L.logState.irFilesError = '';
+    L.renderLog();
+    const html = bodyHTML();
+    return !/id="log-ir-file"/.test(html) && !/id="log-read-ir"/.test(html) &&
+      /no DataFlash/i.test(html) && /flight\.tlog/.test(html);
+  })(), bodyHTML().slice(0, 400));
 
 r.ok('the pushed Summary is prose a human can read, not a dump of the report',
   (() => {

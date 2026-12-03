@@ -14086,13 +14086,16 @@ function showEmailEvidenceBackfillStatus() {
   var mode = props.getProperty(EMAIL_BACKFILL_MODE_PROPERTY) || 'idle';
   var apply = parseInt(props.getProperty(emailBackfillCursorKey(true)) || '0', 10) || 0;
   var audit = parseInt(props.getProperty(emailBackfillCursorKey(false)) || '0', 10) || 0;
-  var total = 0;
-  try { total = Object.keys(currentIRRegistry()).length; } catch (e) { total = 0; }
+  var irs = [];
+  try { irs = Object.keys(currentIRRegistry()).sort(); } catch (e) { irs = []; }
+  var total = irs.length;
+  var nextApply = apply < total ? irs[apply] : 'none (finished)';
+  var nextAudit = audit < total ? irs[audit] : 'none (finished)';
   var triggers = emailBackfillTriggerCount();
   var lines = ['EMAIL EVIDENCE BACKFILL STATUS',
                'Mode: ' + mode,
-               'Apply cursor: ' + apply + (total ? ' of ' + total + ' (next IR' + (apply + 1) + ')' : ''),
-               'Audit cursor: ' + audit + (total ? ' of ' + total + ' (next IR' + (audit + 1) + ')' : ''),
+               'Apply: ' + apply + ' of ' + total + ' processed; next ' + nextApply,
+               'Audit: ' + audit + ' of ' + total + ' processed; next ' + nextAudit,
                'Every-minute trigger: ' + (triggers ? triggers + ' installed' : 'none')];
   lines.push(triggers
     ? 'It is scheduled. Watch Executions for continueEmailEvidenceBackfill entries.'
@@ -14227,8 +14230,8 @@ function backfillEmailEvidenceCore(apply) {
     lines.push('All ' + irs.length + ' current IRs processed.');
     if (!apply) lines.push('Dry run only. Run backfillEmailEvidenceApply() to copy.');
   } else {
-    lines.push('Stopped at IR ' + end + ' of ' + irs.length + '. The next run starts at IR ' +
-               (end + 1) + ' automatically — you can close this tab.');
+    lines.push('Stopped after ' + irs[end - 1] + ' (position ' + end + ' of ' + irs.length +
+               '). The next run starts at ' + irs[end] + ' automatically — you can close this tab.');
   }
   lines.forEach(function (l) { report(l); });
   return {

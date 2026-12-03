@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v170';
+const APP_VERSION = 'v171';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -11194,11 +11194,96 @@ async function loadLogIREvidence(irNumber) {
   }
 }
 
+function base64ToBytes(b64) {
+  const binary = atob(String(b64 || ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function fetchIREvidenceChunk(ir, fileId, offset, length) {
+  const url = `${CONFIG.GAS_URL}?action=getIREvidenceChunk&irNumber=${encodeURIComponent(ir)}` +
+    `&fileId=${encodeURIComponent(fileId)}&offset=${encodeURIComponent(offset)}&length=${encodeURIComponent(length)}`;
+  const res = await fetch(url).then(r => r.json());
+  if (!res || res.status !== 'ok') {
+    throw new Error((res && res.message) || 'Could not read that file from the IR folder.');
+  }
+  return res;
+}
+
+// A log larger than the whole-file response limit arrives in 4 MB ranges. A .bin is
+// fed straight into the DataFlash parser, so the 80 MB never exists in this tab; a
+// .tlog is assembled because its scanner is whole-buffer, and telemetry logs are
+// far smaller in practice.
+async function readLargeIREvidence(ir, fileId, meta) {
+  const name = String(meta.name || 'evidence.bin');
+  const size = Number(meta.size) || 0;
+  const isTlog = /\.tlog$/i.test(name);
+  logState.fileName = name;
+  logState.fileSize = size;
+  logState.busy = true;
+  logState.progress = 0;
+  logState.report = null;
+  logState.error = '';
+  logState.pushed = '';
+  renderLog();
+  try {
+    if (!isTlog && !(window.DataFlash && window.DataFlash.createAnalysisStream)) {
+      throw new Error('The flight-log reader did not load. Reload the app and try again.');
+    }
+    if (isTlog && !window.TLog) {
+      throw new Error('The telemetry (.tlog) reader did not load. Reload the app and try again.');
+    }
+    const stream = isTlog ? null : window.DataFlash.createAnalysisStream();
+    const chunks = isTlog ? [] : null;
+    let offset = 0;
+    let total = 0;
+    while (offset < size) {
+      const res = await fetchIREvidenceChunk(ir, fileId, offset, 4 * 1024 * 1024);
+      const bytes = base64ToBytes(res.base64 || '');
+      if (!bytes.length) break;
+      if (isTlog) { chunks.push(bytes); total += bytes.length; }
+      else stream.push(bytes);
+      offset = Number(res.offset || offset) + bytes.length;
+      logState.progress = size ? Math.min(1, offset / size) : 0;
+      paintLogProgress(logState.progress);
+      if (res.eof) break;
+    }
+    let report;
+    if (isTlog) {
+      const all = new Uint8Array(total);
+      let at = 0;
+      chunks.forEach(c => { all.set(c, at); at += c.length; });
+      report = window.TLog.analyseBuffer(all, name);
+    } else {
+      report = stream.finish(logRules());
+    }
+    if (!report || report.ok === false) {
+      logState.error = (report && report.error) || 'The file could not be read.';
+    } else {
+      logState.report = report;
+    }
+  } catch (e) {
+    logState.error = (e && e.message) || 'That file could not be read from the IR folder.';
+  } finally {
+    logState.busy = false;
+    logState.progress = 1;
+    renderLog();
+  }
+}
+
 async function readLogFromIR() {
   const ir = logState.irNumber;
   const sel = document.getElementById('log-ir-file');
   const fileId = sel && sel.value;
   if (!ir || !fileId) return;
+  const meta = logState.irFiles.find(f => String(f.id) === String(fileId));
+  // 8 MB is comfortably under every whole-response limit and a normal small log;
+  // above it, range reads are the only honest path.
+  if (meta && Number(meta.size) > 8 * 1024 * 1024) {
+    await readLargeIREvidence(ir, fileId, meta);
+    return;
+  }
   logState.busy = true;
   logState.progress = 0;
   logState.error = '';
@@ -11210,13 +11295,10 @@ async function readLogFromIR() {
     if (!res || res.status !== 'ok' || !res.base64) {
       throw new Error((res && res.message) || 'That file could not be read from the IR folder.');
     }
-    const binary = atob(res.base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const bytes = base64ToBytes(res.base64);
     // The list already told us the file's size. A decoded byte count that differs
     // means the transfer was cut short — a very different fault from "this is not
     // a DataFlash log", and one the parser cannot see because it only gets bytes.
-    const meta = logState.irFiles.find(f => String(f.id) === String(fileId));
     if (meta && meta.size && bytes.length !== Number(meta.size)) {
       throw new Error('The file arrived incomplete (' + bytes.length + ' of ' + meta.size +
         ' bytes). Try reading it again; if it keeps happening, the file is too large for this path.');
@@ -11228,10 +11310,6 @@ async function readLogFromIR() {
     catch (_) { file = new Blob([bytes], { type: type }); file.name = name; }
     logState.busy = false;
     await analyseLogFile(file);
-    // The reader is a DataFlash (.bin) analyser. A .log is usually a text log and
-    // a .tlog is MAVLink telemetry; both can contain 0xA3 0x95 by chance, which is
-    // what makes the parser's "frames but no FMT" message misleading. Say the real
-    // reason when the extension is not the one this reader understands.
     if (logState.error && !/\.(bin|tlog)$/i.test(name)) {
       const ext = (name.match(/\.[a-z0-9]+$/i) || [''])[0] || 'non-.bin';
       logState.error += ' This file is a ' + ext +

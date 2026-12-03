@@ -66,6 +66,7 @@ const SERVED = [
   'components.css',
   'customer.html',
   'dataflash.js',
+  'tlog.js',
   'faq-content.js',
   'faq.html',
   'i18n.js',

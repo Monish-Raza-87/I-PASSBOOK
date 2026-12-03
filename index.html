@@ -1668,6 +1668,10 @@
        than vendored because the obvious library is GPL-3.0 and this repo is
        public. It only has to expose window.DataFlash before app.js runs. -->
   <script src="dataflash.js"></script>
+  <!-- MAVLink telemetry (.tlog) reader. Same contract: a plain script before app.js
+       that exposes window.TLog. A .tlog is not DataFlash, so it needs its own small
+       parser; keeping it separate is what stops one reader growing two dialects. -->
+  <script src="tlog.js"></script>
   <!-- The English language layer: window.t, window.I18N. A plain script for the
        same reason as the two above, and it MUST come before app.js, which reads
        window.t as it loads. It is not a stylesheet — the six-file cascade

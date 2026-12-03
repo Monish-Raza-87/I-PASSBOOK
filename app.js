@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v169';
+const APP_VERSION = 'v170';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -11019,7 +11019,9 @@ function logReportHTML(report, opts) {
 function logReportForStore(report, fileName, fileSize) {
   const m = report.meta || {};
   return {
-    version: (window.DataFlash && window.DataFlash.VERSION) || '',
+    version: report.kind === 'tlog'
+      ? ((window.TLog && window.TLog.VERSION) || '')
+      : ((window.DataFlash && window.DataFlash.VERSION) || ''),
     pushedAt: new Date().toISOString(),
     file: fileName || '',
     fileBytes: fileSize || 0,
@@ -11065,7 +11067,9 @@ function logSummaryText(report, fileName, fileSize, stamp) {
     });
     if (findings.length > 12) lines.push('• …and ' + (findings.length - 12) + ' more, in the stored report above.');
   }
-  lines.push('The stored report and the full parameter table are attached to this section as "Flight Log Analysis".');
+  lines.push(report.kind === 'tlog'
+    ? 'The stored telemetry report is attached to this section as "Flight Log Analysis".'
+    : 'The stored report and the full parameter table are attached to this section as "Flight Log Analysis".');
   return lines.join('\n');
 }
 
@@ -11138,14 +11142,19 @@ function logIREvidenceHTML() {
   if (!logState.irFiles.length) {
     return `<p class="log-note">No .bin, .log or .tlog files are filed under ${escHtml(logState.irNumber)} yet.</p>`;
   }
-  // ONLY .bin FILES GET AN ACTION. The analyser is a DataFlash reader; a .tlog is
-  // MAVLink telemetry and a .log is usually text, so offering them under a button
-  // called "Read" is a promise the reader cannot keep. They stay named, because
-  // their presence is still useful to know, but they are not selectable.
-  const bins = logState.irFiles.filter(f => /\.bin$/i.test(f.name));
-  const others = logState.irFiles.filter(f => !/\.bin$/i.test(f.name));
-  if (!bins.length) {
-    return `<p class="log-note">This IR has no DataFlash <b>.bin</b> file.${
+  // BOTH READABLE FORMATS GET AN ACTION: DataFlash .bin and MAVLink .tlog. A .log
+  // is usually text, so it is named but not offered, because the Read button would
+  // only be able to refuse it.
+  const readable = logState.irFiles
+    .filter(f => /\.(bin|tlog)$/i.test(f.name))
+    .sort((a, b) => {
+      const ab = /\.bin$/i.test(a.name) ? 0 : 1;
+      const bb = /\.bin$/i.test(b.name) ? 0 : 1;
+      return ab - bb || String(a.name).localeCompare(String(b.name));
+    });
+  const others = logState.irFiles.filter(f => !/\.(bin|tlog)$/i.test(f.name));
+  if (!readable.length) {
+    return `<p class="log-note">This IR has no readable log file (DataFlash .bin or MAVLink .tlog).${
       others.length
         ? ' It has ' + others.map(f => escHtml(f.name)).join(', ') +
           ' — evidence, but not a format this analyser can read.'
@@ -11153,13 +11162,13 @@ function logIREvidenceHTML() {
     }</p>`;
   }
   return `<div class="log-actions">
-      <select id="log-ir-file" class="form-input" aria-label="DataFlash .bin file from this IR">
-        ${bins.map(f => `<option value="${escHtml(f.id)}">${escHtml(f.name)} · ${escHtml(logBytes(f.size))}</option>`).join('')}
+      <select id="log-ir-file" class="form-input" aria-label="Log file from this IR">
+        ${readable.map(f => `<option value="${escHtml(f.id)}">${escHtml(f.name)} · ${escHtml(logBytes(f.size))}</option>`).join('')}
       </select>
       <button type="button" class="btn" id="log-read-ir">Read from IR folder</button>
     </div>${
       others.length
-        ? `<p class="log-note">Also filed here, but not DataFlash: ${others.map(f => escHtml(f.name)).join(', ')}.</p>`
+        ? `<p class="log-note">Also filed here, but not readable by this analyser: ${others.map(f => escHtml(f.name)).join(', ')}.</p>`
         : ''
     }`;
 }
@@ -11223,10 +11232,10 @@ async function readLogFromIR() {
     // a .tlog is MAVLink telemetry; both can contain 0xA3 0x95 by chance, which is
     // what makes the parser's "frames but no FMT" message misleading. Say the real
     // reason when the extension is not the one this reader understands.
-    if (logState.error && !/\.bin$/i.test(name)) {
+    if (logState.error && !/\.(bin|tlog)$/i.test(name)) {
       const ext = (name.match(/\.[a-z0-9]+$/i) || [''])[0] || 'non-.bin';
       logState.error += ' This file is a ' + ext +
-        ' file; the analyser reads ArduPilot DataFlash .bin logs only.';
+        ' file; the analyser reads ArduPilot DataFlash .bin and MAVLink .tlog logs only.';
       renderLog();
     }
   } catch (e) {
@@ -11234,6 +11243,25 @@ async function readLogFromIR() {
     logState.error = (e && e.message) || 'That file could not be read from the IR folder.';
     renderLog();
   }
+}
+
+function logTlogStatsHTML(report) {
+  const t = report.tlog || {};
+  const bits = [];
+  if (t.hasAttitude) {
+    bits.push(`<span><b>Peak roll</b> ${Number(t.maxRoll || 0).toFixed(1)}°</span>`);
+    bits.push(`<span><b>Peak pitch</b> ${Number(t.maxPitch || 0).toFixed(1)}°</span>`);
+  }
+  if (t.maxSpeed != null) bits.push(`<span><b>Peak ground speed</b> ${Number(t.maxSpeed).toFixed(1)} m/s</span>`);
+  if (t.maxClimb != null) bits.push(`<span><b>Peak climb</b> ${Number(t.maxClimb).toFixed(1)} m/s</span>`);
+  if (t.minCell != null) bits.push(`<span><b>Lowest cell</b> ${Number(t.minCell).toFixed(2)} V</span>`);
+  if (t.minSats != null) bits.push(`<span><b>Lowest satellites</b> ${t.minSats}</span>`);
+  if (t.modeChanges != null) bits.push(`<span><b>Mode changes</b> ${t.modeChanges}</span>`);
+  return `<div class="insights-block">
+    <h3 class="insights-h">Telemetry summary</h3>
+    <div class="log-meta">${bits.join('') || '<span>No attitude, battery or GPS values were reported in this file.</span>'}</div>
+    <p class="log-note">Read from MAVLink telemetry (<b>.tlog</b>). A telemetry log carries no raw vibration, ESC or IMU stream, so those DataFlash checks cannot run on it; attitude, battery, GPS, mode changes and status text can.</p>
+  </div>`;
 }
 
 function renderLog() {
@@ -11264,20 +11292,20 @@ function renderLog() {
     <div class="log-actions">
       ${logWorkingIRSelectHTML()}
     </div>
-    <p class="log-note">Pick an IR to read a DataFlash <b>.bin</b> already filed in its By ID folder — no download and re-upload. Leave it on “No IR” to read a file from this device only.</p>
-    <p class="log-note">The analyser reads ArduPilot DataFlash <b>.bin</b> logs. A <b>.log</b> is usually a text log and a <b>.tlog</b> is MAVLink telemetry; they are listed because they are in the folder, but this reader cannot parse them.</p>
+    <p class="log-note">Pick an IR to read a DataFlash <b>.bin</b> or MAVLink <b>.tlog</b> already filed in its By ID folder — no download and re-upload. Leave it on “No IR” to read a file from this device only.</p>
+    <p class="log-note">A <b>.bin</b> is read as ArduPilot DataFlash; a <b>.tlog</b> is read as MAVLink telemetry. A <b>.log</b> is usually a text log and is not read.</p>
     ${logIREvidenceHTML()}
   </div>`);
 
   parts.push(`<div class="insights-block">
-    <h3 class="insights-h">Flight log from this device (.bin)</h3>
+    <h3 class="insights-h">Flight log from this device (.bin or .tlog)</h3>
     <div class="log-actions">
       <label class="log-note" for="log-model">Airframe</label>
       ${logModelSelectHTML()}
       ${isAdmin() ? `<button type="button" class="btn btn-ghost" id="log-limits">&#9881; Log limits</button>` : ''}
     </div>
     <div class="log-actions">
-      <input type="file" id="log-file" accept=".bin,.BIN,application/octet-stream" />
+      <input type="file" id="log-file" accept=".bin,.BIN,.tlog,.TLOG,application/octet-stream" />
       ${logState.fileName ? `<span class="log-verdict-file">${escHtml(logState.fileName)} · ${logBytes(logState.fileSize)}</span>` : ''}
       ${logState.fileName && !logState.busy ? `<button type="button" class="btn btn-ghost" id="log-clear">Clear</button>` : ''}
     </div>
@@ -11303,8 +11331,12 @@ function renderLog() {
 
   // 4 — the report.
   if (r) {
-    parts.push(logProfileNoteHTML());
-    parts.push(logReportHTML(r, { jump: true }));
+    if (r.kind === 'tlog') {
+      parts.push(logTlogStatsHTML(r));
+    } else {
+      parts.push(logProfileNoteHTML());
+    }
+    parts.push(logReportHTML(r, { jump: r.kind !== 'tlog' }));
   }
 
   // 5 — the push. Beneath the verdict, because that is the decision it follows, and
@@ -11360,13 +11392,23 @@ async function analyseLogFile(file) {
   renderLog();
 
   try {
-    // The airframe's limits are resolved ONCE, before the read, and handed to the
-    // reader — so the numbers on screen were the ones in force when the log was
-    // read, not whatever `logState.model` says by the time a re-render happens.
-    const report = await window.DataFlash.analyseFile(file, p => {
-      logState.progress = p;
-      paintLogProgress(p);
-    }, logRules());
+    const isTlog = /\.tlog$/i.test(file.name || '');
+    let report;
+    if (isTlog) {
+      if (!window.TLog) throw new Error('The telemetry (.tlog) reader did not load. Reload the app and try again.');
+      report = await window.TLog.analyseFile(file, p => {
+        logState.progress = p;
+        paintLogProgress(p);
+      });
+    } else {
+      // The airframe's limits are resolved ONCE, before the read, and handed to the
+      // reader — so the numbers on screen were the ones in force when the log was
+      // read, not whatever `logState.model` says by the time a re-render happens.
+      report = await window.DataFlash.analyseFile(file, p => {
+        logState.progress = p;
+        paintLogProgress(p);
+      }, logRules());
+    }
     if (report && report.ok === false) {
       logState.error = report.error || 'The file could not be read.';
     } else {

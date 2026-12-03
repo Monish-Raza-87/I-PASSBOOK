@@ -54,6 +54,9 @@ function A0_RUN_ADMIN_TASK() {
     migrateAppUploadsToByIdApply: migrateAppUploadsToByIdApply,
     mergeEmailConversationsApply: mergeEmailConversationsApply,
     searchEmailSourceForIRApply: searchEmailSourceForIRApply,
+    importEmailEvidenceForIRApply: function () { return importEmailEvidenceForIRApply(ADMIN_IR); },
+    auditEmailEvidenceForIR: function () { return auditEmailEvidenceForIR(ADMIN_IR); },
+    resetEmailSyncCursor: resetEmailSyncCursor,
     syncNewEmailApply: syncNewEmailApply,
     installDailyEmailSync: installDailyEmailSync,
     removeDailyEmailSync: removeDailyEmailSync,
@@ -683,7 +686,7 @@ function byIdIRFolderUrl(irNumber) {
 // Only the three extensions the analyser can open are listed, so the picker is
 // not a file browser for a customer's photographs.
 var IR_LOG_FILE_RE = /\.(bin|log|tlog)$/i;
-var IR_LOG_MAX_BYTES = 20 * 1024 * 1024;
+var IR_LOG_MAX_BYTES = 30 * 1024 * 1024;
 
 function listIREvidenceFiles(irNumber, authEmail) {
   refuseCustomer(getEffectiveAccess(authEmail), 'the evidence folder');
@@ -12922,7 +12925,7 @@ function searchEmailSourceForIRApply() {
           });
           try {
             msg.getAttachments().forEach(function (att, idx) {
-              if (att.getSize() > 20 * 1024 * 1024) return;
+              if (att.getSize() > 30 * 1024 * 1024) return;
               var nm = cleanFileName(ir + ' - ' + msg.getId() + ' - ' + (idx + 1) + ' - ' + att.getName());
               if (hasFileInFolder(folder, nm) || emailAttachmentAlreadyInFolder(folder, att.getName())) return;
               var blob = att.copyBlob();
@@ -12991,7 +12994,7 @@ function saveEmailAttachmentsForIR(root, ir, msg) {
   var folder = findOrCreateIRFolder(root, ir);
   try {
     msg.getAttachments().forEach(function (att, idx) {
-      if (att.getSize() > 20 * 1024 * 1024) return;
+      if (att.getSize() > 30 * 1024 * 1024) return;
       var nm = cleanFileName(ir + ' - ' + msg.getId() + ' - ' + (idx + 1) + ' - ' + att.getName());
       if (hasFileInFolder(folder, nm) || emailAttachmentAlreadyInFolder(folder, att.getName())) return;
       var blob = att.copyBlob();
@@ -13641,7 +13644,7 @@ function importEmailAttachmentsCore(ignoreMailbox, lockWaitMs) {
       catch (e) { errors++; continue; }
       attachments.forEach(function (att, idx) {
         try {
-          if (att.getSize() > 20 * 1024 * 1024) { skipped++; return; }
+          if (att.getSize() > 30 * 1024 * 1024) { skipped++; return; }
           var oldName = cleanFileName(m.ir + ' - ' + m.messageId + ' - ' + att.getName());
           if (hasFileInFolder(folder, oldName)) { skipped++; return; }
           var name = idx === 0 ? oldName
@@ -13681,6 +13684,152 @@ function importEmailAttachmentsCore(ignoreMailbox, lockWaitMs) {
 // Automatic attachment runs. Install this under EACH mailbox account; the trigger
 // runs as that account, so it reads that mailbox. The trigger removes itself when
 // that account's all-rows cursor disappears (Import complete).
+// ── ONE IR'S EMAIL EVIDENCE, ON DEMAND ───────────────────────────────────────
+// The owner, 2026-12-03: IR514's acknowledgement names three .bin files from the
+// email chain, but none of them is in By ID/IR514, so the analyser cannot see them.
+// The daily sync only walks messages AFTER its cursor and the attachment importer
+// only walks Email_Index rows; a reply that arrived between those two windows, or
+// an attachment over the old 20 MB cap, can sit in Gmail unseen for ever.
+//
+// This is the targeted lever. It searches the running mailbox for the IR number,
+// then reads attachments and Drive links from THOSE THREADS — not only from the
+// message that names the IR, because a reply often carries the logs and no text.
+// It only ever COPIES into By ID/IRxxx; it never moves or deletes a mail or a file.
+//
+// Run it under each mailbox account. `apply` false is the dry run.
+function auditEmailEvidenceForIR(irNumber) { return importEmailEvidenceForIRCore(irNumber, false); }
+function importEmailEvidenceForIRApply(irNumber) { return importEmailEvidenceForIRCore(irNumber, true); }
+
+function importEmailEvidenceForIRCore(irNumber, apply) {
+  var ir = normalizeIRNumber(irNumber);
+  if (!ir) return report('EMAIL EVIDENCE: which IR? Expected the form IR514.');
+  var me = '';
+  try { me = Session.getEffectiveUser().getEmail() || ''; } catch (e) { /* unknown */ }
+  var root = null;
+  try { root = DriveApp.getFolderById(byIdFolderId()); }
+  catch (e) { return report('EMAIL EVIDENCE: could not open By ID: ' + ((e && e.message) || String(e))); }
+  if (!root) return report('EMAIL EVIDENCE: BY_ID_FOLDER_ID is not set.');
+
+  var folder = null;
+  var it = root.getFoldersByName(ir);
+  if (it.hasNext()) folder = it.next();
+  else if (apply) folder = root.createFolder(ir);
+  if (!folder && !apply) return report('EMAIL EVIDENCE: ' + ir + ' has no folder yet. Run the apply step.');
+
+  var digits = ir.replace(/^IR0*/, 'IR');
+  var queries = ['"' + ir + '"', '"' + digits + '"', '"IR ' + digits.replace(/^IR/, '') + '"'];
+  var threads = [], seenThreads = {};
+  queries.forEach(function (q) {
+    try {
+      GmailApp.search(q, 0, 50).forEach(function (t) {
+        var id = t.getId();
+        if (seenThreads[id]) return;
+        seenThreads[id] = true;
+        threads.push(t);
+      });
+    } catch (e) { /* one bad query must not stop the others */ }
+  });
+
+  var lines = ['EMAIL EVIDENCE — ' + ir, 'Account: ' + (me || '(unknown)'),
+               'Mode: ' + (apply ? 'APPLY' : 'DRY RUN'),
+               'Threads found: ' + threads.length];
+  var saved = 0, skipped = 0, denied = 0, tooBig = 0, seenFiles = {};
+  var bodyRe = /https?:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)([-\w]{25,})/g;
+
+  function saveBlob(name, blob, where) {
+    if (!/\.(bin|log|tlog)$/i.test(name)) return;
+    var key = String(name).toLowerCase();
+    if (seenFiles[key]) { skipped++; return; }
+    seenFiles[key] = true;
+    if (hasFileInFolder(folder, name) || emailAttachmentAlreadyInFolder(folder, name)) {
+      skipped++;
+      lines.push('  already there: ' + name);
+      return;
+    }
+    if (!apply) {
+      saved++;
+      lines.push('  WOULD SAVE: ' + name + ' (' + Math.round(blob.getBytes().length / 1024) + ' KB) from ' + where);
+      return;
+    }
+    try {
+      var finalName = uniqueFileName(folder, name);
+      blob.setName(finalName);
+      folder.createFile(blob);
+      saved++;
+      lines.push('  saved: ' + finalName + ' from ' + where);
+    } catch (e) {
+      denied++;
+      lines.push('  DENIED: ' + name + ' — ' + ((e && e.message) || String(e)));
+    }
+  }
+
+  threads.forEach(function (thread) {
+    var msgs = [];
+    try { msgs = thread.getMessages(); } catch (e) { denied++; return; }
+    var threadText = msgs.map(function (m) {
+      try { return String(m.getSubject() || '') + ' ' + String(m.getPlainBody() || ''); }
+      catch (e) { return ''; }
+    }).join(' ');
+    if (irNumbersInName(threadText).indexOf(ir) < 0) return;
+
+    msgs.forEach(function (msg) {
+      var label = '';
+      try { label = String(msg.getSubject() || '') + ' · ' + msg.getDate().toISOString().slice(0, 10); }
+      catch (e) { label = 'message'; }
+      var atts = [];
+      try { atts = msg.getAttachments(); } catch (e) { denied++; atts = []; }
+      atts.forEach(function (att) {
+        var size = att.getSize ? att.getSize() : 0;
+        if (size > 30 * 1024 * 1024) {
+          tooBig++;
+          lines.push('  TOO BIG (' + Math.round(size / 1024 / 1024) + ' MB): ' + att.getName());
+          return;
+        }
+        saveBlob(att.getName(), att.copyBlob(), label);
+      });
+
+      // A customer usually shares a large DataFlash log as a Drive link rather
+      // than an attachment. Follow the link in the body and copy the file in.
+      var body = '';
+      try { body = String(msg.getPlainBody() || ''); } catch (e) { body = ''; }
+      var m;
+      bodyRe.lastIndex = 0;
+      while ((m = bodyRe.exec(body))) {
+        var id = m[1];
+        var file = null;
+        try { file = DriveApp.getFileById(id); } catch (e) { file = null; }
+        if (!file) { denied++; lines.push('  LINK NOT ACCESSIBLE: ' + id); continue; }
+        var name = file.getName();
+        if (!/\.(bin|log|tlog)$/i.test(name)) continue;
+        saveBlob(name, file.getBlob(), 'Drive link · ' + label);
+      }
+    });
+  });
+
+  lines.push('Saved: ' + saved + ' · already there: ' + skipped +
+             ' · too big: ' + tooBig + ' · denied/not found: ' + denied);
+  if (!apply) lines.push('Dry run only. Run importEmailEvidenceForIRApply(\'' + ir + '\') to copy.');
+  if (!saved && !apply) lines.push('If nothing was found here, run this under the other mailbox account; then try importFormResponseEvidenceApply() for evidence filed with the form.');
+  lines.forEach(function (l) { report(l); });
+  return 'Email evidence ' + ir + ': ' + saved + ' saved, ' + skipped + ' already there, ' + tooBig + ' too big, ' + denied + ' denied.';
+}
+
+// Clear the incremental email-sync watermark so the next syncNewEmailApply()
+// rescans the last EMAIL_SYNC_INITIAL_DAYS. The targeted IR lever above is the
+// better tool for one ticket; this is for "the reply arrived while the trigger was
+// off" and is safe because files are deduped by name on the way in.
+function resetEmailSyncCursor() {
+  var props = PropertiesService.getScriptProperties();
+  var cleared = 0;
+  try {
+    props.getKeys().forEach(function (k) {
+      if (k.indexOf(EMAIL_SYNC_LAST_PREFIX) === 0) { props.deleteProperty(k); cleared++; }
+    });
+  } catch (e) { /* nothing to clear */ }
+  return report('Email sync cursor(s) reset: ' + cleared + '. The next sync scans the last ' +
+                EMAIL_SYNC_INITIAL_DAYS + ' days for this mailbox.');
+}
+
 function removeEmailAttachmentAutoRun() {
   var removed = 0;
   ScriptApp.getProjectTriggers().forEach(function (t) {

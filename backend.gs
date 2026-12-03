@@ -60,6 +60,7 @@ function A0_RUN_ADMIN_TASK() {
     backfillEmailEvidenceApply: backfillEmailEvidenceApply,
     resetEmailEvidenceBackfill: resetEmailEvidenceBackfill,
     stopEmailEvidenceBackfill: stopEmailEvidenceBackfill,
+    showEmailEvidenceBackfillStatus: showEmailEvidenceBackfillStatus,
     resetEmailSyncCursor: resetEmailSyncCursor,
     syncNewEmailApply: syncNewEmailApply,
     installDailyEmailSync: installDailyEmailSync,
@@ -14032,10 +14033,12 @@ function importEmailEvidenceForIRCore(irNumber, apply, quiet) {
 // stopped and re-arms itself until the last ticket. Nothing is copied twice: the
 // cursor advances per IR, and every file name is checked before a copy.
 //
-// A watchdog trigger is armed BEFORE the work starts. If an execution is killed
-// at the six-minute mark, that trigger is still there to resume the chain; a
-// normal finish replaces it with an earlier one. Both chains (audit and apply)
-// keep their own cursor, so a dry run never makes the apply run skip tickets.
+// The chain runs on ONE recurring every-minute trigger, not a re-armed one-shot.
+// A recurring trigger is already scheduled for the next minute while this run is
+// still working, so a run killed at the execution limit cannot break the chain.
+// Overlapping firings are harmless: they fail the lock in under a second and exit.
+// The trigger is deleted the moment the last IR is done. Both chains (audit and
+// apply) keep their own cursor, so a dry run never makes the apply run skip tickets.
 //
 // It is deliberately editor-run. It performs one Gmail search per IR and a copy
 // per file; a browser action would time out and would put that power behind a
@@ -14043,9 +14046,7 @@ function importEmailEvidenceForIRCore(irNumber, apply, quiet) {
 var EMAIL_BACKFILL_CURSOR_PREFIX = 'EMAIL_EVIDENCE_BACKFILL_CURSOR';
 var EMAIL_BACKFILL_MODE_PROPERTY = 'EMAIL_EVIDENCE_BACKFILL_MODE';
 var EMAIL_BACKFILL_TRIGGER = 'continueEmailEvidenceBackfill';
-var EMAIL_BACKFILL_BUDGET_MS = Math.round(4.5 * 60 * 1000); // stay inside the 6-minute cap
-var EMAIL_BACKFILL_RESUME_MS = 60 * 1000;                   // next run, after a clean stop
-var EMAIL_BACKFILL_WATCHDOG_MS = Math.round(7 * 60 * 1000); // next run, if this one dies
+var EMAIL_BACKFILL_BUDGET_MS = 4 * 60 * 1000; // stop well inside the 6-minute cap
 
 function auditEmailEvidenceBackfill() { return startEmailEvidenceBackfill(false); }
 function backfillEmailEvidenceApply()  { return startEmailEvidenceBackfill(true); }
@@ -14077,28 +14078,56 @@ function stopEmailEvidenceBackfill() {
   return report('Email evidence backfill stopped. Progress is kept, so starting it again resumes.');
 }
 
+// Run this to answer "is it still working?" without opening the trigger list.
+// `idle` plus a cursor below the total means the chain paused; starting the same
+// mode again resumes from that cursor.
+function showEmailEvidenceBackfillStatus() {
+  var props = PropertiesService.getScriptProperties();
+  var mode = props.getProperty(EMAIL_BACKFILL_MODE_PROPERTY) || 'idle';
+  var apply = parseInt(props.getProperty(emailBackfillCursorKey(true)) || '0', 10) || 0;
+  var audit = parseInt(props.getProperty(emailBackfillCursorKey(false)) || '0', 10) || 0;
+  var total = 0;
+  try { total = Object.keys(currentIRRegistry()).length; } catch (e) { total = 0; }
+  var triggers = emailBackfillTriggerCount();
+  var lines = ['EMAIL EVIDENCE BACKFILL STATUS',
+               'Mode: ' + mode,
+               'Apply cursor: ' + apply + (total ? ' of ' + total + ' (next IR' + (apply + 1) + ')' : ''),
+               'Audit cursor: ' + audit + (total ? ' of ' + total + ' (next IR' + (audit + 1) + ')' : ''),
+               'Every-minute trigger: ' + (triggers ? triggers + ' installed' : 'none')];
+  lines.push(triggers
+    ? 'It is scheduled. Watch Executions for continueEmailEvidenceBackfill entries.'
+    : 'Nothing is scheduled. Start backfillEmailEvidenceApply() to resume from the cursor.');
+  lines.forEach(function (l) { report(l); });
+  return 'Backfill ' + mode + '; apply at ' + apply + ', audit at ' + audit +
+         '; trigger ' + (triggers ? 'installed' : 'none') + '.';
+}
+
 function chainEmailEvidenceBackfill(apply, fresh) {
-  // Two runs must never walk the same cursor: a trigger can land while the manual
-  // run is still finishing. The second one exits; the active one re-arms.
+  // Two runs must never walk the same cursor: the every-minute trigger can land
+  // while the manual run is still finishing. The second one exits immediately and
+  // the recurring trigger stays in place for the next minute.
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(2000)) {
-    return report('EMAIL EVIDENCE BACKFILL: another run is active. It will pick up the ' +
-                  (apply ? 'apply' : 'audit') + ' chain when it finishes.');
+    return report('EMAIL EVIDENCE BACKFILL: another run is active. The every-minute trigger ' +
+                  'will pick up the ' + (apply ? 'apply' : 'audit') + ' chain after it finishes.');
   }
   var props = PropertiesService.getScriptProperties();
   try {
+    // A fresh start replaces any one-shot trigger left by an older version with
+    // the recurring one. The trigger is in place BEFORE any work, so a killed
+    // execution still has its next run scheduled.
     if (fresh) removeEmailBackfillTriggers();
-    // Armed before any work: a killed execution still resumes.
-    armEmailBackfillResume(EMAIL_BACKFILL_WATCHDOG_MS);
+    ensureEmailBackfillTrigger();
     var result = backfillEmailEvidenceCore(apply);
     if (result && result.done) {
       removeEmailBackfillTriggers();
       props.deleteProperty(EMAIL_BACKFILL_MODE_PROPERTY);
       props.deleteProperty(emailBackfillCursorKey(apply));
-      console.log('EMAIL EVIDENCE BACKFILL: complete.');
+      console.log('EMAIL EVIDENCE BACKFILL: complete. The every-minute trigger has been removed.');
     } else {
-      armEmailBackfillResume(EMAIL_BACKFILL_RESUME_MS);
-      console.log('EMAIL EVIDENCE BACKFILL: continuing automatically in about a minute.');
+      // Idempotent: keeps the one trigger that is already there.
+      ensureEmailBackfillTrigger();
+      report('EMAIL EVIDENCE BACKFILL: continuing automatically on the next minute.');
     }
     return (result && result.message) || '';
   } finally {
@@ -14108,6 +14137,16 @@ function chainEmailEvidenceBackfill(apply, fresh) {
 
 function emailBackfillCursorKey(apply) {
   return EMAIL_BACKFILL_CURSOR_PREFIX + ':' + (apply ? 'apply' : 'audit');
+}
+
+function emailBackfillTriggerCount() {
+  var found = 0;
+  try {
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      if (t.getHandlerFunction() === EMAIL_BACKFILL_TRIGGER) found++;
+    });
+  } catch (e) { /* no trigger access */ }
+  return found;
 }
 
 function removeEmailBackfillTriggers() {
@@ -14123,14 +14162,14 @@ function removeEmailBackfillTriggers() {
   return removed;
 }
 
-function armEmailBackfillResume(ms) {
-  removeEmailBackfillTriggers();
+function ensureEmailBackfillTrigger() {
+  if (emailBackfillTriggerCount()) return true;
   try {
-    ScriptApp.newTrigger(EMAIL_BACKFILL_TRIGGER).timeBased().after(ms).create();
+    ScriptApp.newTrigger(EMAIL_BACKFILL_TRIGGER).timeBased().everyMinutes(1).create();
     return true;
   } catch (e) {
-    report('EMAIL EVIDENCE BACKFILL: could not arm the next run: ' + ((e && e.message) || String(e)) +
-           '\nRun the same function again to resume.');
+    report('EMAIL EVIDENCE BACKFILL: could not install the every-minute trigger: ' +
+           ((e && e.message) || String(e)) + '\nRun the same function again to resume.');
     return false;
   }
 }

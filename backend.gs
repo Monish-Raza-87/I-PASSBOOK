@@ -14062,8 +14062,11 @@ function backfillEmailEvidenceCore(apply) {
       lines.push('  ' + irs[i] + ': ' + (apply ? 'saved ' : 'would save ') + r.saved +
                  ' · already ' + r.skipped + ' · too big ' + r.tooBig + ' · denied ' + r.denied);
     }
+    // Save progress per IR. If the six-minute limit lands mid-batch, the next
+    // run continues at the next ticket; an interrupted ticket is simply retried,
+    // and the copy/skip checks are idempotent.
+    props.setProperty(key, String(i + 1));
   }
-  props.setProperty(key, String(end));
   lines.push('Files ' + (apply ? 'saved' : 'to save') + ': ' + agg.saved +
              ' · already there: ' + agg.skipped + ' · too big: ' + agg.tooBig +
              ' · denied: ' + agg.denied + ' · IRs with something: ' + agg.withEvidence);

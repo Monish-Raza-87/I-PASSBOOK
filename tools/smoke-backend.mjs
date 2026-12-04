@@ -121,6 +121,14 @@ r.ok('API_VERSION is 30, and the analyser\'s IR-folder reads are routed',
   /listIREvidence:\s*function/.test(code) && /getIREvidenceFile:/.test(code) &&
   /getIREvidenceChunk:/.test(code),
   (code.match(/API_VERSION:[^\n]*/) || [''])[0]);
+r.ok('the email backfill reports done/left per account, and logs every IR',
+  /EMAIL_BACKFILL_CURSOR_PREFIX \+ ':' \+ \(apply \? 'apply' : 'audit'\) \+ ':'[\s\S]{0,120}emailAccountLabel\(emailBackfillAccount\(\)\)/.test(code) &&
+  /EMAIL_BACKFILL_MODE_PROPERTY \+ ':' \+ emailAccountLabel/.test(code) &&
+  /function showEmailEvidenceBackfillProgress/.test(code) &&
+  /DONE: ' \+ end \+ ' of ' \+ irs\.length \+ ' · LEFT: '/.test(code) &&
+  /lines\.push\('  ' \+ irs\[i\] \+ ': ' \+ \(apply \? 'saved ' : 'would save '\) \+ r\.saved/.test(code) &&
+  // A completed pass must leave the cursor at the total, not delete it.
+  !/deleteProperty\(emailBackfillCursorKey\(apply\)\)/.test(fnBody('chainEmailEvidenceBackfill')));
 r.ok('a per-IR reporter correction exists and is keyed by the ticket',
   /kind === 'person-ir'/.test(code) && /'person:ir:'/.test(code));
 // v18 = the reporter is the NAME on the ticket PAIRED WITH the address it came from,

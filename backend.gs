@@ -60,6 +60,7 @@ function A0_RUN_ADMIN_TASK() {
     backfillEmailEvidenceApply: backfillEmailEvidenceApply,
     resetEmailEvidenceBackfill: resetEmailEvidenceBackfill,
     stopEmailEvidenceBackfill: stopEmailEvidenceBackfill,
+    showEmailEvidenceBackfillProgress: showEmailEvidenceBackfillProgress,
     showEmailEvidenceBackfillStatus: showEmailEvidenceBackfillStatus,
     resetEmailSyncCursor: resetEmailSyncCursor,
     syncNewEmailApply: syncNewEmailApply,
@@ -14035,18 +14036,22 @@ function importEmailEvidenceForIRCore(irNumber, apply, quiet) {
 // same code, so a reply that was missed before the Drive links/folder handling
 // existed is picked up without knowing which ticket it was.
 //
-// ONE CLICK FINISHES THE WHOLE MAILBOX. The first run processes IRs until it is
-// close to the six-minute execution limit, saves its cursor, then installs a
-// one-time trigger for `continueEmailEvidenceBackfill` that picks up where it
-// stopped and re-arms itself until the last ticket. Nothing is copied twice: the
-// cursor advances per IR, and every file name is checked before a copy.
+// ONE CLICK FINISHES THE WHOLE MAILBOX. Each run processes IRs for about four
+// minutes, saves its cursor, then leaves an every-minute trigger to continue from
+// that cursor. A recurring trigger is already scheduled while the run is working,
+// so a run killed at the execution limit cannot break the chain. Overlapping
+// firings are harmless: they fail the lock in under a second and exit. The
+// trigger is deleted when the last IR is done.
 //
-// The chain runs on ONE recurring every-minute trigger, not a re-armed one-shot.
-// A recurring trigger is already scheduled for the next minute while this run is
-// still working, so a run killed at the execution limit cannot break the chain.
-// Overlapping firings are harmless: they fail the lock in under a second and exit.
-// The trigger is deleted the moment the last IR is done. Both chains (audit and
-// apply) keep their own cursor, so a dry run never makes the apply run skip tickets.
+// EVERY ACCOUNT HAS ITS OWN CURSOR AND MODE, because Script Properties are shared
+// by every editor of the project: `...CURSOR:<apply|audit>:<account>` and
+// `...MODE:<account>`. The two mailboxes are separate passes over the same IRs;
+// running the second one never rewinds the first. Both apply and audit keep their
+// own cursor too, so a dry run never makes the apply run skip tickets.
+//
+// The run log prints EVERY IR it checked plus a `DONE: n of N · LEFT: m · next:
+// IRxxx` line. `showEmailEvidenceBackfillProgress()` prints the same counts for
+// every account that has ever run.
 //
 // It is deliberately editor-run. It performs one Gmail search per IR and a copy
 // per file; a browser action would time out and would put that power behind a
@@ -14064,7 +14069,7 @@ function startEmailEvidenceBackfill(apply) {
   // it will re-arm the next trigger in this mode, so a click during the gap is
   // not lost. The fresh run itself removes any stale trigger once it owns the lock.
   PropertiesService.getScriptProperties()
-    .setProperty(EMAIL_BACKFILL_MODE_PROPERTY, apply ? 'apply' : 'audit');
+    .setProperty(emailBackfillModeKey(), apply ? 'apply' : 'audit');
   return chainEmailEvidenceBackfill(apply, true);
 }
 
@@ -14072,7 +14077,9 @@ function startEmailEvidenceBackfill(apply) {
 // event, so a re-armed trigger after a died execution still knows whether it is
 // copying or only reporting.
 function continueEmailEvidenceBackfill() {
-  var mode = PropertiesService.getScriptProperties().getProperty(EMAIL_BACKFILL_MODE_PROPERTY) || '';
+  // A trigger runs as the account that created it, so this reads THAT account's
+  // mode. The two mailboxes therefore never overwrite each other's chain.
+  var mode = PropertiesService.getScriptProperties().getProperty(emailBackfillModeKey()) || '';
   if (mode !== 'apply' && mode !== 'audit') {
     removeEmailBackfillTriggers();
     return report('EMAIL EVIDENCE BACKFILL: nothing left to continue.');
@@ -14082,36 +14089,54 @@ function continueEmailEvidenceBackfill() {
 
 function stopEmailEvidenceBackfill() {
   removeEmailBackfillTriggers();
-  PropertiesService.getScriptProperties().deleteProperty(EMAIL_BACKFILL_MODE_PROPERTY);
-  return report('Email evidence backfill stopped. Progress is kept, so starting it again resumes.');
+  PropertiesService.getScriptProperties().deleteProperty(emailBackfillModeKey());
+  return report('Email evidence backfill stopped for ' + emailBackfillAccount() +
+                '. Progress is kept, so starting it again resumes.');
 }
 
-// Run this to answer "is it still working?" without opening the trigger list.
-// `idle` plus a cursor below the total means the chain paused; starting the same
-// mode again resumes from that cursor.
-function showEmailEvidenceBackfillStatus() {
+// The answer to "how many are done and how many are left?" — per account, not
+// one shared counter. Run this from either mailbox; it reads every account's
+// cursor from the shared project properties.
+function showEmailEvidenceBackfillProgress() {
   var props = PropertiesService.getScriptProperties();
-  var mode = props.getProperty(EMAIL_BACKFILL_MODE_PROPERTY) || 'idle';
-  var apply = parseInt(props.getProperty(emailBackfillCursorKey(true)) || '0', 10) || 0;
-  var audit = parseInt(props.getProperty(emailBackfillCursorKey(false)) || '0', 10) || 0;
   var irs = [];
   try { irs = emailBackfillIRList(); } catch (e) { irs = []; }
   var total = irs.length;
-  var nextApply = apply < total ? irs[apply] : 'none (finished)';
-  var nextAudit = audit < total ? irs[audit] : 'none (finished)';
+  var rows = emailBackfillProgressRows();
   var triggers = emailBackfillTriggerCount();
-  var lines = ['EMAIL EVIDENCE BACKFILL STATUS',
-               'Mode: ' + mode,
-               'Apply: ' + apply + ' of ' + total + ' processed; next ' + nextApply,
-               'Audit: ' + audit + ' of ' + total + ' processed; next ' + nextAudit,
-               'Every-minute trigger: ' + (triggers ? triggers + ' installed' : 'none')];
-  lines.push(triggers
-    ? 'It is scheduled. Watch Executions for continueEmailEvidenceBackfill entries.'
-    : 'Nothing is scheduled. Start backfillEmailEvidenceApply() to resume from the cursor.');
+  var me = emailBackfillAccount();
+  var accounts = Object.keys(rows).map(function (k) { return rows[k].account; })
+    .filter(function (a, i, all) { return all.indexOf(a) === i; }).sort();
+
+  var lines = ['EMAIL EVIDENCE BACKFILL PROGRESS',
+               'Current IRs: ' + total,
+               'Running as: ' + me,
+               'Every-minute trigger: ' + (triggers ? 'installed' : 'none')];
+  if (!accounts.length) {
+    lines.push('');
+    lines.push('No per-account progress recorded yet. Start backfillEmailEvidenceApply() once.');
+  }
+  accounts.forEach(function (label) {
+    lines.push('');
+    lines.push(label.replace(/_at_/g, '@') + (label === emailAccountLabel(me) ? '  (this account)' : ''));
+    ['apply', 'audit'].forEach(function (m) {
+      var r = rows[label + '|' + m];
+      var n = r ? r.done : 0;
+      if (n > total) n = total;
+      var text = (m === 'apply' ? 'APPLY' : 'AUDIT') + ': ' + n + ' of ' + total + ' done · ' +
+                 (total - n) + ' left';
+      if (total && n >= total) text += ' · COMPLETE';
+      else if (n < total) text += ' · next ' + irs[n];
+      lines.push('  ' + text);
+    });
+  });
+  lines.push('');
+  lines.push('Each mailbox is its own pass; a file already present is skipped, never duplicated.');
   lines.forEach(function (l) { report(l); });
-  return 'Backfill ' + mode + '; apply at ' + apply + ', audit at ' + audit +
-         '; trigger ' + (triggers ? 'installed' : 'none') + '.';
+  return 'Backfill progress: ' + accounts.length + ' account(s), ' +
+         (triggers ? 'trigger installed.' : 'no trigger.');
 }
+function showEmailEvidenceBackfillStatus() { return showEmailEvidenceBackfillProgress(); }
 
 function chainEmailEvidenceBackfill(apply, fresh) {
   // Two runs must never walk the same cursor: the every-minute trigger can land
@@ -14119,21 +14144,25 @@ function chainEmailEvidenceBackfill(apply, fresh) {
   // the recurring trigger stays in place for the next minute.
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(2000)) {
-    return report('EMAIL EVIDENCE BACKFILL: another run is active. The every-minute trigger ' +
-                  'will pick up the ' + (apply ? 'apply' : 'audit') + ' chain after it finishes.');
+    // The other mailbox may be mid-slice. Keep THIS account's every-minute
+    // trigger alive so it retries by itself instead of needing another click.
+    ensureEmailBackfillTrigger();
+    return report('EMAIL EVIDENCE BACKFILL: another run is active right now. ' +
+                  emailBackfillAccount() + ' will retry on the next minute.');
   }
   var props = PropertiesService.getScriptProperties();
   try {
-    // A fresh start replaces any one-shot trigger left by an older version with
-    // the recurring one. The trigger is in place BEFORE any work, so a killed
-    // execution still has its next run scheduled.
+    // A manual start resumes a partial cursor. It only rewinds when the cursor
+    // is already at the end, which is the "run it again after a completed pass"
+    // case. A trigger continuation never rewinds.
     if (fresh) removeEmailBackfillTriggers();
     ensureEmailBackfillTrigger();
-    var result = backfillEmailEvidenceCore(apply);
+    var result = backfillEmailEvidenceCore(apply, fresh);
     if (result && result.done) {
       removeEmailBackfillTriggers();
-      props.deleteProperty(EMAIL_BACKFILL_MODE_PROPERTY);
-      props.deleteProperty(emailBackfillCursorKey(apply));
+      props.deleteProperty(emailBackfillModeKey());
+      // The cursor is deliberately LEFT at the total. That is what lets the
+      // progress report say "483 of 483 done" after the chain stops.
       console.log('EMAIL EVIDENCE BACKFILL: complete. The every-minute trigger has been removed.');
     } else {
       // Idempotent: keeps the one trigger that is already there.
@@ -14146,8 +14175,44 @@ function chainEmailEvidenceBackfill(apply, fresh) {
   }
 }
 
+// The cursor is PER ACCOUNT. Script Properties are shared by every editor of
+// the project, so a single key made the second mailbox overwrite the first one's
+// progress and made the report unable to say who had done what.
+function emailBackfillAccount() {
+  var me = '';
+  try { me = Session.getEffectiveUser().getEmail() || ''; } catch (e) { /* unknown */ }
+  return me || 'unknown';
+}
+
 function emailBackfillCursorKey(apply) {
-  return EMAIL_BACKFILL_CURSOR_PREFIX + ':' + (apply ? 'apply' : 'audit');
+  return EMAIL_BACKFILL_CURSOR_PREFIX + ':' + (apply ? 'apply' : 'audit') + ':' +
+         emailAccountLabel(emailBackfillAccount());
+}
+
+function emailBackfillModeKey() {
+  return EMAIL_BACKFILL_MODE_PROPERTY + ':' + emailAccountLabel(emailBackfillAccount());
+}
+
+// Every account+mode cursor in the project, for the progress report. A key is
+// `EMAIL_EVIDENCE_BACKFILL_CURSOR:<mode>:<account-label>`.
+function emailBackfillProgressRows() {
+  var props = PropertiesService.getScriptProperties();
+  var keys = [];
+  try { keys = props.getKeys(); } catch (e) { keys = []; }
+  var prefix = EMAIL_BACKFILL_CURSOR_PREFIX + ':';
+  var rows = {};
+  keys.forEach(function (k) {
+    if (k.indexOf(prefix) !== 0) return;
+    var parts = k.slice(prefix.length).split(':');
+    if (parts.length < 2) return;                 // the old shared cursor
+    var mode = parts[0];
+    if (mode !== 'apply' && mode !== 'audit') return;
+    var account = parts.slice(1).join(':');
+    var n = parseInt(props.getProperty(k) || '0', 10);
+    if (!isFinite(n) || n < 0) n = 0;
+    rows[account + '|' + mode] = { account: account, mode: mode, done: n };
+  });
+  return rows;
 }
 
 // The IR list for the backfill. The registry lives in `_store/`, which is private
@@ -14202,7 +14267,7 @@ function ensureEmailBackfillTrigger() {
   }
 }
 
-function backfillEmailEvidenceCore(apply) {
+function backfillEmailEvidenceCore(apply, fresh) {
   var startedAt = Date.now();
   var irs = emailBackfillIRList();
   if (!irs.length) {
@@ -14214,30 +14279,38 @@ function backfillEmailEvidenceCore(apply) {
   var props = PropertiesService.getScriptProperties();
   var key = emailBackfillCursorKey(apply);
   var start = parseInt(props.getProperty(key) || '0', 10);
-  if (!(start >= 0) || start >= irs.length) start = 0;
+  if (!(start >= 0)) start = 0;
+  if (start > irs.length) start = irs.length;
+  // A manual start on an already-finished pass means "do it again", not "stop".
+  // A continuation (fresh=false) on a finished pass means the chain is done.
+  // Write 0 immediately so a kill during the first IR cannot look "finished".
+  if (fresh && start >= irs.length) { start = 0; props.setProperty(key, '0'); }
 
+  var me = emailBackfillAccount();
   var agg = { saved: 0, skipped: 0, tooBig: 0, denied: 0, withEvidence: 0, errors: 0, processed: 0 };
-  var lines = ['EMAIL EVIDENCE BACKFILL — ' + (apply ? 'APPLY' : 'DRY RUN') + ' (automatic chain)',
-               'Starting at IR ' + (start + 1) + ' of ' + irs.length];
+  var lines = ['EMAIL EVIDENCE BACKFILL — ' + (apply ? 'APPLY' : 'DRY RUN'),
+               'Account: ' + me,
+               'Progress: ' + start + ' of ' + irs.length + ' already done · ' +
+               (start < irs.length ? 'this run starts at ' + irs[start] : 'already complete')];
   var end = start;
   for (var i = start; i < irs.length; i++) {
     // Stop early enough to report and re-arm. A single ticket can still overrun;
-    // the per-ticket cursor and the watchdog cover that case.
+    // the per-ticket cursor covers that case.
     if (i > start && Date.now() - startedAt > EMAIL_BACKFILL_BUDGET_MS) break;
     var r = importEmailEvidenceForIRCore(irs[i], apply, true);
     if (!r || typeof r !== 'object' || r.error) {
       agg.errors++;
       agg.processed++;
-      lines.push('  ' + irs[i] + ': ' + ((r && r.error) || 'no answer'));
+      lines.push('  ' + irs[i] + ': ERROR ' + ((r && r.error) || 'no answer'));
     } else {
       agg.saved += r.saved; agg.skipped += r.skipped;
       agg.tooBig += r.tooBig; agg.denied += r.denied;
       agg.processed++;
-      if (r.saved || r.denied || r.tooBig) {
-        agg.withEvidence++;
-        lines.push('  ' + irs[i] + ': ' + (apply ? 'saved ' : 'would save ') + r.saved +
-                   ' · already ' + r.skipped + ' · too big ' + r.tooBig + ' · denied ' + r.denied);
-      }
+      if (r.saved || r.denied || r.tooBig) agg.withEvidence++;
+      // Every IR is printed, even a clean zero. That is the line that answers
+      // "which IR was checked?" — hiding the zeros made a working run look stuck.
+      lines.push('  ' + irs[i] + ': ' + (apply ? 'saved ' : 'would save ') + r.saved +
+                 ' · already ' + r.skipped + ' · too big ' + r.tooBig + ' · denied ' + r.denied);
     }
     // Save progress per IR. An interrupted ticket is simply retried, and the
     // copy/skip checks are idempotent.
@@ -14250,12 +14323,14 @@ function backfillEmailEvidenceCore(apply) {
              ' · already there: ' + agg.skipped + ' · too big: ' + agg.tooBig +
              ' · denied: ' + agg.denied + ' · IRs with something: ' + agg.withEvidence +
              (agg.errors ? ' · errors: ' + agg.errors : ''));
+  lines.push('DONE: ' + end + ' of ' + irs.length + ' · LEFT: ' + (irs.length - end) +
+             (end ? ' · last: ' + irs[end - 1] : '') +
+             (done ? '' : ' · next: ' + irs[end]));
   if (done) {
-    lines.push('All ' + irs.length + ' current IRs processed.');
+    lines.push('All ' + irs.length + ' current IRs processed for ' + me + '.');
     if (!apply) lines.push('Dry run only. Run backfillEmailEvidenceApply() to copy.');
   } else {
-    lines.push('Stopped after ' + irs[end - 1] + ' (position ' + end + ' of ' + irs.length +
-               '). The next run starts at ' + irs[end] + ' automatically — you can close this tab.');
+    lines.push('Continuing automatically on the next minute — you can close this tab.');
   }
   lines.forEach(function (l) { report(l); });
   return {
@@ -14271,12 +14346,12 @@ function resetEmailEvidenceBackfill() {
     var props = PropertiesService.getScriptProperties();
     props.getKeys().forEach(function (k) {
       if (k.indexOf(EMAIL_BACKFILL_CURSOR_PREFIX) === 0) props.deleteProperty(k);
+      if (k.indexOf(EMAIL_BACKFILL_MODE_PROPERTY) === 0) props.deleteProperty(k);
     });
-    props.deleteProperty(EMAIL_BACKFILL_MODE_PROPERTY);
   } catch (e) { /* nothing to reset */ }
   removeEmailBackfillTriggers();
-  return report('Email evidence backfill reset. Both cursors are cleared and the chain is stopped; ' +
-                'the next run starts at the first IR.');
+  return report('Email evidence backfill reset. Every account\'s cursors are cleared and the chain ' +
+                'is stopped; the next run starts at the first IR.');
 }
 
 // Clear the incremental email-sync watermark so the next syncNewEmailApply()

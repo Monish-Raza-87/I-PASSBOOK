@@ -1488,6 +1488,13 @@ r.ok('email merge is cursor-batched and time-budgeted',
   /mergeOneEmailConversation/.test(fnBody('mergeEmailConversationsApply')) &&
   /sourceStamp/.test(fnBody('mergeOneEmailConversation')) &&
   /messageCount/.test(fnBody('mergeOneEmailConversation')));
+r.ok('the email merge chains itself from one run and reports progress',
+  /function startEmailMergeApply/.test(code) &&
+  /function continueEmailMerge/.test(code) &&
+  /function showEmailMergeProgress/.test(code) &&
+  /ensureEmailMergeTrigger\(\)/.test(fnBody('mergeEmailConversationsApply')) &&
+  /removeEmailMergeTriggers\(\)/.test(fnBody('mergeEmailConversationsApply')) &&
+  /everyMinutes\(1\)/.test(fnBody('ensureEmailMergeTrigger')));
 r.ok('email passes fall back to the shared coverage ledger when the app store is unreadable',
   /function emailCurrentIRs/.test(code) &&
   /currentIRRegistry/.test(fnBody('emailCurrentIRs')) &&

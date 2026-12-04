@@ -53,6 +53,8 @@ function A0_RUN_ADMIN_TASK() {
     planAppUploadMigration: planAppUploadMigration,
     migrateAppUploadsToByIdApply: migrateAppUploadsToByIdApply,
     mergeEmailConversationsApply: mergeEmailConversationsApply,
+    startEmailMergeApply: startEmailMergeApply,
+    showEmailMergeProgress: showEmailMergeProgress,
     searchEmailSourceForIRApply: searchEmailSourceForIRApply,
     importEmailEvidenceForIRApply: function () { return importEmailEvidenceForIRApply(ADMIN_IR); },
     auditEmailEvidenceForIR: function () { return auditEmailEvidenceForIR(ADMIN_IR); },
@@ -12883,7 +12885,7 @@ function mergeEmailConversationsApply() {
   var i = start;
   try {
     for (; i < keys.length; i++) {
-      if (Date.now() > deadline) { lines.push('Time budget reached; rerun to continue.'); break; }
+      if (Date.now() > deadline) { lines.push('Time budget reached; the every-minute trigger will continue.'); break; }
       props.setProperty(cursorKey, String(i));
       var status = 'error';
       try { status = mergeOneEmailConversation(root, keys[i], accounts, coverage, supersededRoot); }
@@ -12901,15 +12903,20 @@ function mergeEmailConversationsApply() {
     if (i >= keys.length) {
       props.setProperty(cursorKey, '0');
       props.setProperty(mergeDoneKey, '1');
+      removeEmailMergeTriggers();
     } else {
       props.deleteProperty(mergeDoneKey);
+      // Self-chaining: one manual run is enough; the every-minute trigger
+      // continues from the cursor until the last IR, then removes itself.
+      ensureEmailMergeTrigger();
     }
   } finally {
     lock.releaseLock();
   }
   lines.push('Created: ' + created + ' | updated: ' + updated + ' | done: ' + done +
              ' | partial: ' + skipped + ' | failed: ' + failed);
-  lines.push(i >= keys.length ? 'Batch complete; cursor reset.' : 'Next cursor: ' + i + ' of ' + keys.length);
+  lines.push(i >= keys.length ? 'Batch complete; cursor reset.' :
+             'Next cursor: ' + i + ' of ' + keys.length + ' — continuing automatically.');
   lines.forEach(function (l) { report(l); });
   return 'Email merge: ' + created + ' created, ' + updated + ' updated, ' + done + ' done, ' + skipped + ' partial.';
 }
@@ -13254,10 +13261,85 @@ function removeEmailSearchAutoRun() {
   });
 }
 
+// The merge has its own every-minute chain, the same idea as the email backfill:
+// a 4-minute batch leaves the trigger in place, and the last batch removes it.
+// `runEmailMergeAuto` is the old 5-minute trigger and is migrated away here.
+var EMAIL_MERGE_TRIGGER = 'continueEmailMerge';
+
+function emailMergeTriggerCount() {
+  var found = 0;
+  try {
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      if (t.getHandlerFunction() === EMAIL_MERGE_TRIGGER) found++;
+    });
+  } catch (e) { /* no trigger access */ }
+  return found;
+}
+
+function removeEmailMergeTriggers() {
+  var removed = 0;
+  try {
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      var h = t.getHandlerFunction();
+      if (h === EMAIL_MERGE_TRIGGER || h === 'runEmailMergeAuto') {
+        ScriptApp.deleteTrigger(t);
+        removed++;
+      }
+    });
+  } catch (e) { /* no trigger access; the chain simply stops */ }
+  return removed;
+}
+
+function ensureEmailMergeTrigger() {
+  removeEmailMergeAutoRun();
+  if (emailMergeTriggerCount()) return true;
+  try {
+    ScriptApp.newTrigger(EMAIL_MERGE_TRIGGER).timeBased().everyMinutes(1).create();
+    return true;
+  } catch (e) {
+    report('EMAIL MERGE: could not install the every-minute trigger: ' +
+           ((e && e.message) || String(e)) + '\nRun mergeEmailConversationsApply() again to resume.');
+    return false;
+  }
+}
+
 function removeEmailMergeAutoRun() {
-  ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'runEmailMergeAuto') ScriptApp.deleteTrigger(t);
-  });
+  removeEmailMergeTriggers();
+}
+
+function startEmailMergeApply() {
+  PropertiesService.getScriptProperties().deleteProperty('EMAIL_MERGE_DONE');
+  removeEmailMergeTriggers();
+  ensureEmailMergeTrigger();
+  return mergeEmailConversationsApply();
+}
+
+function continueEmailMerge() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('EMAIL_MERGE_DONE') === '1') {
+    removeEmailMergeTriggers();
+    return report('EMAIL MERGE: complete; the every-minute trigger has been removed.');
+  }
+  return mergeEmailConversationsApply();
+}
+
+function showEmailMergeProgress() {
+  var props = PropertiesService.getScriptProperties();
+  var irs = [];
+  try { irs = emailBackfillIRList(); } catch (e) { irs = []; }
+  var total = irs.length;
+  var cursor = parseInt(props.getProperty('EMAIL_MERGE_CURSOR') || '0', 10) || 0;
+  if (cursor > total) cursor = total;
+  var done = props.getProperty('EMAIL_MERGE_DONE') === '1';
+  var processed = done ? total : cursor;
+  var lines = ['EMAIL MERGE PROGRESS',
+               'Total IRs: ' + total,
+               'Processed: ' + processed + ' of ' + total + ' · left: ' + (total - processed) +
+               (done ? ' · COMPLETE' : ''),
+               'Next: ' + (done || processed >= total ? 'none' : irs[processed]),
+               'Every-minute trigger: ' + (emailMergeTriggerCount() ? 'installed' : 'none')];
+  lines.forEach(function (l) { report(l); });
+  return 'Email merge: ' + (done ? 'complete' : processed + ' of ' + total + ', next ' + (irs[processed] || 'none'));
 }
 
 function installEmailSearchAutoRun() {
@@ -13271,12 +13353,12 @@ function installEmailSearchAutoRun() {
 }
 
 function installEmailMergeAutoRun() {
-  removeEmailMergeAutoRun();
+  removeEmailMergeTriggers();
   if (PropertiesService.getScriptProperties().getProperty('EMAIL_MERGE_DONE') === '1') {
     return report('Email merge is already complete; no trigger installed.');
   }
-  ScriptApp.newTrigger('runEmailMergeAuto').timeBased().everyMinutes(5).create();
-  return report('Email merge auto-run installed: every 5 minutes. Remove with removeEmailMergeAutoRun().');
+  ensureEmailMergeTrigger();
+  return report('Email merge auto-run installed: every minute. Remove with removeEmailMergeAutoRun().');
 }
 
 function runEmailSearchAuto() {

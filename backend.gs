@@ -14001,7 +14001,15 @@ function importEmailEvidenceForIRCore(irNumber, apply, quiet) {
       writeEmailSource(root, me, ir, conversation);
       var cov = readEmailCoverage(root);
       var supersededRoot = getOrCreateSubfolder(byIdReviewFolder(root), 'superseded-email');
-      mergeOneEmailConversation(root, ir, [me], cov, supersededRoot);
+      // Merge EVERY account's source, not just the one running now. Otherwise the
+      // second mailbox's run would rebuild the canonical file from its own source
+      // alone and drop the first mailbox's messages.
+      var sourceRoot = emailSourceRoot(root, false);
+      var accounts = sourceRoot
+        ? listAll(sourceRoot.getFolders()).map(function (f) { return f.getName(); })
+        : [];
+      if (accounts.indexOf(me) < 0) accounts.push(me);
+      mergeOneEmailConversation(root, ir, accounts, cov, supersededRoot);
       emailCoverageFile(root, true).setContent(JSON.stringify(cov, null, 2));
       conversationUpdated = true;
     } catch (e) {
@@ -14087,7 +14095,7 @@ function showEmailEvidenceBackfillStatus() {
   var apply = parseInt(props.getProperty(emailBackfillCursorKey(true)) || '0', 10) || 0;
   var audit = parseInt(props.getProperty(emailBackfillCursorKey(false)) || '0', 10) || 0;
   var irs = [];
-  try { irs = Object.keys(currentIRRegistry()).sort(); } catch (e) { irs = []; }
+  try { irs = emailBackfillIRList(); } catch (e) { irs = []; }
   var total = irs.length;
   var nextApply = apply < total ? irs[apply] : 'none (finished)';
   var nextAudit = audit < total ? irs[audit] : 'none (finished)';
@@ -14142,6 +14150,23 @@ function emailBackfillCursorKey(apply) {
   return EMAIL_BACKFILL_CURSOR_PREFIX + ':' + (apply ? 'apply' : 'audit');
 }
 
+// The IR list for the backfill. The registry lives in `_store/`, which is private
+// to the owner account; the other mailbox account cannot read it. So prefer the
+// By ID folder list (the evidence root is shared with that account) and only then
+// fall back to the registry. This is the same fallback `emailCurrentIRs` uses for
+// the email search, kept in one place so the backfill works under either account.
+function emailBackfillIRList() {
+  var current = null;
+  try {
+    var root = DriveApp.getFolderById(byIdFolderId());
+    if (root) current = emailCurrentIRs(root, null);
+  } catch (e) { current = null; }
+  if (!current || !Object.keys(current).length) {
+    current = currentIRRegistry();
+  }
+  return Object.keys(current || {}).sort();
+}
+
 function emailBackfillTriggerCount() {
   var found = 0;
   try {
@@ -14179,8 +14204,7 @@ function ensureEmailBackfillTrigger() {
 
 function backfillEmailEvidenceCore(apply) {
   var startedAt = Date.now();
-  var current = currentIRRegistry();
-  var irs = Object.keys(current).sort();
+  var irs = emailBackfillIRList();
   if (!irs.length) {
     var empty = 'EMAIL BACKFILL: no current IRs.';
     report(empty);

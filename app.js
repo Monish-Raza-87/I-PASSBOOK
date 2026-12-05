@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v171';
+const APP_VERSION = 'v172';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -5842,15 +5842,13 @@ function showApp() {
   // Set up user avatar. Keyed on the ADDRESS rather than on the name, so the mark is
   // the person and not the spelling of their name — see the AVATARS block. The name is
   // only the fallback for the (impossible today, cheap to be wrong about) case of a
-  // session with no address on it. The picture branch comes first and wins: an account
-  // that really has a photograph is better served by it than by any mark we could draw.
-  userAvatar.style.backgroundImage = '';
-  userAvatar.innerHTML = avatarSvg(currentUser?.email || currentUser?.name || '');
-  if (currentUser?.picture) {
-    userAvatar.textContent = '';
-    userAvatar.style.backgroundImage = `url(${currentUser.picture})`;
-    userAvatar.style.backgroundSize  = 'cover';
-  }
+  // session with no address on it. An uploaded photo wins; the shared
+  // customer.relations identity is always the Indrones logo; otherwise the drawn mark.
+  renderUserAvatar();
+  // The photo is fetched once per app load (it is small and the backend already has
+  // the visibility rule). The drawn mark is painted first, so a slow read never
+  // leaves an empty circle.
+  loadMyProfilePhoto();
 
   // User menu toggle
   userAvatar.addEventListener('click', toggleUserMenu);
@@ -5877,6 +5875,86 @@ function showApp() {
   // otherwise start on the IR list without adding a history entry.
   if (!location.hash) history.replaceState(null, '', '#/tickets');
   handleRoute();
+}
+
+// ─── PROFILE PHOTO (staff) ────────────────────────────────────────────────────
+// One rule set, enforced by the backend: an employee's photo is for employees,
+// a customer's photo is for that customer and staff, and customer.relations is a
+// logo for everyone. The header only ever asks for the signed-in person's photo.
+function renderUserAvatar() {
+  if (!userAvatar) return;
+  userAvatar.style.backgroundImage = '';
+  userAvatar.classList.remove('has-photo', 'is-logo');
+  userAvatar.innerHTML = '';
+  // The backend decides this: the shared support identity answers `logo: true`,
+  // and no personal photo is ever returned for it to a customer or to staff.
+  if (currentUser?.photoLogo) {
+    userAvatar.classList.add('is-logo');
+    userAvatar.innerHTML = '<img class="avatar-photo avatar-logo" src="assets/icon-mark.png" alt="">';
+    userAvatar.title = 'Indrones Customer Relations';
+    return;
+  }
+  if (currentUser?.photo) {
+    userAvatar.classList.add('has-photo');
+    userAvatar.innerHTML = '<img class="avatar-photo" alt="" src="' + currentUser.photo + '">';
+    userAvatar.title = 'Account';
+    return;
+  }
+  if (currentUser?.picture) {
+    userAvatar.style.backgroundImage = `url(${currentUser.picture})`;
+    userAvatar.style.backgroundSize  = 'cover';
+    return;
+  }
+  userAvatar.innerHTML = avatarSvg(currentUser?.email || currentUser?.name || '');
+  userAvatar.title = 'Account';
+}
+
+function loadMyProfilePhoto() {
+  const email = currentUser?.email;
+  if (!email) return;
+  fetch(`${CONFIG.GAS_URL}?action=getProfilePhoto&forEmail=${encodeURIComponent(email)}`, { cache: 'no-store' })
+    .then(r => r.json())
+    .then(d => {
+      if (!d || d.status !== 'ok') return;
+      const becameLogo = d.logo === true && !currentUser.photoLogo;
+      currentUser.photoLogo = d.logo === true;
+      currentUser.photo = d.hasPhoto ? d.photo : '';
+      renderUserAvatar();
+      // The menu is built once and cached; if the logo rule arrived after it was
+      // built, drop it so the next open omits the "Profile photo" row.
+      if (becameLogo) {
+        const menu = document.getElementById('user-menu');
+        if (menu && menu.parentNode) menu.parentNode.removeChild(menu);
+      }
+    })
+    .catch(() => { /* the drawn mark stays */ });
+}
+
+function profilePhotoPost(action, fields) {
+  const fd = new FormData();
+  fd.append('action', action);
+  Object.keys(fields || {}).forEach(k => fd.append(k, fields[k]));
+  return fetch(CONFIG.GAS_URL, { method: 'POST', body: fd }).then(r => r.json());
+}
+
+function openProfilePhotoEditor() {
+  if (currentUser?.photoLogo) { showToast('This account uses the Indrones logo.'); return; }
+  if (!window.ProfilePhoto) { showToast('The photo editor did not load. Reload the app.'); return; }
+  ProfilePhoto.openEditor({
+    photo: currentUser?.photo || '',
+    save: (data) => profilePhotoPost('saveProfilePhoto', { photo: data }),
+    remove: () => profilePhotoPost('deleteProfilePhoto', {}),
+    onSaved: (photo) => {
+      currentUser.photo = photo;
+      renderUserAvatar();
+      showToast('Profile photo saved.');
+    },
+    onRemoved: () => {
+      currentUser.photo = '';
+      renderUserAvatar();
+      showToast('Profile photo removed.');
+    }
+  });
 }
 
 // Shows the Administration nav group only to admins.
@@ -7775,6 +7853,8 @@ function createUserMenu() {
       <div class="user-menu-name">${currentUser?.name || 'User'}</div>
       <div class="user-menu-email">${currentUser?.email || ''}</div>
       ${buildAppearanceGroup()}
+      ${currentUser?.photoLogo ? '' :
+        `<button class="signout-btn" id="profile-photo-btn">${iconSvg('camera')} Profile photo</button>`}
       ${isAdmin() ? `<button class="signout-btn" id="access-admin-btn">${iconSvg('users')} User access</button>` : ''}
       <button class="signout-btn" id="quick-unlock-btn">Turn on Quick unlock</button>
       <button class="signout-btn" id="quick-unlock-remove-btn">Remove quick unlock</button>
@@ -7791,6 +7871,11 @@ function createUserMenu() {
     });
     syncAppearanceMenu();
     document.getElementById('signout-btn').addEventListener('click', signOut);
+    const photoBtn = document.getElementById('profile-photo-btn');
+    if (photoBtn) photoBtn.addEventListener('click', () => {
+      menu.style.display = 'none';
+      openProfilePhotoEditor();
+    });
     // Quick unlock. The FIRST row offers what is still missing from this device:
     // nothing here → enroll; a token but no pattern → add the pattern. The SECOND
     // row is removal, and it is separate on purpose — see syncQuickUnlockMenu for

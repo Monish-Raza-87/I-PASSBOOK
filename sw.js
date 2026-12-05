@@ -21,7 +21,7 @@
 // name from being filled with bodies the browser's HTTP cache had already gone
 // stale on. That combination — a new name AND fresh bodies inside it — is what
 // makes the app's "update available" check honest.
-const CACHE_NAME = 'ipassbook-v171';
+const CACHE_NAME = 'ipassbook-v172';
 const SHELL = [
   './',
   './index.html',
@@ -36,6 +36,7 @@ const SHELL = [
   './vendor/pdf-lib.min.js',
   './dataflash.js',   // the flight-log reader; load order must match index.html
   './tlog.js',        // the MAVLink telemetry reader; same, for .tlog
+  './photo.js',       // the shared profile-photo editor; staff app and portal
   './i18n.js',        // the English language layer; must be in place before app.js
   './faq-content.js', // the Help & FAQ text; app.js renders #/faq from it on load
   './app.js',

@@ -1057,6 +1057,21 @@
     max-width: 34vw; border: 0; background: transparent; padding: 8px 4px;
     cursor: pointer; color: var(--fg); font: inherit;
   }
+  .who { display: inline-flex; align-items: center; gap: 7px; }
+  .who-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .who-avatar {
+    width: 24px; height: 24px; border-radius: 50%; overflow: hidden; flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--surface-2); font-size: 9px; font-weight: 700; letter-spacing: .02em;
+  }
+  .who-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .who-avatar.is-initials { color: var(--fg-muted); }
+  header.bar .who-avatar { background: rgba(255,255,255,.14); color: #f5f5f2; }
+  .cr-avatar {
+    width: 38px; height: 38px; border-radius: 50%; overflow: hidden;
+    display: inline-flex; background: #0b0d12; margin-bottom: 8px;
+  }
+  .cr-avatar img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .who::after { content: " ▾"; color: var(--fg-muted); }
   .who:hover { color: var(--yellow-lo); }
   .company-menu {
@@ -1076,7 +1091,7 @@
   }
   .company-menu button:hover { background: var(--surface-2); color: var(--fg); }
   @media (max-width: 560px) {
-    .who { display: inline-block; max-width: 30vw; }
+    .who { display: inline-flex; max-width: 30vw; }
   }
 
   /* ── Approved users ──────────────────────────────────────────────────────── */

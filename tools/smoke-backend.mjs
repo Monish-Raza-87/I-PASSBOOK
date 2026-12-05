@@ -115,12 +115,25 @@ r.head('the owner\'s security decisions');
 // below are about the two things that are invisible until they are wrong — that a
 // customer's company is always the session's and never the body's, and that a rating is
 // only taken on a ticket that is actually closed.
-r.ok('API_VERSION is 30, and the analyser\'s IR-folder reads are routed',
-  /API_VERSION:\s*30\b/.test(code) && /submitFeedback:\s*function/.test(code) &&
+r.ok('API_VERSION is 31, and the analyser\'s IR-folder reads are routed',
+  /API_VERSION:\s*31\b/.test(code) && /submitFeedback:\s*function/.test(code) &&
   /getPortalActivity: function/.test(code) && /signAcknowledgement:function/.test(code) &&
   /listIREvidence:\s*function/.test(code) && /getIREvidenceFile:/.test(code) &&
   /getIREvidenceChunk:/.test(code),
   (code.match(/API_VERSION:[^\n]*/) || [''])[0]);
+r.ok('profile photos are private, per-account, and enforce the staff/customer rule',
+  /function getProfilePhoto\(/.test(code) &&
+  /PROFILE_LOGO_EMAIL/.test(code) &&
+  /logo: true/.test(fnBody('getProfilePhoto')) &&
+  /role !== 'customer'/.test(fnBody('getProfilePhoto')) &&
+  /customerCompany\(targetEmail\)/.test(fnBody('getProfilePhoto')) &&
+  /function saveProfilePhoto\(params, authEmail\)/.test(code) &&
+  /usersKey\(authEmail\)/.test(fnBody('saveProfilePhoto')) &&
+  !/params\.(email|target|forEmail)/.test(fnBody('saveProfilePhoto')) &&
+  /getProfilePhoto: function/.test(fnBody('doGet')) &&
+  /saveProfilePhoto:/.test(fnBody('doPost')) &&
+  /deleteProfilePhoto:/.test(fnBody('doPost')) &&
+  !/setSharing|ANYONE_WITH_LINK/.test(fnBody('saveProfilePhoto')));
 r.ok('the email backfill reports done/left per account, and logs every IR',
   /EMAIL_BACKFILL_CURSOR_PREFIX \+ ':' \+ \(apply \? 'apply' : 'audit'\) \+ ':'[\s\S]{0,120}emailAccountLabel\(emailBackfillAccount\(\)\)/.test(code) &&
   /EMAIL_BACKFILL_MODE_PROPERTY \+ ':' \+ emailAccountLabel/.test(code) &&

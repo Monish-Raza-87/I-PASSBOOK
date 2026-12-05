@@ -359,7 +359,7 @@ var CONFIG = {
   // 30 = LARGE LOGS ARE READ IN RANGES. `getIREvidenceChunk` slices a Drive log
   //      with the API's Range header, so an 80 MB DataFlash file can be streamed
   //      into the analyser without a 100 MB JSON response. New action = bump.
-  API_VERSION: 30,
+  API_VERSION: 31,
 
   // The ONE admin. Admins bypass every permission check and are the only accounts
   // that can provision people, set department grants or reset passwords. Must
@@ -5274,6 +5274,10 @@ function doGet(e) {
     var authed = {
       // getMyAccess is valid for ANY signed-in user — everyone has at least view.
       getMyAccess:   function () { return getMyAccess(email); },
+      // The signed-in user's own photo, or another person's when the visibility
+      // rule allows it. The target is a query parameter; the requester is the
+      // verified token, never a client value.
+      getProfilePhoto: function () { return getProfilePhoto(e.parameter.forEmail || email, email); },
       // The portal's own boot call. A customer's answer is their company and their
       // display name; for anyone else it is an empty scope, so the page can tell it is
       // talking to a staff account and send them to the staff app.
@@ -5392,6 +5396,10 @@ function doPost(e) {
       // contacts, and rate a closed ticket; both derive the company from the SESSION.
       // The library, the CR contact and every aircraft/UIN are admin-only.
       saveCustomerProfile: function () { return saveCustomerProfile(params, email); },
+      // The caller's OWN profile photo. No target is accepted from the body: the
+      // session decides whose photo this is, so a token cannot overwrite a face.
+      saveProfilePhoto:   function () { return saveProfilePhoto(params, email); },
+      deleteProfilePhoto: function () { return deleteProfilePhoto(email); },
       submitFeedback:    function () { return submitCustomerFeedback(params, email); },
       savePortalUser:    function () { return savePortalUser(params, email); },
       signAcknowledgement:function () { return signAcknowledgement(params, email); },
@@ -5912,6 +5920,144 @@ function getMyAccess(email) {
     mustChangePassword: mustChange,
     apiVersion: CONFIG.API_VERSION
   };
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// PROFILE PHOTOS
+// ──────────────────────────────────────────────────────────────────────────────
+// The uploaded avatar lives in `_store/profile-photos/<sha256(email)>.jpg`, a
+// PRIVATE folder, and is served only through this backend. Nothing is shared:
+// a public Drive link would hand a customer an employee's face, which is the one
+// rule the photo feature exists to enforce.
+//
+// WHO MAY SEE WHAT (owner, 2026-12-05):
+//   · an employee's photo — any signed-in employee, never a customer;
+//   · a customer's photo — that customer (and their own company's users) and staff;
+//   · customer.relations@indrones.com is a LOGO, not a face, for everyone.
+var PROFILE_PHOTO_FOLDER = 'profile-photos';
+var PROFILE_PHOTO_MAX_BYTES = 700 * 1024;
+var PROFILE_LOGO_EMAIL = 'customer.relations@indrones.com';
+
+function profilePhotoHash(email) {
+  var key = usersKey(email) || String(email || '').toLowerCase();
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key);
+  return bytes.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+
+function profilePhotoFolder(create) {
+  try { return getStoreSubfolder(PROFILE_PHOTO_FOLDER, !!create); }
+  catch (e) { return null; }
+}
+
+// Photos are stored as TEXT (a small JSON envelope) rather than binary. That is
+// deliberate: an update becomes `setContent`, with no delete-and-recreate, so the
+// backend's "nothing erases a file" rule stays true. Empty content is a removed
+// photo, not a missing one.
+function profilePhotoFile(email, create) {
+  var folder = profilePhotoFolder(create);
+  if (!folder) return null;
+  var it = folder.getFilesByName(profilePhotoHash(email) + '.txt');
+  return it.hasNext() ? it.next() : null;
+}
+
+function profilePhotoData(email) {
+  var file = profilePhotoFile(email, false);
+  if (!file) return null;
+  var text = '';
+  try { text = String(file.getBlob().getDataAsString() || ''); }
+  catch (e) { return null; }
+  if (!text) return null;
+  var rec = null;
+  try { rec = JSON.parse(text); } catch (e) { return null; }
+  if (!rec || !rec.b64) return null;
+  var mime = rec.mime === 'image/png' ? 'image/png' : 'image/jpeg';
+  var updated = 0;
+  try { updated = file.getLastUpdated().getTime(); } catch (e) { updated = 0; }
+  return { mime: mime, base64: String(rec.b64), updatedAt: updated };
+}
+
+// GET getProfilePhoto — the photo one signed-in user may see. A customer asking
+// for an employee gets nothing, not an error: the avatar falls back to initials.
+function getProfilePhoto(targetEmail, authEmail) {
+  targetEmail = usersKey(targetEmail || authEmail);
+  authEmail = usersKey(authEmail);
+  if (!validEmail(targetEmail)) return { status: 'ok', photo: '', hasPhoto: false, apiVersion: CONFIG.API_VERSION };
+
+  // The shared support identity is a LOGO for every viewer, including customers.
+  if (targetEmail === PROFILE_LOGO_EMAIL) {
+    return { status: 'ok', photo: '', hasPhoto: false, logo: true, apiVersion: CONFIG.API_VERSION };
+  }
+
+  var requester = getEffectiveAccess(authEmail);
+  var allowed = targetEmail === authEmail || requester.role !== 'customer';
+  if (!allowed) {
+    // A customer may see another user of THEIR OWN company, never another company.
+    var targetCompany = '';
+    try { targetCompany = customerCompany(targetEmail) || ''; } catch (e) { targetCompany = ''; }
+    allowed = !!targetCompany && targetCompany === requester.customerOf;
+  }
+  if (!allowed) return { status: 'ok', photo: '', hasPhoto: false, hidden: true, apiVersion: CONFIG.API_VERSION };
+
+  var got = profilePhotoData(targetEmail);
+  if (!got) return { status: 'ok', photo: '', hasPhoto: false, apiVersion: CONFIG.API_VERSION };
+  return {
+    status: 'ok',
+    photo: 'data:' + got.mime + ';base64,' + got.base64,
+    hasPhoto: true,
+    updatedAt: got.updatedAt,
+    apiVersion: CONFIG.API_VERSION
+  };
+}
+
+// POST saveProfilePhoto — the session's OWN photo, never a target from the body.
+function saveProfilePhoto(params, authEmail) {
+  authEmail = usersKey(authEmail);
+  // The shared support identity is the company logo; it cannot be replaced with a
+  // person's face, for staff or for customers.
+  if (authEmail === PROFILE_LOGO_EMAIL) {
+    return { status: 'error', message: 'This account uses the Indrones logo.' };
+  }
+  var raw = String((params && params.photo) || '');
+  var m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=\s]+)$/.exec(raw);
+  if (!m) return { status: 'error', message: 'Choose a JPEG or PNG photo.' };
+  var mime = m[1], b64 = m[2].replace(/\s+/g, '');
+  var bytes;
+  try { bytes = Utilities.base64Decode(b64); }
+  catch (e) { return { status: 'error', message: 'That photo could not be read. Choose another.' }; }
+  if (!bytes || !bytes.length) return { status: 'error', message: 'That photo is empty. Choose another.' };
+  if (bytes.length > PROFILE_PHOTO_MAX_BYTES) {
+    return { status: 'error', message: 'That photo is too large. Choose a smaller one.' };
+  }
+  var isJpeg = bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF;
+  var isPng  = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47;
+  if (mime === 'image/jpeg' && !isJpeg) return { status: 'error', message: 'That is not a valid JPEG.' };
+  if (mime === 'image/png' && !isPng) return { status: 'error', message: 'That is not a valid PNG.' };
+
+  var folder = profilePhotoFolder(true);
+  if (!folder) return { status: 'error', message: 'The photo store is not available.' };
+  var name = profilePhotoHash(authEmail) + '.txt';
+  var body = JSON.stringify({ mime: mime, b64: b64, at: Date.now() });
+  var file = profilePhotoFile(authEmail, false);
+  if (file) file.setContent(body);
+  else file = folder.createFile(name, body, MimeType.PLAIN_TEXT);
+  var updated = 0;
+  try { updated = file.getLastUpdated().getTime(); } catch (e) { updated = Date.now(); }
+  return {
+    status: 'ok',
+    photo: 'data:' + mime + ';base64,' + b64,
+    hasPhoto: true,
+    updatedAt: updated,
+    apiVersion: CONFIG.API_VERSION
+  };
+}
+
+// Removing a photo writes an EMPTY file. Nothing is trashed: empty is read as
+// "there is no photo", which is what the avatar falls back from.
+function deleteProfilePhoto(authEmail) {
+  authEmail = usersKey(authEmail);
+  var file = profilePhotoFile(authEmail, false);
+  if (file) file.setContent('');
+  return { status: 'ok', removed: file ? 1 : 0, apiVersion: CONFIG.API_VERSION };
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

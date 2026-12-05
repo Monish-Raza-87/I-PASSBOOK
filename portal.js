@@ -53,6 +53,7 @@
       <button type="button" class="who" id="header-who" hidden aria-haspopup="menu" aria-expanded="false"></button>
       <div class="company-menu" id="company-menu" hidden role="menu">
         <button type="button" data-detail="company" role="menuitem">Company details</button>
+        <button type="button" data-detail="photo" role="menuitem">Profile photo</button>
         <button type="button" data-detail="users" role="menuitem">Approved users</button>
         <button type="button" data-detail="fleet" role="menuitem">Fleet</button>
         <button type="button" class="js-signout menu-signout" id="signout" role="menuitem" hidden>Sign out</button>
@@ -1595,6 +1596,7 @@
 
   // ── State ────────────────────────────────────────────────────────────────────
   let ME = null;        // { email, customerOf, name } — from the backend, never from storage
+  let MY_PHOTO = '';    // this person's uploaded photo, as the backend returned it
   let TICKETS = [];     // this customer's rows, as the sheet displays them
   // Staff have no company scope, so the CS Form has to ask WHICH customer a report is
   // for. These are the companies already present in the IR grid — the same rows the
@@ -1627,8 +1629,8 @@
     $('portal-nav').hidden = false;
     $('signout').hidden = false;
     $('hero-cta').hidden = true;
-    $('header-who').hidden = !cached;
-    if (cached) $('header-who').textContent = cached.customerOf || cached.email || '';
+    if (cached) renderWho(cached);
+    else { $('header-who').hidden = true; $('header-who').innerHTML = ''; }
     document.body.classList.add('portal-signed-in');
     closeCompanyMenu();
   }
@@ -2601,6 +2603,7 @@
     if (!cr.name && !cr.email && !cr.whatsapp) { card.hidden = true; return; }
     card.hidden = false;
     card.innerHTML =
+      '<span class="cr-avatar"><img src="assets/icon-mark.png" alt=""></span>' +
       '<span class="cr-role">Your Customer Relations contact</span>' +
       '<span class="cr-name">' + esc(cr.name || 'Customer Relations') + '</span>' +
       '<div class="cr-acts">' +
@@ -2803,7 +2806,7 @@
     $('portal-nav').hidden = true;
     $('header-signin').hidden = false;
     $('hero-cta').hidden = false;
-    ME = null; TICKETS = []; STAGE = {}; STAGE_OK = false;
+    ME = null; MY_PHOTO = ''; TICKETS = []; STAGE = {}; STAGE_OK = false;
     PORTAL_DATA = null;
     PROFILE = { addresses: [], contacts: [], fleet: [] };
     $('portal').hidden = true;
@@ -2828,8 +2831,7 @@
     $('hero-cta').hidden = false;
     $('header-signin').hidden = true;
     $('signout').hidden = false;
-    $('header-who').hidden = false;
-    $('header-who').textContent = me.customerOf || me.email || '';
+    renderWho(me);
     // Signed in, the hero's second button stops being a way to sign in — there are already
     // reports a screen below, and a button offering to sign you in when you are is the one
     // thing on this page that contradicts itself.
@@ -2842,6 +2844,54 @@
     // has no business under a customer who already has one.
     $('portal').hidden = !!me.customerOf;
     $('access').hidden = true;
+    loadPortalPhoto(me);
+  }
+
+  // ── The customer's own profile photo ─────────────────────────────────────────
+  // The header shows initials until the photo read answers, then swaps to the photo.
+  // The editor is the same shared one the staff app uses; the save/remove calls are
+  // the portal's own apiPost, so they carry the customer session.
+  function initialsOfLabel(label) {
+    const s = String(label || '').trim();
+    if (!s) return '?';
+    const parts = s.split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+  }
+
+  function renderWho(me) {
+    const el = $('header-who');
+    if (!el) return;
+    if (!me) { el.hidden = true; el.innerHTML = ''; return; }
+    const label = me.customerOf || me.email || '';
+    const avatar = MY_PHOTO
+      ? '<span class="who-avatar"><img alt="" src="' + MY_PHOTO + '"></span>'
+      : '<span class="who-avatar is-initials">' + esc(initialsOfLabel(label)) + '</span>';
+    el.innerHTML = avatar + '<span class="who-text">' + esc(label) + '</span>';
+    el.hidden = false;
+  }
+
+  function loadPortalPhoto(me) {
+    if (!me || !me.email) return;
+    apiGet('getProfilePhoto', { forEmail: me.email }).then(res => {
+      if (!res || res.status !== 'ok') return;
+      MY_PHOTO = res.hasPhoto ? res.photo : '';
+      renderWho(me);
+    }).catch(() => { /* initials stay */ });
+  }
+
+  function openPortalPhoto() {
+    if (!window.ProfilePhoto) {
+      alert('The photo editor did not load. Reload the page and try again.');
+      return;
+    }
+    ProfilePhoto.openEditor({
+      photo: MY_PHOTO,
+      save: (data) => apiPost('saveProfilePhoto', { photo: data }),
+      remove: () => apiPost('deleteProfilePhoto', {}),
+      onSaved: (photo) => { MY_PHOTO = photo; renderWho(ME); },
+      onRemoved: () => { MY_PHOTO = ''; renderWho(ME); }
+    });
   }
 
   // A staff account that signs in here is not an error, it is a wrong door — and the useful
@@ -3254,6 +3304,7 @@
       b.addEventListener('click', () => {
         const detail = b.dataset.detail;
         closeCompanyMenu();
+        if (detail === 'photo') { openPortalPhoto(); return; }
         scrollToDetail(detail);
       });
     });

@@ -2921,6 +2921,10 @@ html[data-sso="wait"] #sso-wait { display: flex; }
 /* The avatar SVG fills whatever box it is dropped into, so the header's 28px square and
    the Overview's 30px circle are one drawing at two sizes rather than two drawings. */
 .avatar-mark { display: block; width: 100%; height: 100%; }
+/* An uploaded photo fills the avatar. The logo is contained, on a dark plate, so
+   the yellow mark is never cropped by the circle/square mask. */
+#user-avatar .avatar-photo { display: block; width: 100%; height: 100%; object-fit: cover; }
+#user-avatar.is-logo .avatar-logo { object-fit: contain; background: #0b0d12; padding: 2px; }
 #user-avatar:hover { border-color: var(--outline-gray-4); }
 
 .nudge-bell {

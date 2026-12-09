@@ -6028,10 +6028,17 @@ function saveProfilePhoto(params, authEmail) {
   if (bytes.length > PROFILE_PHOTO_MAX_BYTES) {
     return { status: 'error', message: 'That photo is too large. Choose a smaller one.' };
   }
-  var isJpeg = bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF;
-  var isPng  = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47;
-  if (mime === 'image/jpeg' && !isJpeg) return { status: 'error', message: 'That is not a valid JPEG.' };
-  if (mime === 'image/png' && !isPng) return { status: 'error', message: 'That is not a valid PNG.' };
+  // Apps Script's decoded bytes are SIGNED (-128..127), so 0xFF arrives as -1.
+  // Comparing the raw value to 0xFF rejected every real JPEG. Mask to unsigned.
+  var isJpeg = (bytes[0] & 255) === 0xFF && (bytes[1] & 255) === 0xD8 && (bytes[2] & 255) === 0xFF;
+  var isPng  = (bytes[0] & 255) === 0x89 && (bytes[1] & 255) === 0x50 &&
+               (bytes[2] & 255) === 0x4E && (bytes[3] & 255) === 0x47;
+  if (mime === 'image/jpeg' && !isJpeg) {
+    return { status: 'error', message: 'That image could not be read as a JPEG. Please choose another photo.' };
+  }
+  if (mime === 'image/png' && !isPng) {
+    return { status: 'error', message: 'That image could not be read as a PNG. Please choose another photo.' };
+  }
 
   var folder = profilePhotoFolder(true);
   if (!folder) return { status: 'error', message: 'The photo store is not available.' };

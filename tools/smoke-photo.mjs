@@ -80,6 +80,10 @@ r.ok('a customer may see their own company, never another',
   /customerCompany\(targetEmail\)/.test(fn('getProfilePhoto')) &&
   /targetCompany === requester\.customerOf/.test(fn('getProfilePhoto')));
 
+r.ok('the signature check masks Apps Script\'s signed bytes',
+  /\(bytes\[0\] & 255\) === 0xFF/.test(fn('saveProfilePhoto')) &&
+  /\(bytes\[0\] & 255\) === 0x89/.test(fn('saveProfilePhoto')));
+
 r.ok('the photo is served from the private store, with no public sharing',
   /PROFILE_PHOTO_FOLDER = 'profile-photos'/.test(code) &&
   /getStoreSubfolder\(PROFILE_PHOTO_FOLDER/.test(code) &&

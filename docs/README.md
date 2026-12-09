@@ -20,6 +20,15 @@
 | [[10 - Auth & Access Model]] | How someone gets in, and what they may do — the canonical write-up |
 | [[11 - LetsTranzact Integration]] | Inward/dispatch compatibility: what is scoped, what is blocked, and the one export that unblocks it |
 
+## Launch pack
+
+- [I-PASSBOOK Launch Deck](I-PASSBOOK%20Launch%20Deck.html) — a 22-slide, 16:9
+  presentation for the team launch. Open in a browser, press **F** for fullscreen,
+  **N** for presenter notes. Print to PDF for a handout.
+- [I-PASSBOOK Launch Run-Sheet](I-PASSBOOK%20Launch%20Run-Sheet.md) — the timed
+  presenter's pack: pre-flight, the three live demos with exact clicks, the Q&A
+  bank, the fallback plan and the day-of card.
+
 ---
 
 ## One-Liner Summary

@@ -1,0 +1,806 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I-PASSBOOK — Launch Briefing</title>
+<style>
+  :root{
+    --bg:#090b10; --bg2:#0e1219;
+    --panel:rgba(255,255,255,.045); --panel2:rgba(255,255,255,.075);
+    --ink:#f3f4ef; --muted:#9aa4b2; --dim:#6f7a89;
+    --line:rgba(255,255,255,.12); --line2:rgba(255,255,255,.22);
+    --yellow:#f8c808; --yellow2:#ffd84d; --navy:#2b2b3a;
+    --ok:#49c58a; --bad:#ff6b5a;
+    --mono:ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+    --sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --serif:Georgia,"Times New Roman",serif;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);overflow:hidden}
+  body{-webkit-font-smoothing:antialiased}
+  .y{color:var(--yellow)}
+  .muted{color:var(--muted)}
+  .mono{font-family:var(--mono)}
+  .serif{font-family:var(--serif)}
+
+  /* ── Stage ─────────────────────────────────────────────────────────────── */
+  #stage{
+    position:absolute;left:50%;top:50%;width:1280px;height:720px;
+    transform:translate(-50%,-50%) scale(var(--s,1));transform-origin:center;
+    background:var(--bg);
+  }
+  .slide{
+    position:absolute;inset:0;display:none;flex-direction:column;
+    padding:54px 64px 42px;overflow:hidden;
+    background:
+      radial-gradient(900px 520px at 88% -12%,rgba(248,200,8,.085),transparent 60%),
+      radial-gradient(760px 520px at -8% 112%,rgba(43,43,58,.55),transparent 62%),
+      linear-gradient(rgba(255,255,255,.026) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(255,255,255,.026) 1px,transparent 1px),
+      var(--bg);
+    background-size:auto,auto,40px 40px,40px 40px,auto;
+  }
+  .slide.is-active{display:flex}
+  .slide::before{content:"";position:absolute;left:64px;top:0;width:76px;height:3px;background:var(--yellow)}
+
+  .kicker{
+    font-family:var(--mono);font-size:12px;letter-spacing:.19em;text-transform:uppercase;
+    color:var(--yellow);margin:0 0 16px;font-weight:600;
+  }
+  h1{font-size:76px;line-height:1.02;letter-spacing:-.035em;margin:0;font-weight:700;max-width:15ch}
+  h2{font-size:46px;line-height:1.08;letter-spacing:-.025em;margin:0 0 10px;font-weight:650;max-width:22ch}
+  h3{font-size:19px;line-height:1.25;margin:0 0 6px;font-weight:600}
+  p{margin:0}
+  .lede{font-size:22px;line-height:1.45;color:var(--muted);max-width:62ch;margin-top:18px}
+  .body{font-size:17px;line-height:1.5;color:var(--muted)}
+  .small{font-size:14px;line-height:1.45;color:var(--muted)}
+  .foot{
+    margin-top:auto;padding-top:18px;border-top:1px solid var(--line);
+    display:flex;justify-content:space-between;align-items:center;gap:16px;
+    font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);
+  }
+  .foot .brandline{display:flex;align-items:center;gap:10px}
+  .foot .mark{width:9px;height:18px;background:var(--yellow);display:inline-block}
+
+  /* ── Title ─────────────────────────────────────────────────────────────── */
+  .is-title{padding-top:70px}
+  .topline{display:flex;align-items:center;gap:12px;margin-bottom:70px}
+  .topline .mark{width:11px;height:26px;background:var(--yellow)}
+  .topline span{font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+  .hero{max-width:980px}
+  .hero h1{font-size:86px;max-width:13ch}
+  .hero .lede{font-size:23px;max-width:52ch}
+  .title-foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:auto;
+    padding-top:22px;border-top:1px solid var(--line);font-family:var(--mono);font-size:11px;
+    letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+
+  /* ── Layout ────────────────────────────────────────────────────────────── */
+  .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .split{display:grid;grid-template-columns:1.02fr .98fr;gap:40px;align-items:center}
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 20px 18px;
+  }
+  .card .n{
+    font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:var(--yellow);
+    margin-bottom:14px;display:block;
+  }
+  .card p{font-size:15px;line-height:1.45;color:var(--muted)}
+  .card.big{padding:26px}
+  .card.big h3{font-size:24px}
+  .card.big p{font-size:17px}
+
+  /* ── Doors ─────────────────────────────────────────────────────────────── */
+  .door{border:1px solid var(--line);border-radius:18px;padding:24px;background:var(--panel);display:flex;flex-direction:column}
+  .door .role{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--yellow);margin-bottom:8px}
+  .door h3{font-size:30px;letter-spacing:-.02em;margin-bottom:14px}
+  .door ul{margin:0;padding:0;list-style:none;display:grid;gap:9px}
+  .door li{font-size:15.5px;color:var(--muted);padding-left:18px;position:relative}
+  .door li::before{content:"";position:absolute;left:0;top:.55em;width:7px;height:7px;background:var(--yellow);border-radius:50%}
+  .door .door-foot{margin-top:auto;padding-top:16px;font-family:var(--mono);font-size:11px;color:var(--dim);letter-spacing:.08em}
+
+  /* ── Pipeline ──────────────────────────────────────────────────────────── */
+  .pipeline{display:flex;gap:0;margin:34px 0 22px;position:relative}
+  .pipeline::before{content:"";position:absolute;left:0;right:0;top:19px;height:1px;background:var(--line2)}
+  .stage{flex:1;position:relative;padding:0 8px;min-width:0}
+  .stage .dot{
+    width:38px;height:38px;border-radius:50%;background:var(--bg);border:1px solid var(--yellow);
+    display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:13px;
+    color:var(--yellow);position:relative;z-index:1;margin-bottom:14px;
+  }
+  .stage h4{font-size:13.5px;line-height:1.25;margin:0 0 6px;font-weight:600}
+  .stage .owner{font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);line-height:1.4}
+
+  /* ── Quote / stamp ─────────────────────────────────────────────────────── */
+  .quote{font-family:var(--serif);font-size:32px;line-height:1.3;letter-spacing:-.01em;max-width:30ch}
+  .stamp{
+    display:inline-block;border:2px solid var(--bad);color:var(--bad);padding:8px 14px;
+    font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;
+    transform:rotate(-4deg);border-radius:4px;
+  }
+
+  /* ── Mock ticket ───────────────────────────────────────────────────────── */
+  .mock{
+    background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.025));
+    border:1px solid var(--line2);border-radius:18px;padding:18px;box-shadow:0 30px 80px rgba(0,0,0,.35);
+  }
+  .mock-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;
+    padding-bottom:14px;border-bottom:1px solid var(--line)}
+  .mock-id{font-family:var(--mono);font-size:20px;letter-spacing:.04em;color:var(--yellow)}
+  .mock-sub{font-size:12px;color:var(--muted);margin-top:4px}
+  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;
+    padding:4px 9px;font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .chip.hot{border-color:rgba(248,200,8,.5);color:var(--yellow)}
+  .mock-tabs{display:flex;gap:6px;margin:14px 0;flex-wrap:wrap}
+  .mock-tab{font-family:var(--mono);font-size:10px;letter-spacing:.08em;padding:5px 8px;border-radius:6px;
+    border:1px solid var(--line);color:var(--muted)}
+  .mock-tab.on{background:var(--yellow);color:#111;border-color:var(--yellow);font-weight:700}
+  .mock-row{display:grid;grid-template-columns:110px 1fr;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:12px}
+  .mock-row span:first-child{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+  .mock-row span:last-child{color:var(--muted)}
+  .mock-ok{color:var(--ok)}
+
+  /* ── Files / history ───────────────────────────────────────────────────── */
+  .filechips{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .filechip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;
+    padding:8px 10px;font-family:var(--mono);font-size:11px;color:var(--muted);background:rgba(255,255,255,.03)}
+  .filechip b{color:var(--ink);font-weight:500}
+  .historyline{display:flex;gap:10px;align-items:center;padding:11px 12px;border:1px solid var(--line);
+    border-radius:10px;background:rgba(255,255,255,.03);font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:14px}
+  .historyline b{color:var(--yellow);font-weight:500}
+
+  /* ── Counts ────────────────────────────────────────────────────────────── */
+  .counts{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .count{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:rgba(255,255,255,.03)}
+  .count .n{font-family:var(--mono);font-size:28px;color:var(--ink);line-height:1}
+  .count .l{font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin-top:6px}
+  .count.hot{border-color:rgba(248,200,8,.45)}
+  .count.hot .n{color:var(--yellow)}
+
+  /* ── Portal tiles ──────────────────────────────────────────────────────── */
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .tile{border:1px solid var(--line);border-radius:12px;padding:14px;background:rgba(255,255,255,.03);min-height:78px}
+  .tile .t{font-size:13px;font-weight:600;line-height:1.25}
+  .tile .d{font-size:11px;color:var(--dim);line-height:1.35;margin-top:5px}
+  .tile .ic{width:18px;height:18px;border:1px solid var(--yellow);border-radius:5px;margin-bottom:9px;display:block}
+
+  /* ── Demo cue ──────────────────────────────────────────────────────────── */
+  .cue{display:grid;grid-template-columns:150px 1fr;gap:34px;align-items:start;margin-top:8px}
+  .cue .num{font-family:var(--mono);font-size:96px;line-height:.9;color:var(--yellow);letter-spacing:-.04em}
+  .cue ol{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+  .cue li{display:grid;grid-template-columns:26px 1fr;gap:10px;font-size:17px;line-height:1.35;color:var(--ink);
+    padding-bottom:10px;border-bottom:1px solid var(--line)}
+  .cue li .i{font-family:var(--mono);font-size:11px;color:var(--yellow);padding-top:3px}
+  .saybox{margin-top:18px;border-left:3px solid var(--yellow);padding:10px 0 10px 16px;font-family:var(--serif);
+    font-size:20px;line-height:1.35;color:var(--ink);max-width:52ch}
+  .saybox small{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--dim);margin-bottom:5px}
+
+  /* ── Tables / rollout ──────────────────────────────────────────────────── */
+  .rollout{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:24px}
+  .week{border:1px solid var(--line);border-radius:14px;padding:16px;background:rgba(255,255,255,.03)}
+  .week .w{font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--yellow);margin-bottom:10px}
+  .week h4{font-size:15px;margin:0 0 8px;line-height:1.3}
+  .week p{font-size:12.5px;line-height:1.45;color:var(--muted)}
+
+  /* ── Rules / roles ─────────────────────────────────────────────────────── */
+  .rule{display:grid;grid-template-columns:54px 1fr;gap:14px;align-items:start;padding:13px 0;border-bottom:1px solid var(--line)}
+  .rule .r{font-family:var(--mono);font-size:24px;color:var(--yellow);line-height:1}
+  .rule h4{font-size:19px;margin:0 0 3px;font-weight:600}
+  .rule p{font-size:14px;color:var(--muted);line-height:1.4}
+  .rolecard{border:1px solid var(--line);border-radius:12px;padding:14px;background:rgba(255,255,255,.03)}
+  .rolecard .r{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--yellow);margin-bottom:7px}
+  .rolecard h4{font-size:15px;margin:0 0 5px}
+  .rolecard p{font-size:12.5px;line-height:1.4;color:var(--muted)}
+
+  /* ── Q&A ───────────────────────────────────────────────────────────────── */
+  .qa{display:grid;grid-template-columns:1fr 1fr;gap:14px 26px}
+  .qa .q{font-size:15px;font-weight:600;margin-bottom:4px}
+  .qa .a{font-size:13.5px;line-height:1.45;color:var(--muted)}
+
+  /* ── Chrome ────────────────────────────────────────────────────────────── */
+  #bar{position:fixed;left:0;top:0;right:0;height:3px;background:rgba(255,255,255,.08);z-index:60}
+  #bar i{display:block;height:100%;width:0;background:var(--yellow);transition:width .25s ease}
+  #hud{position:fixed;right:16px;bottom:14px;z-index:60;font-family:var(--mono);font-size:11px;
+    letter-spacing:.12em;color:var(--dim);background:rgba(9,11,16,.72);border:1px solid var(--line);
+    border-radius:8px;padding:6px 9px;backdrop-filter:blur(6px)}
+  #hud b{color:var(--ink);font-weight:500}
+  #hint{position:fixed;left:16px;bottom:14px;z-index:60;font-family:var(--mono);font-size:10px;
+    letter-spacing:.1em;color:var(--dim);background:rgba(9,11,16,.72);border:1px solid var(--line);
+    border-radius:8px;padding:6px 9px}
+  #notes{position:fixed;left:0;right:0;bottom:0;z-index:70;max-height:42vh;overflow:auto;
+    background:#0d1219;border-top:2px solid var(--yellow);padding:16px 20px 20px;
+    font-size:14.5px;line-height:1.55;color:#dfe4ea;white-space:pre-wrap}
+  #notes[hidden]{display:none}
+  #notes .nhead{font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;
+    color:var(--yellow);margin-bottom:8px}
+  #help{position:fixed;inset:0;z-index:80;background:rgba(5,7,10,.78);display:flex;align-items:center;justify-content:center;padding:20px}
+  #help[hidden]{display:none}
+  .helpcard{max-width:520px;width:100%;background:#111722;border:1px solid var(--line2);border-radius:16px;padding:24px}
+  .helpcard h2{font-size:22px;margin-bottom:14px}
+  .helpcard p{font-size:14px;color:var(--muted);line-height:1.8}
+  kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line2);border-bottom-width:2px;
+    border-radius:5px;padding:2px 6px;color:var(--ink);background:rgba(255,255,255,.05)}
+  .helpcard button{margin-top:16px;background:var(--yellow);color:#111;border:0;border-radius:8px;
+    padding:9px 14px;font-weight:700;cursor:pointer;font-family:var(--sans)}
+  .notes{display:none}
+
+  @media (prefers-reduced-motion: reduce){*{transition:none!important}}
+  @media print{
+    @page{size:landscape;margin:0}
+    html,body{overflow:visible;background:#fff}
+    #bar,#hud,#hint,#notes,#help{display:none!important}
+    #stage{position:static;transform:none;width:auto;height:auto}
+    .slide{display:flex!important;position:relative;width:1280px;height:720px;page-break-after:always;break-after:page}
+    .slide::before{display:none}
+    body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
+</style>
+</head>
+<body>
+
+<div id="bar"><i id="bar-fill"></i></div>
+<div id="hud"><b id="hud-now">01</b> / <span id="hud-total">22</span></div>
+<div id="hint">→ next · ← back · N notes · F fullscreen · ? help</div>
+
+<div id="stage">
+
+  <!-- 01 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide is-title">
+    <div class="topline"><span class="mark"></span><span>Indrones · After-sales</span></div>
+    <div class="hero">
+      <p class="kicker">Launch briefing · December 2026</p>
+      <h1>One record for<br><span class="y">every journey.</span></h1>
+      <p class="lede">I-PASSBOOK — from the customer's first report to the drone back in their hands.</p>
+    </div>
+    <div class="title-foot">
+      <span>I-PASSBOOK</span>
+      <span>Product after-sales summary book</span>
+    </div>
+    <div class="notes">SAY: We are not here to learn another tool. We are here to fix the one thing that costs us every week: the record of what happened to a unit. I-PASSBOOK makes that record one place, one timeline, one truth.
+TIME: 1 min. Let the title sit. Do not rush into features.</div>
+  </section>
+
+  <!-- 02 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">01 · Why we are here</p>
+    <h2>The work is not the problem.<br><span class="y">The record is.</span></h2>
+    <div class="grid-4" style="margin-top:28px">
+      <div class="card big"><span class="n">01</span><h3>Evidence is everywhere</h3><p>WhatsApp, email, a personal Drive, a folder someone renamed. The log exists — just not where the ticket is.</p></div>
+      <div class="card big"><span class="n">02</span><h3>The sheet knows the row</h3><p>It does not know who owns it, what changed, why it changed, or what was attached to it.</p></div>
+      <div class="card big"><span class="n">03</span><h3>“Who changed this?”</h3><p>The answer lives in someone's memory. When they are on leave, the answer goes with them.</p></div>
+      <div class="card big"><span class="n">04</span><h3>The customer calls</h3><p>They cannot see the status, so they ask. The desk stops work to answer a question the record should answer itself.</p></div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>We are not short of effort. We are short of one place where the truth lives.</span></div>
+    <div class="notes">SAY: Ask the room: how many times this month did you search for a photo, a log, or the reason a ticket moved? That search is the tax we are removing.
+DO: Keep this slide up for a beat. Let people nod. The pain is the permission for the change.
+TIME: 2 min.</div>
+  </section>
+
+  <!-- 03 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">02 · The idea</p>
+    <h2>One IR. One timeline.<br><span class="y">One truth.</span></h2>
+    <div class="grid-3" style="margin-top:30px">
+      <div class="card big"><span class="n">PROMISE 01</span><h3>Nothing lost</h3><p>Every photo, PDF, email, Drive link and flight log attached to the ticket it belongs to — not to a chat.</p></div>
+      <div class="card big"><span class="n">PROMISE 02</span><h3>Nothing hidden</h3><p>Every change has a name and a time. Old value, new value. The history is the handover.</p></div>
+      <div class="card big"><span class="n">PROMISE 03</span><h3>Nothing repeated</h3><p>The customer's words are captured once and never re-typed. The next person reads instead of asking.</p></div>
+    </div>
+    <p class="lede" style="margin-top:26px">From files and memory → to a record that answers for itself.</p>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Three promises. Everything else is a feature of these.</span></div>
+    <div class="notes">SAY: If a feature does not serve one of these three, it is not in the product. That is the design rule.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 04 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">03 · The product</p>
+    <div class="split">
+      <div>
+        <h2>A web app for the whole after-sales chain.</h2>
+        <ul class="door" style="border:0;background:transparent;padding:0;margin-top:18px">
+          <li style="font-size:16px">No install. Open the link on a phone or a laptop.</li>
+          <li style="font-size:16px">The desk, the floor, the lab and the flight line use the same ticket.</li>
+          <li style="font-size:16px">The customer sees the same IR through their own door.</li>
+          <li style="font-size:16px">One record from report → inward → inspection → investigation → costing → production → QC → PDI → dispatch.</li>
+        </ul>
+        <p class="small" style="margin-top:18px">Built as a PWA: installable, offline shell, one codebase, no app store.</p>
+      </div>
+      <div class="mock">
+        <div class="mock-head">
+          <div><div class="mock-id">IR514</div><div class="mock-sub">SIGMA 100 · S100-010 · Shivpuri</div></div>
+          <span class="chip hot">Crash</span>
+        </div>
+        <div class="mock-tabs">
+          <span class="mock-tab">Report</span><span class="mock-tab on">C · Investigation</span><span class="mock-tab">D · Costing</span><span class="mock-tab">E · Production</span><span class="mock-tab">F · QC</span><span class="mock-tab">G · PDI</span>
+        </div>
+        <div class="mock-row"><span>Status</span><span>In investigation</span></div>
+        <div class="mock-row"><span>Owner</span><span>Engineering</span></div>
+        <div class="mock-row"><span>Evidence</span><span class="mock-ok">3 × .bin · 3 × .tlog · email thread</span></div>
+        <div class="mock-row"><span>History</span><span>18 changes · last 12 min ago</span></div>
+        <div class="mock-row" style="border-bottom:0"><span>Customer</span><span>Can see status · cannot see internal notes</span></div>
+      </div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Not a spreadsheet replacement. The record the spreadsheet could never be.</span></div>
+    <div class="notes">SAY: The ticket is the product. Every screen is a view of the same record.
+TIME: 2 min. Point at the mock: one ticket, every stage, evidence, history, customer view.</div>
+  </section>
+
+  <!-- 05 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">04 · Two doors</p>
+    <h2>One system. Two views.</h2>
+    <div class="grid-2" style="margin-top:22px">
+      <div class="door">
+        <span class="role">Staff app</span>
+        <h3>Run the work.</h3>
+        <ul>
+          <li>IR list, search and stacked filters</li>
+          <li>Seven sections A–G, each with an owner</li>
+          <li>Allot CAPS, comments, notifications</li>
+          <li>History, PDF export, Insights</li>
+          <li>Log analyser and evidence picker</li>
+        </ul>
+        <div class="door-foot">SIGNED IN AS AN EMPLOYEE</div>
+      </div>
+      <div class="door">
+        <span class="role">Customer portal</span>
+        <h3>See the work.</h3>
+        <ul>
+          <li>Raise and track their own IRs</li>
+          <li>Product library, fleet, compliance</li>
+          <li>Service bulletins and acknowledgements</li>
+          <li>Company profile and approved users</li>
+          <li>Profile photo and preferences</li>
+        </ul>
+        <div class="door-foot">SIGNED IN AS A CUSTOMER · SCOPED TO THEIR COMPANY</div>
+      </div>
+    </div>
+    <p class="lede" style="margin-top:18px">One link. Two doors. No second system to keep in sync.</p>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>The customer never sees the staff app. Staff never see another customer's data.</span></div>
+    <div class="notes">SAY: This is the same link you will hand to everyone. The employee door runs the work; the customer door shows the customer their own space.
+TIME: 1.5 min. Do not demo here; demo slides come later.</div>
+  </section>
+
+  <!-- 06 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">05 · The spec in one picture</p>
+    <h2>The journey of one IR.</h2>
+    <div class="pipeline">
+      <div class="stage"><div class="dot">A</div><h4>Inward</h4><div class="owner">Inventory</div></div>
+      <div class="stage"><div class="dot">B</div><h4>Visual inspection</h4><div class="owner">IQC</div></div>
+      <div class="stage"><div class="dot">C</div><h4>Investigation</h4><div class="owner">Engineering</div></div>
+      <div class="stage"><div class="dot">D</div><h4>Costing</h4><div class="owner">Commercial · CR</div></div>
+      <div class="stage"><div class="dot">E</div><h4>Production</h4><div class="owner">Production</div></div>
+      <div class="stage"><div class="dot">F</div><h4>Quality tests</h4><div class="owner">QC · Flight test</div></div>
+      <div class="stage"><div class="dot">G</div><h4>PDI / Dispatch</h4><div class="owner">PDI · Logistics</div></div>
+    </div>
+    <div class="grid-3" style="margin-top:8px">
+      <div class="card"><h3>Every stage has an owner</h3><p>The ticket does not sit in a shared inbox waiting for someone to notice it.</p></div>
+      <div class="card"><h3>Every stage has evidence</h3><p>Photos, PDFs and logs attach to the stage they belong to — not to a general pile.</p></div>
+      <div class="card"><h3>Every stage can be marked done</h3><p>“Completed” means finished, not looked at. The board and the count follow it.</p></div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>A, B, C, D, E, F, G — the unit cannot skip a gate silently.</span></div>
+    <div class="notes">SAY: This is the whole spec in one line. The unit moves through seven gates. Each gate has a person, a checklist, evidence and a completion marker.
+TIME: 2 min. Name each stage; do not read the fields.</div>
+  </section>
+
+  <!-- 07 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">06 · Trust</p>
+    <div class="split">
+      <div>
+        <h2>We never edit what the customer submitted.</h2>
+        <p class="body" style="margin-top:14px">The Report tab is the original Google Form response — read-only, forever. The app adds the work around it: the overview, the sections, the evidence, the decisions.</p>
+        <p class="body" style="margin-top:12px">When a customer says “I told you it was a crash, not a repair”, you open the tab and show them. No argument. No re-typing.</p>
+        <div style="margin-top:22px"><span class="stamp">Report · read only</span></div>
+      </div>
+      <div class="card big" style="padding:30px">
+        <p class="quote">“The client's report is evidence, not a draft.”</p>
+        <p class="small" style="margin-top:16px">The app's own values live in the Overview and the sections. The customer's words stay exactly where they were written.</p>
+      </div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>The original report is the one thing the app must never touch.</span></div>
+    <div class="notes">SAY: This is the answer to the biggest fear in the room: the app will not rewrite history. The customer's report is evidence.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 08 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">07 · Evidence</p>
+    <h2>The log is in the ticket,<br><span class="y">not in someone's inbox.</span></h2>
+    <div class="grid-4" style="margin-top:24px">
+      <div class="card"><span class="n">EMAIL → TICKET</span><h3>Conversation and files</h3><p>The thread, attachments and Drive links are pulled into the IR's own folder.</p></div>
+      <div class="card"><span class="n">ANY SIZE</span><h3>80 MB is fine</h3><p>Large logs are read in ranges. No download, no zip, no “file too big”.</p></div>
+      <div class="card"><span class="n">TWO FORMATS</span><h3>.bin and .tlog</h3><p>ArduPilot DataFlash and MAVLink telemetry. Airframe-independent.</p></div>
+      <div class="card"><span class="n">ONE PICKER</span><h3>Analyse in place</h3><p>The analyser opens a ticket's evidence directly — no file hunting.</p></div>
+    </div>
+    <div class="filechips">
+      <span class="filechip"><b>IR514</b> · 2026-11-30 10-35-33.bin · 79 MB</span>
+      <span class="filechip"><b>IR514</b> · 2026-11-30 11-38-41.bin · 82 MB</span>
+      <span class="filechip"><b>IR514</b> · 2026-11-30 14-32-27.bin · 83 MB</span>
+      <span class="filechip">3 × .tlog · email thread</span>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Two mailboxes backfilled · new mail continues automatically.</span></div>
+    <div class="notes">SAY: The evidence is not a link in an email that dies when someone leaves. It is in the ticket.
+DO: This is the slide before Demo 2. Use IR514 if the room knows it.
+TIME: 2 min.</div>
+  </section>
+
+  <!-- 09 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">08 · Accountability</p>
+    <h2>The argument ends here.</h2>
+    <div style="margin-top:18px">
+      <div class="rule"><span class="r">01</span><div><h4>Autosave</h4><p>There is no Save button. A dropped connection or a closed tab does not lose the paragraph.</p></div></div>
+      <div class="rule"><span class="r">02</span><div><h4>Completion markers</h4><p>“Section complete” means finished. The board and the count follow it — not “I opened the tab”.</p></div></div>
+      <div class="rule"><span class="r">03</span><div><h4>Comments on the field</h4><p>Ask on the exact line, tag the person, resolve it when answered. Not a WhatsApp group.</p></div></div>
+      <div class="rule"><span class="r">04</span><div><h4>History</h4><p>Every change: who, when, old value → new value. Up to 400 entries per IR.</p></div></div>
+      <div class="rule" style="border-bottom:0"><span class="r">05</span><div><h4>Notifications</h4><p>The bell and email, not memory. Assignment notifies the person who now owns it.</p></div></div>
+    </div>
+    <div class="historyline"><b>14:32</b><span>Monish Raza</span><span>status: Open → In investigation</span><span style="margin-left:auto">recorded</span></div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>“Who changed this?” is a search, not an argument.</span></div>
+    <div class="notes">SAY: This is the part that replaces the argument. The history is the handover.
+TIME: 2 min. Show the Activity fold and History in Demo 1.</div>
+  </section>
+
+  <!-- 10 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">09 · Decisions</p>
+    <div class="split">
+      <div>
+        <h2>Insights, not vanity charts.</h2>
+        <p class="body" style="margin-top:14px">Counts that lead to a ticket. Filter by year, month, status, category, customer or drone. Click a number and the list opens behind it.</p>
+        <ul class="door" style="border:0;background:transparent;padding:0;margin-top:16px">
+          <li style="font-size:15.5px">Which failure keeps coming back?</li>
+          <li style="font-size:15.5px">Which model is costing us the most time?</li>
+          <li style="font-size:15.5px">Which customer has the most open work?</li>
+          <li style="font-size:15.5px">What did we close this month?</li>
+        </ul>
+        <p class="small" style="margin-top:16px">The dashboard uses the same rows as the list. One truth, not two.</p>
+      </div>
+      <div class="counts">
+        <div class="count hot"><div class="n">12</div><div class="l">Crash</div></div>
+        <div class="count"><div class="n">34</div><div class="l">Repair</div></div>
+        <div class="count"><div class="n">08</div><div class="l">Remote support</div></div>
+        <div class="count"><div class="n">21</div><div class="l">Maintenance</div></div>
+        <div class="count" style="grid-column:1/-1"><div class="n">07</div><div class="l">GPS · the repair sub-category that keeps returning</div></div>
+      </div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>A number on this page is only worth printing if pressing it shows the tickets.</span></div>
+    <div class="notes">SAY: The point is not a pretty chart. The point is the next action: which failure to fix, which customer to call.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 11 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">10 · The customer</p>
+    <div class="split">
+      <div>
+        <h2>Fewer status calls.<br><span class="y">More trust.</span></h2>
+        <p class="body" style="margin-top:14px">The customer signs in at the same link and lands in their own space. They see their company's tickets, their library, their fleet and their compliance record.</p>
+        <p class="body" style="margin-top:12px">They raise a report without an email chain. They track it without calling the desk. They download the documents they need at 11 pm.</p>
+      </div>
+      <div class="tiles">
+        <div class="tile"><span class="ic"></span><div class="t">Customer support form</div><div class="d">Raise an IR in-app; the same intake as the form.</div></div>
+        <div class="tile"><span class="ic"></span><div class="t">Support history</div><div class="d">Every IR their company has raised.</div></div>
+        <div class="tile"><span class="ic"></span><div class="t">Product library</div><div class="d">Manuals, checklists, logbooks, training.</div></div>
+        <div class="tile"><span class="ic"></span><div class="t">Company profile</div><div class="d">Addresses, contacts, approved users, fleet.</div></div>
+        <div class="tile"><span class="ic"></span><div class="t">Compliance</div><div class="d">Service bulletins, mandates, acknowledgements.</div></div>
+        <div class="tile"><span class="ic"></span><div class="t">Business enquiry</div><div class="d">A new platform, a contract, a question.</div></div>
+      </div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Not a second product. The same IR, read-only and scoped to their company.</span></div>
+    <div class="notes">SAY: The portal is how we stop being the only source of status. The customer can see what we can see — minus the internal work.
+TIME: 1.5 min. Demo 3 shows this.</div>
+  </section>
+
+  <!-- 12 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">11 · Safe to adopt</p>
+    <h2>Everyone reads.<br>Departments edit. <span class="y">Triage routes.</span></h2>
+    <div class="grid-3" style="margin-top:24px">
+      <div class="card big"><span class="n">ONE</span><h3>Everyone reads</h3><p>Every signed-in employee can read every section and comment on anything. There are no secret tickets.</p></div>
+      <div class="card big"><span class="n">TWO</span><h3>Departments edit</h3><p>Edit is granted by department. If a section is not yours, it is read-only — by design, not by accident.</p></div>
+      <div class="card big"><span class="n">THREE</span><h3>Triage is separate</h3><p>Status, assignee, priority and category are a separate permission from editing a section.</p></div>
+    </div>
+    <div class="filechips" style="margin-top:22px">
+      <span class="filechip">No self-signup</span>
+      <span class="filechip">Password + emailed code</span>
+      <span class="filechip">Google door</span>
+      <span class="filechip">8h30 absolute session</span>
+      <span class="filechip">Private Drive store</span>
+      <span class="filechip">Audit trail</span>
+      <span class="filechip">Nightly backup</span>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Access is granted by department, not by friendship.</span></div>
+    <div class="notes">SAY: Three sentences and you have the whole permission model. Say them slowly.
+TIME: 2 min. If the room is ordinary staff, skip the admin details.</div>
+  </section>
+
+  <!-- 13 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">12 · Adoption by design</p>
+    <h2>If it is hard to use,<br><span class="y">it will not be used.</span></h2>
+    <div class="grid-4" style="margin-top:26px">
+      <div class="card"><span class="n">MOBILE FIRST</span><h3>One hand, gloves, sunlight</h3><p>Designed for the phone before the desktop. Dark mode for the field.</p></div>
+      <div class="card"><span class="n">CAMERA</span><h3>Capture in the section</h3><p>The photo lands where it belongs. No camera roll detour.</p></div>
+      <div class="card"><span class="n">OFFLINE</span><h3>The shell opens</h3><p>No signal is not a blank screen. Saves land when the connection returns.</p></div>
+      <div class="card"><span class="n">NO MANUAL</span><h3>The screen teaches</h3><p>The section names the stage. The field names the fact. Ten minutes, one ticket.</p></div>
+    </div>
+    <p class="lede" style="margin-top:24px">The best feature is the one people actually open on the floor.</p>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Same app on phone, tablet and desktop. No install, no app store.</span></div>
+    <div class="notes">SAY: We did not design this for a training room. We designed it for a person holding a drone in one hand.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 14 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">DEMO 01 · 6 minutes</p>
+    <div class="cue">
+      <div class="num">01</div>
+      <div>
+        <h2>A ticket, end to end.</h2>
+        <ol>
+          <li><span class="i">01</span><span>Sign in as an employee. Search a real IR by number or drone serial.</span></li>
+          <li><span class="i">02</span><span>Open the IR. Start on <b>Report</b> — the customer's words, read-only. Then the Overview.</span></li>
+          <li><span class="i">03</span><span>Walk A–G. Open one section with evidence. Point at the completion marker.</span></li>
+          <li><span class="i">04</span><span>Open <b>Allot CAPS</b>. Change status, assign someone, set priority. Save.</span></li>
+          <li><span class="i">05</span><span>Open <b>Comments</b> and the bell. Then <b>History</b> — show one old → new line.</span></li>
+        </ol>
+        <div class="saybox"><small>Say this</small>“Everything you just saw is one ticket. The customer's report, our work, the evidence, the history — one record.”</div>
+      </div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>LIVE DEMO</span><span>Use a real IR the room recognises. Do not fill fields — show.</span></div>
+    <div class="notes">DO: Employee door → real account. Use the search box. Do not read every field.
+IF THE APP STALLS: switch to the deck's feature slides, then retry once. Do not debug in front of the room.
+TIME: 6 min.</div>
+  </section>
+
+  <!-- 15 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">DEMO 02 · 5 minutes</p>
+    <div class="cue">
+      <div class="num">02</div>
+      <div>
+        <h2>The evidence and the log.</h2>
+        <ol>
+          <li><span class="i">01</span><span>Open an IR with a large log. Show the email conversation and the files in its folder.</span></li>
+          <li><span class="i">02</span><span>Open <b>Log analyser</b> from the sidebar. Pick the IR; pick the <b>.bin</b> or <b>.tlog</b>.</span></li>
+          <li><span class="i">03</span><span>Read the analysis. Point at the 80 MB range read: no download, no zip.</span></li>
+          <li><span class="i">04</span><span>Say: the same ticket carries the evidence; the analyst does not hunt in Drive.</span></li>
+        </ol>
+        <div class="saybox"><small>Say this</small>“The log is not in someone's inbox. It is in the ticket, and the analyser can read it here.”</div>
+      </div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>LIVE DEMO</span><span>IR514 is the strong story: 3 × .bin, 3 × .tlog, one crash thread.</span></div>
+    <div class="notes">DO: Pre-open the IR and the analyser tab before the session. Use IR514 if appropriate.
+IF THE LOG IS SLOW: say the range read is the point; show the folder and the conversation, then move on.
+TIME: 5 min.</div>
+  </section>
+
+  <!-- 16 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">DEMO 03 · 4 minutes</p>
+    <div class="cue">
+      <div class="num">03</div>
+      <div>
+        <h2>The customer's view.</h2>
+        <ol>
+          <li><span class="i">01</span><span>Open the portal as a customer. Land on their space.</span></li>
+          <li><span class="i">02</span><span>Support history → open the same IR. Point at the status and the visible fields.</span></li>
+          <li><span class="i">03</span><span>Show the library, fleet and compliance tiles. Raise the CS form in-app.</span></li>
+          <li><span class="i">04</span><span>Open the company menu → Profile photo. Show the crop, save, and the logo for the desk account.</span></li>
+        </ol>
+        <div class="saybox"><small>Say this</small>“The customer sees their own ticket, not our internal notes. Same record, narrowed to their company.”</div>
+      </div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>LIVE DEMO</span><span>Use an incognito window so the staff session does not bleed in.</span></div>
+    <div class="notes">DO: Customer door → real customer account. Do not show another customer's data.
+TIME: 4 min.</div>
+  </section>
+
+  <!-- 17 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">13 · What changes for you</p>
+    <h2>One line per role.</h2>
+    <div class="grid-3" style="margin-top:22px">
+      <div class="rolecard"><div class="r">CR · Management</div><h4>Own the promise</h4><p>Triage, customer view, escalations. The status the customer sees is the status you set.</p></div>
+      <div class="rolecard"><div class="r">IQC</div><h4>Receive and inspect</h4><p>Inward + visual inspection. Photograph before you touch. PASS, FAIL or NA — never blank.</p></div>
+      <div class="rolecard"><div class="r">Engineering</div><h4>Find the cause</h4><p>Investigation, root cause, corrective and preventive action. The answer that closes the loop.</p></div>
+      <div class="rolecard"><div class="r">Production</div><h4>Do the rework</h4><p>Route card and actual rework. The unit's history follows it to the next gate.</p></div>
+      <div class="rolecard"><div class="r">QC · Flight test</div><h4>Prove it is ready</h4><p>Quality tests, flight logs, post-processing checkpoints. Evidence, not a verbal “done”.</p></div>
+      <div class="rolecard"><div class="r">Logistics · PDI</div><h4>Send it home</h4><p>PDI result, courier, tracking, delivery. The last gate is a record, not a handshake.</p></div>
+    </div>
+    <p class="small" style="margin-top:14px">Everyone: read, comment, attach evidence, and let the history speak for you.</p>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>You do not need to learn the whole app. You need your gate.</span></div>
+    <div class="notes">SAY: Find your row. That is the part you own. The rest is context.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 18 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">14 · Rollout</p>
+    <h2>Four weeks to make it the default.</h2>
+    <div class="rollout">
+      <div class="week"><div class="w">Week 0</div><h4>Set the table</h4><p>Accounts, departments, one champion per team. Open one real IR per department together.</p></div>
+      <div class="week"><div class="w">Week 1</div><h4>Use it on every new IR</h4><p>No parallel sheet for new work. Ten-minute daily stand-up: what blocked you?</p></div>
+      <div class="week"><div class="w">Week 2</div><h4>Close one end-to-end</h4><p>One unit from report to dispatch. Review its history as a team.</p></div>
+      <div class="week"><div class="w">Week 3</div><h4>Retro and default</h4><p>Fix the friction. Make I-PASSBOOK the only place a new IR is opened.</p></div>
+    </div>
+    <p class="lede" style="margin-top:24px">Success is not “everyone has an account”. It is “the next IR was opened here”.</p>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Adoption is a habit. The first week is the whole game.</span></div>
+    <div class="notes">SAY: We are not asking for a big-bang cutover. We are asking for one week of discipline on new IRs.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 19 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">15 · What success looks like</p>
+    <h2>Five numbers at day 30.</h2>
+    <div class="grid-4" style="margin-top:24px;grid-template-columns:repeat(5,1fr)">
+      <div class="card"><div class="n" style="font-size:34px;color:var(--yellow)">100%</div><h3 style="margin-top:6px">New IRs in the app</h3><p>No new work starts in the old sheet.</p></div>
+      <div class="card"><div class="n" style="font-size:34px;color:var(--yellow)">100%</div><h3 style="margin-top:6px">Evidence in the ticket</h3><p>Every IR has its files in its own folder.</p></div>
+      <div class="card"><div class="n" style="font-size:34px;color:var(--yellow)">1</div><h3 style="margin-top:6px">Place for status</h3><p>Triage, not a chat message.</p></div>
+      <div class="card"><div class="n" style="font-size:34px;color:var(--yellow)">&lt;1 min</div><h3 style="margin-top:6px">To answer “what happened?”</h3><p>One search, one history.</p></div>
+      <div class="card"><div class="n" style="font-size:34px;color:var(--yellow)">0</div><h3 style="margin-top:6px">“Where is the file?”</h3><p>The question disappears.</p></div>
+    </div>
+    <p class="lede" style="margin-top:26px">Review these at the end of the first month. If a number is off, we fix the habit, not the tool.</p>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>The tool is ready. The habit is the launch.</span></div>
+    <div class="notes">SAY: These are the numbers I will ask about in 30 days. Not logins — the work.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 20 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">16 · Ground rules</p>
+    <h2>Five rules. That is the training.</h2>
+    <div style="margin-top:16px">
+      <div class="rule"><span class="r">01</span><div><h4>Put it in the section, not in a comment.</h4><p>Comments are for asking. Sections are the record.</p></div></div>
+      <div class="rule"><span class="r">02</span><div><h4>Photograph the unit at Inward.</h4><p>Before anyone touches it. That photo is the only record of how it arrived.</p></div></div>
+      <div class="rule"><span class="r">03</span><div><h4>Never leave a checklist blank to mean “fine”.</h4><p>Mark PASS. Blank looks the same as forgotten.</p></div></div>
+      <div class="rule"><span class="r">04</span><div><h4>Change status in Allot CAPS.</h4><p>The archive follows the status. Reopening brings the folder back.</p></div></div>
+      <div class="rule" style="border-bottom:0"><span class="r">05</span><div><h4>Read the Report tab before asking the customer.</h4><p>They have already told us once.</p></div></div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Print this. It is the whole training.</span></div>
+    <div class="notes">SAY: If you remember nothing else, remember these five.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 21 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">17 · The ask</p>
+    <h2>Adopt it by<br><span class="y">doing one ticket.</span></h2>
+    <div class="grid-2" style="margin-top:26px">
+      <div class="card big"><span class="n">YOUR FIRST WEEK</span><h3>Open your next IR here.</h3><p>Not a demo ticket. The next real one. Bring your gate. Ask for help in the stand-up.</p></div>
+      <div class="card big"><span class="n">THE TEAM</span><h3>One champion per department.</h3><p>Someone who answers the first question and collects the friction. Ten minutes of honest feedback after week one.</p></div>
+    </div>
+    <p class="lede" style="margin-top:22px">The tool is ready. The habit is the launch.</p>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Thank you. Questions now, or at your desk with a real IR.</span></div>
+    <div class="notes">SAY: End on the ask, not on a feature. The next IR is the adoption.
+TIME: 1 min, then Q&A.</div>
+  </section>
+
+  <!-- 22 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">Appendix · Questions to expect</p>
+    <h2>Questions?</h2>
+    <div class="qa" style="margin-top:18px">
+      <div><div class="q">Can I edit what the customer wrote?</div><div class="a">No. The Report tab is read-only, forever. Add your work in the Overview or a section.</div></div>
+      <div><div class="q">Can I see tickets that are not mine?</div><div class="a">Yes — read and comment on every IR. Editing is granted by department.</div></div>
+      <div><div class="q">What happens when a ticket is closed?</div><div class="a">It keeps working. Files move to the archive after 30 days; reopening brings them back.</div></div>
+      <div><div class="q">Is there an app to install?</div><div class="a">No. Open the link. Add it to your home screen if you want the app feel.</div></div>
+      <div><div class="q">Who gives me access?</div><div class="a">The admin. Access comes from your department, not from your account.</div></div>
+      <div><div class="q">What about old records?</div><div class="a">Legacy Records stays read-only in the sidebar. Nothing old is lost.</div></div>
+      <div><div class="q">What if the internet drops?</div><div class="a">The shell opens; saves land when the connection returns.</div></div>
+      <div><div class="q">Can a customer see internal notes?</div><div class="a">No. The portal is scoped to their company and the fields we publish.</div></div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Full run-sheet, demo clicks and troubleshooting in the presenter pack.</span></div>
+    <div class="notes">SAY: Take the first three questions from the room. If a question is about access, answer with the department rule. If it is about data, answer with the private store and the history.
+TIME: Q&A.</div>
+  </section>
+
+</div>
+
+<div id="notes" hidden><div class="nhead">Presenter notes</div><div id="notes-body"></div></div>
+
+<div id="help" hidden>
+  <div class="helpcard">
+    <h2>Presenter keys</h2>
+    <p><kbd>→</kbd> / <kbd>Space</kbd> next &nbsp; <kbd>←</kbd> back &nbsp; <kbd>Home</kbd> first &nbsp; <kbd>End</kbd> last</p>
+    <p><kbd>F</kbd> fullscreen &nbsp; <kbd>N</kbd> presenter notes &nbsp; <kbd>?</kbd> this panel &nbsp; <kbd>Esc</kbd> close</p>
+    <p>Swipe left / right on a touch screen. Print to PDF for a handout — each slide is one page.</p>
+    <button id="help-close" type="button">Close</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var bar = document.getElementById('bar-fill');
+  var now = document.getElementById('hud-now');
+  var total = document.getElementById('hud-total');
+  var notes = document.getElementById('notes');
+  var notesBody = document.getElementById('notes-body');
+  var help = document.getElementById('help');
+  var i = 0;
+
+  total.textContent = String(slides.length).padStart(2, '0');
+
+  function fit() {
+    var s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    document.documentElement.style.setProperty('--s', String(s));
+  }
+
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach(function (s, k) { s.classList.toggle('is-active', k === i); });
+    bar.style.width = ((i + 1) / slides.length * 100) + '%';
+    now.textContent = String(i + 1).padStart(2, '0');
+    var src = slides[i].querySelector('.notes');
+    notesBody.textContent = src ? src.textContent.trim() : '';
+    try { history.replaceState(null, '', '#/' + (i + 1)); } catch (e) { /* file:// */ }
+  }
+
+  function next() { show(i + 1); }
+  function prev() { show(i - 1); }
+
+  function toggleNotes() {
+    notes.hidden = !notes.hidden;
+  }
+
+  function toggleHelp(force) {
+    help.hidden = force === undefined ? !help.hidden : !force;
+  }
+
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {});
+    } else if (document.exitFullscreen) {
+      document.exitFullscreen().catch(function () {});
+    }
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { help.hidden = true; notes.hidden = true; return; }
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); next(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); prev(); }
+    else if (e.key === 'Home') { e.preventDefault(); show(0); }
+    else if (e.key === 'End') { e.preventDefault(); show(slides.length - 1); }
+    else if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
+    else if (e.key === 'n' || e.key === 'N') { toggleNotes(); }
+    else if (e.key === '?' || (e.key === '/' && e.shiftKey)) { toggleHelp(); }
+  });
+
+  var touch = null;
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) return;
+    touch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!touch) return;
+    var t = e.changedTouches && e.changedTouches[0];
+    if (!t) { touch = null; return; }
+    var dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { dx < 0 ? next() : prev(); }
+    touch = null;
+  }, { passive: true });
+
+  document.getElementById('help-close').addEventListener('click', function () { help.hidden = true; });
+  help.addEventListener('click', function (e) { if (e.target === help) help.hidden = true; });
+  window.addEventListener('resize', fit);
+
+  fit();
+  var start = 0;
+  var m = /^#\/(\d+)/.exec(location.hash || '');
+  if (m) start = parseInt(m[1], 10) - 1;
+  show(isFinite(start) ? start : 0);
+})();
+</script>
+</body>
+</html>

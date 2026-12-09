@@ -1,0 +1,1179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I-PASSBOOK — Functionality Walkthrough</title>
+<style>
+  :root{
+    --bg:#090b10; --bg2:#0e1219;
+    --panel:rgba(255,255,255,.045); --panel2:rgba(255,255,255,.075);
+    --ink:#f3f4ef; --muted:#9aa4b2; --dim:#6f7a89;
+    --line:rgba(255,255,255,.12); --line2:rgba(255,255,255,.22);
+    --yellow:#f8c808; --yellow2:#ffd84d; --navy:#2b2b3a;
+    --ok:#49c58a; --bad:#ff6b5a;
+    --mono:ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+    --sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --serif:Georgia,"Times New Roman",serif;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);overflow:hidden}
+  body{-webkit-font-smoothing:antialiased}
+  .y{color:var(--yellow)}
+  .muted{color:var(--muted)}
+  .mono{font-family:var(--mono)}
+  #stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform:translate(-50%,-50%) scale(var(--s,1));transform-origin:center;background:var(--bg)}
+  .slide{
+    position:absolute;inset:0;display:none;flex-direction:column;padding:48px 64px 38px;overflow:hidden;
+    background:
+      radial-gradient(900px 520px at 88% -12%,rgba(248,200,8,.075),transparent 60%),
+      radial-gradient(760px 520px at -8% 112%,rgba(43,43,58,.55),transparent 62%),
+      linear-gradient(rgba(255,255,255,.024) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(255,255,255,.024) 1px,transparent 1px),
+      var(--bg);
+    background-size:auto,auto,40px 40px,40px 40px,auto;
+  }
+  .slide.is-active{display:flex}
+  .slide::before{content:"";position:absolute;left:64px;top:0;width:76px;height:3px;background:var(--yellow)}
+  .kicker{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--yellow);margin:0 0 10px;font-weight:600}
+  h1{font-size:72px;line-height:1.02;letter-spacing:-.035em;margin:0;font-weight:700;max-width:15ch}
+  h2{font-size:40px;line-height:1.08;letter-spacing:-.025em;margin:0;font-weight:650;max-width:24ch}
+  h3{font-size:18px;line-height:1.25;margin:0 0 6px;font-weight:600}
+  p{margin:0}
+  .lede{font-size:21px;line-height:1.45;color:var(--muted);max-width:64ch;margin-top:16px}
+  .body{font-size:16px;line-height:1.5;color:var(--muted)}
+  .small{font-size:13.5px;line-height:1.45;color:var(--muted)}
+  .foot{margin-top:auto;padding-top:14px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:16px;
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--dim)}
+  .foot .brandline{display:flex;align-items:center;gap:10px}
+  .foot .mark{width:9px;height:18px;background:var(--yellow);display:inline-block}
+
+  /* ── Title ─────────────────────────────────────────────────────────────── */
+  .is-title{padding-top:64px}
+  .topline{display:flex;align-items:center;gap:12px;margin-bottom:56px}
+  .topline .mark{width:11px;height:26px;background:var(--yellow)}
+  .topline span{font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+  .hero{max-width:1020px}
+  .hero h1{font-size:80px;max-width:14ch}
+  .hero .lede{font-size:22px;max-width:56ch}
+  .title-foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:auto;padding-top:20px;border-top:1px solid var(--line);
+    font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+
+  /* ── Function layout ───────────────────────────────────────────────────── */
+  .fn-head{display:grid;grid-template-columns:92px 1fr;gap:20px;align-items:start;margin-bottom:16px}
+  .fn-no{font-family:var(--mono);font-size:46px;line-height:1;color:var(--yellow);letter-spacing:-.04em}
+  .fn-what{font-size:17px;line-height:1.45;color:var(--muted);margin-top:6px;max-width:78ch}
+  .fn-grid{display:grid;grid-template-columns:1.05fr 1.05fr .9fr;gap:12px}
+  .fn-card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:rgba(255,255,255,.035);min-width:0}
+  .fn-card .n{font-family:var(--mono);font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--yellow);display:block;margin-bottom:9px}
+  .fn-card ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+  .fn-card li{font-size:13.5px;line-height:1.38;color:var(--muted);padding-left:14px;position:relative}
+  .fn-card li::before{content:"";position:absolute;left:0;top:.55em;width:5px;height:5px;border-radius:50%;background:var(--yellow)}
+  .fn-card p{font-size:13.5px;line-height:1.42;color:var(--muted)}
+  .route{font-family:var(--mono);font-size:11px;line-height:1.55;color:var(--yellow);background:rgba(248,200,8,.07);
+    border:1px solid rgba(248,200,8,.22);border-radius:8px;padding:7px 9px;margin-top:9px;word-break:break-word}
+  .try{margin-top:12px;border-left:3px solid var(--yellow);padding:7px 0 7px 13px;font-family:var(--mono);
+    font-size:11px;line-height:1.55;color:var(--muted)}
+  .try b{color:var(--yellow)}
+  .try span{color:var(--ink)}
+
+  /* ── Mock bits ─────────────────────────────────────────────────────────── */
+  .mock{background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.025));border:1px solid var(--line2);border-radius:14px;padding:13px;box-shadow:0 20px 50px rgba(0,0,0,.28)}
+  .mock-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+  .mock-id{font-family:var(--mono);font-size:17px;letter-spacing:.04em;color:var(--yellow)}
+  .mock-sub{font-size:10.5px;color:var(--muted);margin-top:3px}
+  .chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line2);border-radius:999px;padding:3px 7px;
+    font-family:var(--mono);font-size:9px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .chip.hot{border-color:rgba(248,200,8,.5);color:var(--yellow)}
+  .mock-tabs{display:flex;gap:4px;margin:10px 0;flex-wrap:wrap}
+  .mock-tab{font-family:var(--mono);font-size:9px;letter-spacing:.06em;padding:4px 6px;border-radius:5px;border:1px solid var(--line);color:var(--muted)}
+  .mock-tab.on{background:var(--yellow);color:#111;border-color:var(--yellow);font-weight:700}
+  .mock-row{display:grid;grid-template-columns:92px 1fr;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:11px}
+  .mock-row span:first-child{font-family:var(--mono);font-size:9px;letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}
+  .mock-row span:last-child{color:var(--muted)}
+  .mock-ok{color:var(--ok)}
+  .filechips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .filechip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:7px;padding:6px 8px;
+    font-family:var(--mono);font-size:9.5px;color:var(--muted);background:rgba(255,255,255,.03)}
+  .filechip b{color:var(--ink);font-weight:500}
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .tile{border:1px solid var(--line);border-radius:10px;padding:10px;background:rgba(255,255,255,.03);min-height:60px}
+  .tile .t{font-size:11.5px;font-weight:600;line-height:1.25}
+  .tile .d{font-size:9.5px;color:var(--dim);line-height:1.3;margin-top:3px}
+  .tile .ic{width:14px;height:14px;border:1px solid var(--yellow);border-radius:4px;margin-bottom:6px;display:block}
+  .counts{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+  .count{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:rgba(255,255,255,.03)}
+  .count .n{font-family:var(--mono);font-size:22px;color:var(--ink);line-height:1}
+  .count .l{font-family:var(--mono);font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-top:4px}
+  .count.hot{border-color:rgba(248,200,8,.45)}
+  .count.hot .n{color:var(--yellow)}
+
+  /* ── Map / pipeline ────────────────────────────────────────────────────── */
+  .pipeline{display:flex;margin:26px 0 16px;position:relative}
+  .pipeline::before{content:"";position:absolute;left:0;right:0;top:17px;height:1px;background:var(--line2)}
+  .stage{flex:1;position:relative;padding:0 7px;min-width:0}
+  .stage .dot{width:34px;height:34px;border-radius:50%;background:var(--bg);border:1px solid var(--yellow);
+    display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:12px;color:var(--yellow);
+    position:relative;z-index:1;margin-bottom:10px}
+  .stage h4{font-size:12px;line-height:1.25;margin:0 0 4px;font-weight:600}
+  .stage .owner{font-family:var(--mono);font-size:9px;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);line-height:1.35}
+  .map{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:10px}
+  .mapcol{border:1px solid var(--line);border-radius:12px;padding:12px;background:rgba(255,255,255,.03)}
+  .mapcol h4{font-size:13px;margin:0 0 6px}
+  .mapcol p{font-size:11.5px;line-height:1.4;color:var(--muted)}
+
+  /* ── Table / Q&A ───────────────────────────────────────────────────────── */
+  .ftable{width:100%;border-collapse:collapse;margin-top:14px}
+  .ftable th,.ftable td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);font-size:11.5px;vertical-align:top}
+  .ftable th{font-family:var(--mono);font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:500}
+  .ftable td b{color:var(--ink);font-weight:600}
+  .ftable td{color:var(--muted)}
+  .qa{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px}
+  .qa .q{font-size:13.5px;font-weight:600;margin-bottom:3px}
+  .qa .a{font-size:12px;line-height:1.4;color:var(--muted)}
+
+  /* ── Chrome ────────────────────────────────────────────────────────────── */
+  #bar{position:fixed;left:0;top:0;right:0;height:3px;background:rgba(255,255,255,.08);z-index:60}
+  #bar i{display:block;height:100%;width:0;background:var(--yellow);transition:width .25s ease}
+  #hud{position:fixed;right:16px;bottom:14px;z-index:60;font-family:var(--mono);font-size:11px;letter-spacing:.12em;
+    color:var(--dim);background:rgba(9,11,16,.72);border:1px solid var(--line);border-radius:8px;padding:6px 9px;backdrop-filter:blur(6px)}
+  #hud b{color:var(--ink);font-weight:500}
+  #hint{position:fixed;left:16px;bottom:14px;z-index:60;font-family:var(--mono);font-size:10px;letter-spacing:.1em;
+    color:var(--dim);background:rgba(9,11,16,.72);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
+  #notes{position:fixed;left:0;right:0;bottom:0;z-index:70;max-height:42vh;overflow:auto;background:#0d1219;
+    border-top:2px solid var(--yellow);padding:14px 20px 18px;font-size:14px;line-height:1.55;color:#dfe4ea;white-space:pre-wrap}
+  #notes[hidden]{display:none}
+  #notes .nhead{font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--yellow);margin-bottom:7px}
+  #help{position:fixed;inset:0;z-index:80;background:rgba(5,7,10,.78);display:flex;align-items:center;justify-content:center;padding:20px}
+  #help[hidden]{display:none}
+  .helpcard{max-width:520px;width:100%;background:#111722;border:1px solid var(--line2);border-radius:16px;padding:24px}
+  .helpcard h2{font-size:22px;margin-bottom:14px}
+  .helpcard p{font-size:14px;color:var(--muted);line-height:1.8}
+  kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:5px;
+    padding:2px 6px;color:var(--ink);background:rgba(255,255,255,.05)}
+  .helpcard button{margin-top:16px;background:var(--yellow);color:#111;border:0;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer;font-family:var(--sans)}
+  .notes{display:none}
+  @media print{
+    @page{size:landscape;margin:0}
+    html,body{overflow:visible;background:#fff}
+    #bar,#hud,#hint,#notes,#help{display:none!important}
+    #stage{position:static;transform:none;width:auto;height:auto}
+    .slide{display:flex!important;position:relative;width:1280px;height:720px;page-break-after:always;break-after:page}
+    .slide::before{display:none}
+    body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
+</style>
+</head>
+<body>
+<div id="bar"><i id="bar-fill"></i></div>
+<div id="hud"><b id="hud-now">01</b> / <span id="hud-total">35</span></div>
+<div id="hint">→ next · ← back · N notes · F fullscreen · ? help</div>
+
+<div id="stage">
+
+  <!-- 01 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide is-title">
+    <div class="topline"><span class="mark"></span><span>Indrones · After-sales</span></div>
+    <div class="hero">
+      <p class="kicker">Functionality walkthrough · December 2026</p>
+      <h1>I-PASSBOOK<br><span class="y">actually does.</span></h1>
+      <p class="lede">One function per screen. What it is, what you do, what it gives you, and where to find it.</p>
+    </div>
+    <div class="title-foot"><span>I-PASSBOOK</span><span>Staff app · customer portal · admin</span></div>
+    <div class="notes">SAY: This is not a sales deck. It is the app, function by function. Every slide has a SHOW line — open that screen and let the room watch it work.
+HOW: Use the module that fits the room. The full catalogue is 35 slides; a 20-minute walkthrough is the three demos plus sections A–G, Allot CAPS and the portal.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 02 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">00 · How to use this deck</p>
+    <h2>Three surfaces. One record.</h2>
+    <div class="map">
+      <div class="mapcol"><h4>Staff app</h4><p>IRs, the seven sections, Allot CAPS, comments, history, insights, log analyser. Signed in as an employee.</p><div class="route">index.html → #/tickets</div></div>
+      <div class="mapcol"><h4>Customer portal</h4><p>Support history, library, fleet, compliance, acknowledgements, CS form. Signed in as a customer, scoped to their company.</p><div class="route">same link → Customer door</div></div>
+      <div class="mapcol"><h4>Admin</h4><p>User Access, departments, companies, Setup (Inspector, Postman, corrections, portal config). Admin only.</p><div class="route">sidebar → User access · Setup</div></div>
+    </div>
+    <p class="lede" style="margin-top:18px">Each slide follows the same shape: <span class="y">what it is · what you do · what it gives you · show this · try this</span>.</p>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Skip a module if the room already knows it. The index at the end is the map.</span></div>
+    <div class="notes">SAY: The same ticket is the product. The staff app runs it; the portal shows it; admin keeps it true.
+TIME: 1 min. Set the expectation: this is a walkthrough, not a feature list to read aloud.</div>
+  </section>
+
+  <!-- 03 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">A1</div><div>
+      <p class="kicker">Module A · Getting in</p>
+      <h2>Employee sign-in</h2>
+      <p class="fn-what">The staff door on the same link everyone uses. No self-signup: an admin provisions the account.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Enter your email, then your password.</li>
+        <li>Type the 6-digit code emailed to you.</li>
+        <li>Or use <b>Sign in with Google</b> on an @indrones.com browser.</li>
+        <li>First login: set your own password; the temporary one stops working.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>An 8h30m absolute session — one sign-in per working day.</li>
+        <li>Quick unlock with fingerprint / face / pattern on your device.</li>
+        <li>Forgot password? A code by email; no admin needed.</li>
+        <li>No self-signup, no shared passwords.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The employee door: email → code. The user menu after sign-in.</p><div class="route">Landing → Employee door</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>sign in → avatar menu → Quick unlock.</span> &nbsp; <b>SAY:</b> the session ends by itself at 8h30m; it does not slide.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Accounts are provisioned, never self-created.</span></div>
+    <div class="notes">SHOW: the employee door, the code screen, the avatar menu.
+POINT AT: “No sign-up” — accounts come from User Access. The session timer is the reason a shared laptop is safe.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 04 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">A2</div><div>
+      <p class="kicker">Module A · Getting in</p>
+      <h2>Customer sign-in</h2>
+      <p class="fn-what">The second door on the same page. A customer signs in and lands in their own space, without the staff shell.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Open the same app link.</li>
+        <li>Open the <b>Customer</b> door, enter the email, continue.</li>
+        <li>Type the code emailed to that address.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>The portal opens in place — no second URL, no second login.</li>
+        <li>Separate storage keys: a customer session cannot inherit a staff one.</li>
+        <li>Every read is scoped to their company, server-side.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The customer door and the portal landing. Use an incognito window.</p><div class="route">Same link → Customer door</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>customer door → code → portal tiles.</span> &nbsp; <b>SAY:</b> the customer never sees the staff app; staff never see another customer's data.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>One link, two doors, two isolated sessions.</span></div>
+    <div class="notes">SHOW: the customer door; the portal landing.
+POINT AT: the separate session; the company scope.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 05 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">B1</div><div>
+      <p class="kicker">Module B · The list</p>
+      <h2>IR list, search and filters</h2>
+      <p class="fn-what">Every IR, newest first, with the numbers and the filters that get you to the right ticket in seconds.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Search by IR number or drone serial.</li>
+        <li>Click <b>All / Open / Paused / Resolved / Closed</b>.</li>
+        <li>Stack a category chip on top (Crash, Repair, Remote, Maintenance).</li>
+        <li>Switch grid / list; press <b>↻ Refresh</b> after a new form response.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Counts on every chip — the number is the filter's size.</li>
+        <li>Each card: IR, drone, category, age, owner, priority, status.</li>
+        <li>One list, no secret tickets; the same rows feed Insights.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><div class="mock" style="margin-top:2px">
+        <div class="mock-head"><div><div class="mock-id">IR514</div><div class="mock-sub">SIGMA 100 · S100-010</div></div><span class="chip hot">Crash</span></div>
+        <div class="mock-row"><span>Status</span><span>In investigation</span></div>
+        <div class="mock-row"><span>Owner</span><span>Engineering</span></div>
+        <div class="mock-row" style="border-bottom:0"><span>Age</span><span>3 days</span></div>
+      </div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>search a serial → click Open → stack Repair.</span> &nbsp; <b>SHOW:</b> the chips count down as you filter.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Search the serial when someone calls about a drone, not a ticket number.</span></div>
+    <div class="notes">SHOW: #/tickets. Search a real serial; clear; click Open; stack a category; refresh.
+POINT AT: the counts on the chips; the owner and age on each card.
+TIME: 2 min.</div>
+  </section>
+
+  <!-- 06 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">B2</div><div>
+      <p class="kicker">Module B · The ticket</p>
+      <h2>Header and the Report tab</h2>
+      <p class="fn-what">The ticket's identity, and the customer's original words — read-only, forever.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Open an IR from the list.</li>
+        <li>Read the header: IR, drone, customer, status, priority, category, owner.</li>
+        <li>Click <b>Report</b> for the original Google Form response.</li>
+        <li>Follow the full-report and weather links.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>The customer's report is immutable — the app never edits it.</li>
+        <li>“Unassigned” is written in plain words, not left blank.</li>
+        <li>When a customer disputes the report, you show them the tab.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The header, then the Report tab. Read one line of the customer's description.</p><div class="route">IR detail → Report</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open a real IR → Report → point at the customer's words.</span> &nbsp; <b>SAY:</b> this is evidence, not a draft.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>The original report is the one thing the app must never touch.</span></div>
+    <div class="notes">SHOW: a real IR; the header; the Report tab.
+POINT AT: read-only fields; the full report/weather links.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 07 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">B3</div><div>
+      <p class="kicker">Module B · The ticket</p>
+      <h2>Overview</h2>
+      <p class="fn-what">The working summary above the sections: the facts you need without scrolling, plus two fields CR owns.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Read the auto-populated facts: IR, serial, date, company, responder, support type.</li>
+        <li>CR / Management edit the <b>Customer Relations Manager</b> and the customer phone.</li>
+        <li>Hide or show the panel; the app remembers your choice.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>One summary instead of six fields scattered across the sheet.</li>
+        <li>The phone number is one person's responsibility, not everyone's guess.</li>
+        <li>Read for everyone; edit only with Triage.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The Overview block above the tabs. Hide and show it.</p><div class="route">IR detail → Overview</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>hide → show → point at the two editable boxes.</span> &nbsp; <b>SAY:</b> only CR and Management can change those two.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Auto-populated from the intake; never a second copy of the customer's words.</span></div>
+    <div class="notes">SHOW: the Overview; hide/show.
+POINT AT: the two editable boxes and who may edit them.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 08 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">C1</div><div>
+      <p class="kicker">Module C · The seven sections</p>
+      <h2>Section A — Inward</h2>
+      <p class="fn-what">What actually arrived, who received it, and what was in the box — before anyone touches it.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Inward date, received by, Stock Transfer number.</li>
+        <li>Fill the 11-row <b>Particulars Received</b> table: model/value, qty, remark.</li>
+        <li>Attach inward photos or a PDF — camera supported.</li>
+        <li>Add overall remarks; mark the section complete.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>The only record of how the unit arrived.</li>
+        <li>Dropdowns for airframe, battery, charger, RC, payload, base.</li>
+        <li>Admin can edit the dropdown options without a deploy.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The inward table and the photo control. Open one captured photo.</p><div class="route">IR detail → A · Inward</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open A → point at the 11 rows → 📷 Capture photo.</span> &nbsp; <b>SAY:</b> photograph before you touch.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Inward is the evidence gate: what arrived, in what state.</span></div>
+    <div class="notes">SHOW: Section A; the particulars table; the photo/PDF control.
+POINT AT: the per-row remark; the admin dropdown options.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 09 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">C2</div><div>
+      <p class="kicker">Module C · The seven sections</p>
+      <h2>Section B — Visual Inspection</h2>
+      <p class="fn-what">The IQC checklist, by zone, with a result and a remark on every line.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Walk zones A–E: airframe, propulsion, battery/charger, avionics/sensors, accessories.</li>
+        <li>Mark every line <b>PASS / FAIL / NA</b>.</li>
+        <li>Add a remark where it matters; attach inspection photos/PDF.</li>
+        <li>Mark the section complete.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Blank is not “fine” — the result is explicit.</li>
+        <li>Editable inspection points for the admin.</li>
+        <li>The checklist travels into the section's PDF.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The zone rows and the PASS/FAIL/NA dropdown. Open one FAIL remark.</p><div class="route">IR detail → B · Visual inspection</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open B → mark one line PASS → add a remark.</span> &nbsp; <b>SAY:</b> never leave a line blank to mean fine.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Every line is a decision, not a scroll-past.</span></div>
+    <div class="notes">SHOW: Section B; the zone rows; one result dropdown.
+POINT AT: PASS/FAIL/NA; the per-row remark; the photos.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 10 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">C3</div><div>
+      <p class="kicker">Module C · The seven sections</p>
+      <h2>Section C — Investigation</h2>
+      <p class="fn-what">The technical answer: what happened, why, what we did, and what prevents it next time.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Analysis by and date; the investigation description.</li>
+        <li>Attach evidence with a caption per file.</li>
+        <li>Root cause, corrective action, preventive action.</li>
+        <li>Answer the warranty question: Yes / No.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>The answer the customer and the next gate need.</li>
+        <li>Warranty decides whether Costing has anything to say.</li>
+        <li>The Log Analyser can push its report into this section.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The evidence captions and the warranty select. Open one captioned image.</p><div class="route">IR detail → C · Investigation</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open C → point at root cause → warranty Yes/No.</span> &nbsp; <b>SAY:</b> the warranty answer changes what D has to contain.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Root cause, corrective, preventive — the loop closes here.</span></div>
+    <div class="notes">SHOW: Section C; evidence captions; the warranty select.
+POINT AT: the read-only intro line that names the IR and serial.
+TIME: 2 min.</div>
+  </section>
+
+  <!-- 11 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">C4</div><div>
+      <p class="kicker">Module C · The seven sections</p>
+      <h2>Section D — Costing</h2>
+      <p class="fn-what">The repair estimate: parts, labour, lead time, and the customer's go-ahead.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Add parts/labour rows: particulars, qty, rate, cost, remark.</li>
+        <li>The total adds itself; add the estimated lead time.</li>
+        <li>Record whether the customer gave the go-ahead.</li>
+        <li>Close it — even blank, with one confirmation.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>A warranty repair can legitimately be empty — but not skipped by accident.</li>
+        <li>Costing gates the move to Production; the app names the reason.</li>
+        <li>A different role signs it off from Investigation.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The cost table and the total. Open the blank-close confirmation.</p><div class="route">IR detail → D · Costing</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open D → add one row → point at the total and lead time.</span> &nbsp; <b>SAY:</b> warranty jobs can be empty; the confirmation is the guard.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Money is a separate sign-off, so it is a separate section.</span></div>
+    <div class="notes">SHOW: Section D; the cost table; the total.
+POINT AT: the blank-close confirmation; the Production gate.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 12 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">C5</div><div>
+      <p class="kicker">Module C · The seven sections</p>
+      <h2>Section E — Production</h2>
+      <p class="fn-what">The route card and what was actually reworked on the unit.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Record the route card and the rework performed.</li>
+        <li>Attach photos/PDF evidence of the work.</li>
+        <li>Mark the section complete when the unit leaves the bench.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>The next gate knows what was changed, not just “repaired”.</li>
+        <li>Evidence stays with the stage, not in a general pile.</li>
+        <li>The unit's history follows it into QC.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The route card and the rework fields; one attached photo.</p><div class="route">IR detail → E · Production</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open E → point at route card → mark complete.</span> &nbsp; <b>SAY:</b> the next person reads what you actually did.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Production is a record of work, not a status change.</span></div>
+    <div class="notes">SHOW: Section E.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 13 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">C6</div><div>
+      <p class="kicker">Module C · The seven sections</p>
+      <h2>Section F — Quality Tests</h2>
+      <p class="fn-what">The QC report and the flight test, with explicit checkpoints for the log and the post-processing data.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Record the QC report and the flight test result.</li>
+        <li>Tick the two checkpoints: flight log checked, post-processing data checked.</li>
+        <li>Attach the QC/flight evidence.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>“Tested” is not a verbal claim; the checkpoints are explicit.</li>
+        <li>The evidence is in the section's PDF.</li>
+        <li>PDI does not start on an unproven unit.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The QC/flight fields and the two checkpoints.</p><div class="route">IR detail → F · Quality tests</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open F → point at the two checkpoints.</span> &nbsp; <b>SAY:</b> the log check is a tick, not a memory.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Proof, not a promise.</span></div>
+    <div class="notes">SHOW: Section F; the checkpoints.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 14 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">C7</div><div>
+      <p class="kicker">Module C · The seven sections</p>
+      <h2>Section G — PDI / Dispatch</h2>
+      <p class="fn-what">The last gate: pass or return to QC, then the courier, tracking and delivery.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Record the PDI result: Pass – Ready to Dispatch, or Fail – Return to QC.</li>
+        <li>Add courier, tracking number and delivery date.</li>
+        <li>Mark complete; the ticket can move to Delivered / Close.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>The last gate is a record, not a handshake.</li>
+        <li>Closed for 30 days → files archive automatically.</li>
+        <li>Reopen the ticket → the folder comes back.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The PDI select and the dispatch fields.</p><div class="route">IR detail → G · PDI / Dispatch</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open G → point at Pass/Fail → tracking.</span> &nbsp; <b>SAY:</b> the archive follows the status; keep it honest.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>The unit's journey ends with a delivery record, not a guess.</span></div>
+    <div class="notes">SHOW: Section G; the PDI select; dispatch fields.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 15 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">D1</div><div>
+      <p class="kicker">Module D · Working the ticket</p>
+      <h2>Autosave, drafts and completion</h2>
+      <p class="fn-what">There is no Save button. The section is saved as you type, and “complete” is a separate decision.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Type; the app saves a moment after you stop.</li>
+        <li>Press <b>Mark Section X completed</b> only when it is finished.</li>
+        <li>Leave the tab; the draft is still there when you return.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>A dropped connection does not lose the paragraph.</li>
+        <li>Completion moves the board and the count — looking is not finishing.</li>
+        <li>Drafts are per section, so a long form is not all-or-nothing.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>Type into a field, wait for the saved state, then point at the completion button.</p><div class="route">Any section</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>type → watch the saved indicator → point at Mark completed.</span> &nbsp; <b>SAY:</b> Save is automatic; complete is deliberate.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>No Save button is a feature, not a missing control.</span></div>
+    <div class="notes">SHOW: type into a section; the saved state; the completion button.
+POINT AT: completion is what moves the board.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 16 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">D2</div><div>
+      <p class="kicker">Module D · Working the ticket</p>
+      <h2>Evidence and camera</h2>
+      <p class="fn-what">Photos and PDFs attach to the section they belong to — from the camera or the device.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li><b>+ Add image / PDF</b> from the device.</li>
+        <li><b>📷 Capture photo</b> opens the camera directly.</li>
+        <li>Add a caption per file; remove a wrong one.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>The file lives in the IR's section folder, not a chat.</li>
+        <li>The section PDF includes the attachments it can read.</li>
+        <li>Camera capture is one tap, built for the floor.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The evidence control and a captured image with its caption.</p><div class="route">Any section → evidence</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open a section → 📷 Capture photo → add caption.</span> &nbsp; <b>SAY:</b> attach it to the stage it belongs to.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Evidence is part of the record, not an attachment to a message.</span></div>
+    <div class="notes">SHOW: the evidence control; a captured image; the caption.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 17 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">D3</div><div>
+      <p class="kicker">Module D · Working the ticket</p>
+      <h2>Allot CAPS — triage</h2>
+      <p class="fn-what">The routing panel: status, assignee, priority, category and sub-category. Its own permission.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Set the <b>status</b> (Open → … → Delivered / Close).</li>
+        <li>Assign an owner; assignment notifies them.</li>
+        <li>Set priority; pick category; REPAIR asks for the sub-category.</li>
+        <li>Save. The board and the list update.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Routing is separate from editing a section.</li>
+        <li>Status drives the board and the 30-day archive.</li>
+        <li>“Others” sub-category asks you to name what was repaired.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The Allot CAPS modal. Change status; do not save an assignment unless it is real.</p><div class="route">IR header → Allot CAPS</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open Allot CAPS → status → priority → category.</span> &nbsp; <b>SAY:</b> assigning someone sends a notification.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Triage is a permission, not a section edit.</span></div>
+    <div class="notes">SHOW: Allot CAPS; status; assignee; priority; category.
+DO NOT save an assignment to a colleague unless they know.
+TIME: 2 min.</div>
+  </section>
+
+  <!-- 18 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">D4</div><div>
+      <p class="kicker">Module D · Working the ticket</p>
+      <h2>Comments and the bell</h2>
+      <p class="fn-what">Ask on the exact field, tag the person, resolve when answered — without a WhatsApp group.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Comment on the whole IR, a section, or one field.</li>
+        <li>Type <b>@</b> and pick the person; post.</li>
+        <li>Resolve it when answered; edit your own if needed.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Email to the tagged person; a bell count for you.</li>
+        <li>A section badge shows its open comments.</li>
+        <li>The question stays next to the line it is about.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The comment sheet on a field and the bell panel.</p><div class="route">IR header → Comments · bell</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open Comments → @mention → cancel (do not post a test comment).</span> &nbsp; <b>SAY:</b> comments are for asking; sections are the record.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>A question that lives next to the field cannot get lost.</span></div>
+    <div class="notes">SHOW: the comment sheet; the @mention; the bell.
+DO NOT post a test comment on a real ticket.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 19 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">D5</div><div>
+      <p class="kicker">Module D · Working the ticket</p>
+      <h2>History and Activity</h2>
+      <p class="fn-what">Every change, with a name and a time. Old value → new value.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Open <b>History</b> for the full audit trail (up to 400 entries).</li>
+        <li>Open the <b>Activity</b> fold for the last 40.</li>
+        <li>Open one field's history and restore an earlier value.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>“Who changed this?” is a search, not an argument.</li>
+        <li>Section saved, field changed, file uploaded, status, assignee, priority, comment, archive.</li>
+        <li>The history is the handover.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>One history line with old → new, then the Activity fold.</p><div class="route">IR header → History · bottom Activity</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open History → point at one old → new line.</span> &nbsp; <b>SAY:</b> the record answers for itself.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>No memory required. It is written down.</span></div>
+    <div class="notes">SHOW: History; one line; the Activity fold.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 20 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">D6</div><div>
+      <p class="kicker">Module D · Working the ticket</p>
+      <h2>Download and share</h2>
+      <p class="fn-what">One section as a clean PDF — for the customer, for a meeting, for the file.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Click <b>⬇ Download</b> on any section.</li>
+        <li>Or <b>⬇ Download and share</b> to open the device share sheet.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>An A4 PDF for that IR and that section.</li>
+        <li>Current form values, including unsaved edits.</li>
+        <li>Attachments merged when their bytes can be read; named if not.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The two buttons at the foot of a section.</p><div class="route">Any section → ⬇ Download</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open a section → Download → open the PDF.</span> &nbsp; <b>SAY:</b> send the investigation summary without sending the whole system.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Export is a read; anyone who can view can export.</span></div>
+    <div class="notes">SHOW: the Download / Download and share buttons. If the PDF is slow, point at the buttons and move on.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 21 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">E1</div><div>
+      <p class="kicker">Module E · Intelligence</p>
+      <h2>Insights</h2>
+      <p class="fn-what">Counts that lead to a ticket — not a chart that stops at the number.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Filter by year, month, status, category, customer or drone.</li>
+        <li>Click a category card to open the exact IR list.</li>
+        <li>Read the REPAIR sub-category breakdown.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Which failure keeps coming back.</li>
+        <li>Which model or customer is costing the most time.</li>
+        <li>The dashboard uses the same rows as the list — one truth.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><div class="counts" style="margin-top:2px">
+        <div class="count hot"><div class="n">12</div><div class="l">Crash</div></div>
+        <div class="count"><div class="n">34</div><div class="l">Repair</div></div>
+        <div class="count"><div class="n">08</div><div class="l">Remote</div></div>
+        <div class="count"><div class="n">21</div><div class="l">Maintenance</div></div>
+      </div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>#/insights → filter → click a card.</span> &nbsp; <b>SAY:</b> the number is only useful if it opens the tickets.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Counting, not decoration.</span></div>
+    <div class="notes">SHOW: #/insights; one filter; click a category card.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 22 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">E2</div><div>
+      <p class="kicker">Module E · Intelligence</p>
+      <h2>Log analyser</h2>
+      <p class="fn-what">Read a flight log in the browser, including an 80 MB file, without downloading it.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Open <b>Log analyser</b> from the sidebar.</li>
+        <li>Pick an IR (optional) and one of its evidence files.</li>
+        <li>Read the analysis; push the report to Section C.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>DataFlash <b>.bin</b> and MAVLink <b>.tlog</b> — airframe-independent.</li>
+        <li>Large logs read in ranges: no download, no zip.</li>
+        <li>Limits and thresholds are admin-configurable.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The IR picker and one analysis. Point at the file size.</p><div class="route">Sidebar → Log analyser · #/log</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>#/log → pick IR514 → .bin → run.</span> &nbsp; <b>SAY:</b> the analyser reads the ticket's own evidence.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>The log is in the ticket, and the analyser can read it here.</span></div>
+    <div class="notes">SHOW: #/log; the IR picker; a .bin; the analysis.
+IF SLOW: point at the file list and the range read; move on.
+TIME: 2.5 min.</div>
+  </section>
+
+  <!-- 23 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">E3</div><div>
+      <p class="kicker">Module E · Intelligence</p>
+      <h2>Email evidence</h2>
+      <p class="fn-what">The thread, the attachments and the Drive links land in the IR's own folder — from both mailboxes.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Open the IR's timeline: the conversation is there.</li>
+        <li>Open the IR's folder: the logs and attachments are there.</li>
+        <li>The daily ingest keeps new mail arriving.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Attachments and Drive file/folder links are copied, not just linked.</li>
+        <li>Large logs handled by range reads.</li>
+        <li>Two mailboxes, one conversation file.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The conversation on IR514 and the files in its folder.</p><div class="route">IR timeline · By ID/IR514</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open IR514 → conversation → point at the 3 .bin + 3 .tlog.</span> &nbsp; <b>SAY:</b> the evidence outlives the inbox.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Backfilled for history; the daily ingest keeps it current.</span></div>
+    <div class="notes">SHOW: IR514's conversation; the folder; the file chips.
+TIME: 2 min.</div>
+  </section>
+
+  <!-- 24 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">F1</div><div>
+      <p class="kicker">Module F · Customer portal</p>
+      <h2>Landing and support history</h2>
+      <p class="fn-what">The customer's own space: their tickets, their status, their record.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Sign in at the customer door.</li>
+        <li>Open <b>Support history</b>; open an IR.</li>
+        <li>Rate a closed ticket.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Only their company's IRs — server-side scope.</li>
+        <li>Status without calling the desk.</li>
+        <li>Feedback that reaches the team.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><div class="tiles" style="grid-template-columns:1fr 1fr;margin-top:2px">
+        <div class="tile"><span class="ic"></span><div class="t">Support history</div></div>
+        <div class="tile"><span class="ic"></span><div class="t">Product library</div></div>
+        <div class="tile"><span class="ic"></span><div class="t">Company profile</div></div>
+        <div class="tile"><span class="ic"></span><div class="t">Business enquiry</div></div>
+      </div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>portal → Support history → open the same IR.</span> &nbsp; <b>SAY:</b> the customer sees their ticket, not our internal notes.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Fewer status calls, because the status is already visible.</span></div>
+    <div class="notes">SHOW: the portal landing; Support history; the same IR.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 25 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">F2</div><div>
+      <p class="kicker">Module F · Customer portal</p>
+      <h2>Product library and fleet</h2>
+      <p class="fn-what">The documents and the aircraft the customer owns, in the same space.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Open a model's library: manuals, checklists, logbooks, training.</li>
+        <li>Open <b>Fleet</b> for serials and UIN certificates.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Self-service documents at 11 pm, without an email.</li>
+        <li>The fleet record the desk also sees.</li>
+        <li>Library content is admin-managed, one source.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>One library model and the fleet list.</p><div class="route">Portal → Library · Fleet</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open a model → open one document → Fleet.</span> &nbsp; <b>SAY:</b> the customer stops asking for the manual.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>The library is part of the after-sales promise.</span></div>
+    <div class="notes">SHOW: the library; one document; the fleet.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 26 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">F3</div><div>
+      <p class="kicker">Module F · Customer portal</p>
+      <h2>Company profile and approved users</h2>
+      <p class="fn-what">The customer maintains their own addresses, contacts and approved users; the desk sees the same record.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Edit addresses and contacts; save.</li>
+        <li>Add or update approved users; the official contact is permanent.</li>
+        <li>See the fleet and UIN certificates.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>One profile, not a different address on every ticket.</li>
+        <li>The official contact cannot be removed by mistake.</li>
+        <li>Staff see the same record on the next ticket.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The company details form and the approved-users list.</p><div class="route">Portal → Company profile</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open Company profile → point at addresses/contacts → Approved users.</span> &nbsp; <b>SAY:</b> the customer keeps it current.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>One profile, one source, every ticket.</span></div>
+    <div class="notes">SHOW: the company profile; approved users.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 27 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">F4</div><div>
+      <p class="kicker">Module F · Customer portal</p>
+      <h2>Compliance, mandates and business enquiry</h2>
+      <p class="fn-what">The documents and acknowledgements a customer must see, and the door for new business.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Open <b>Compliance</b> for the customer's record.</li>
+        <li>Read <b>Service bulletins</b>; sign an <b>Acknowledgement</b>.</li>
+        <li>Use <b>Business enquiry</b> for a new requirement.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Mandates are visible and acknowledged, not emailed around.</li>
+        <li>The sales door is in the same space as support.</li>
+        <li>“What we offer” is one screen, not a PDF attachment.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The compliance/mandates panel and one acknowledgement.</p><div class="route">Portal → Compliance · Mandates</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open Mandates → service bulletin → acknowledgement.</span> &nbsp; <b>SAY:</b> the acknowledgement is recorded against the company.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>The customer's obligations live beside their support.</span></div>
+    <div class="notes">SHOW: Compliance; Service bulletins; Acknowledgement; Business enquiry.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 28 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">F5</div><div>
+      <p class="kicker">Module F · Customer portal</p>
+      <h2>CS form, feedback and rating</h2>
+      <p class="fn-what">The customer can raise a report and tell us how it felt — without leaving the portal.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Open the <b>Customer support form</b> tile.</li>
+        <li>Fill the report in-app; attach evidence.</li>
+        <li>Rate a closed ticket; send feedback.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Same intake as the form; no second window, no customer sign-in inside a staff session.</li>
+        <li>Every report gets an IR.</li>
+        <li>CSAT is attached to the ticket, not a separate survey.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The in-app CS form sheet and the rating control.</p><div class="route">Portal → Support form · rate a closed IR</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open the CS form → point at the fields → do not submit a test IR.</span> &nbsp; <b>SAY:</b> one intake, one IR.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Support and feedback reach the same desk.</span></div>
+    <div class="notes">SHOW: the CS form sheet; the rating control. Do not submit a test IR.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 29 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">G1</div><div>
+      <p class="kicker">Module G · Personal</p>
+      <h2>Profile photo and preferences</h2>
+      <p class="fn-what">Your face on your own header, your theme, your language — and the visibility rules behind the photo.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Avatar menu → <b>Profile photo</b> → choose, drag, zoom, save.</li>
+        <li>Switch Light / Dark / System; pick an accent.</li>
+        <li>Choose your language; turn on Quick unlock.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Employee photos: staff only — never a customer.</li>
+        <li>Customer photos: that company and staff only.</li>
+        <li>customer.relations shows the Indrones logo to everyone.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The photo editor and the header result; the theme switch.</p><div class="route">Avatar → Profile photo · Appearance</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>avatar → Profile photo → crop → save.</span> &nbsp; <b>SAY:</b> no employee face goes to a customer.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>A photo is a preference; the visibility rule is not.</span></div>
+    <div class="notes">SHOW: the photo editor; the header; the theme switch.
+POINT AT: the logo rule for the shared support identity.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 30 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">G2</div><div>
+      <p class="kicker">Module G · Admin</p>
+      <h2>User Access</h2>
+      <p class="fn-what">Who is in, which department they belong to, and which customers exist.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li><b>Employees &amp; departments</b>: tick departments per person.</li>
+        <li><b>Departments</b>: switch edit off/on per section.</li>
+        <li><b>Create people</b>: one at a time or paste a list.</li>
+        <li><b>Customers</b>: company register; <b>Versions</b>: who runs which build.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>No self-signup; every account is provisioned.</li>
+        <li>Edit is by department; Triage is separate.</li>
+        <li>Danger zone is guarded: type PURGE, review, confirm, backup first.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The five tabs. Do not open the Danger zone on screen.</p><div class="route">Sidebar → User access (admin)</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open User access → Employees → Departments.</span> &nbsp; <b>SAY:</b> access comes from the department, not the account.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>One place to provision, one rule to explain.</span></div>
+    <div class="notes">SHOW: the five tabs; one department tick. Do not open the Danger zone.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 31 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">G3</div><div>
+      <p class="kicker">Module G · Admin</p>
+      <h2>Setup: Inspector, Postman, portal config</h2>
+      <p class="fn-what">The configuration pane that keeps the list true and the portal stocked.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li><b>I-INSPECTOR</b>: scan serials, reporters, fleet mismatches.</li>
+        <li><b>I-PASSBOOK POSTMAN</b>: preview and post the digest to CR.</li>
+        <li><b>Corrections</b>: record a decision; the intake sheet is never edited.</li>
+        <li><b>Customer portal</b>: CR contact, library, fleet/UIN.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Data quality is a running scan, not a quarterly cleanup.</li>
+        <li>The digest is a preview until a second, deliberate tap.</li>
+        <li>The portal's library and fleet come from one config.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The two bot cards and the Customer portal config button.</p><div class="route">Sidebar → Setup · #/setup</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>#/setup → Inspector → Postman preview → portal config.</span> &nbsp; <b>SAY:</b> corrections are stored here; the customer's sheet is untouched.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Repair the list without editing the customer's words.</span></div>
+    <div class="notes">SHOW: #/setup; the Inspector; the Postman preview; the portal config button.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 32 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">H1</div><div>
+      <p class="kicker">Module H · Platform</p>
+      <h2>Security, audit and backup</h2>
+      <p class="fn-what">The rules that make the record safe to trust.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Sign in with password + emailed code, Google, or quick unlock.</li>
+        <li>Read every section; edit only your department's.</li>
+        <li>Let Triage route; let History record.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>No self-signup; admin-provisioned accounts.</li>
+        <li>8h30 absolute session; private Drive store.</li>
+        <li>Nightly backup; audit trail; archive on close.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The permission model on one slide; the History line. Do not show secrets.</p><div class="route">Access model · History</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>say the three sentences: everyone reads · departments edit · triage routes.</span></div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>Safe to adopt because the rules are enforced, not promised.</span></div>
+    <div class="notes">SAY: Three sentences and you have the permission model. Do not show the store or any secret.
+TIME: 1.5 min.</div>
+  </section>
+
+  <!-- 33 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <div class="fn-head"><div class="fn-no">H2</div><div>
+      <p class="kicker">Module H · Platform</p>
+      <h2>PWA, mobile and offline</h2>
+      <p class="fn-what">No install, one codebase, and a shell that opens when the signal does not.</p>
+    </div></div>
+    <div class="fn-grid">
+      <div class="fn-card"><span class="n">What you do</span><ul>
+        <li>Open the link on a phone; add it to the home screen if you want.</li>
+        <li>Use the camera inside a section.</li>
+        <li>Accept the update banner when a new build lands.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">What it gives you</span><ul>
+        <li>Mobile-first layout; one-hand use; dark mode.</li>
+        <li>Offline shell; saves land when the connection returns.</li>
+        <li>Same app on phone, tablet and desktop.</li>
+      </ul></div>
+      <div class="fn-card"><span class="n">Show this</span><p>The phone layout or the installed icon; the update banner.</p><div class="route">Phone · home screen · update banner</div></div>
+    </div>
+    <div class="try"><b>TRY:</b> <span>open on a phone → add to home screen → open a section.</span> &nbsp; <b>SAY:</b> no app store, no install.</div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>The best feature is the one people actually open on the floor.</span></div>
+    <div class="notes">SHOW: a phone layout if available; the update banner; the installed icon.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 34 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">Module I · The whole picture</p>
+    <h2>One IR, end to end.</h2>
+    <div class="pipeline">
+      <div class="stage"><div class="dot">1</div><h4>Report</h4><div class="owner">Customer</div></div>
+      <div class="stage"><div class="dot">2</div><h4>IR list</h4><div class="owner">CR</div></div>
+      <div class="stage"><div class="dot">3</div><h4>A · Inward</h4><div class="owner">Inventory</div></div>
+      <div class="stage"><div class="dot">4</div><h4>B · IQC</h4><div class="owner">IQC</div></div>
+      <div class="stage"><div class="dot">5</div><h4>C · Investigation</h4><div class="owner">Engineering</div></div>
+      <div class="stage"><div class="dot">6</div><h4>D · Costing</h4><div class="owner">Commercial</div></div>
+      <div class="stage"><div class="dot">7</div><h4>E · Production</h4><div class="owner">Production</div></div>
+      <div class="stage"><div class="dot">8</div><h4>F · QC</h4><div class="owner">QC · Flight</div></div>
+      <div class="stage"><div class="dot">9</div><h4>G · PDI</h4><div class="owner">PDI · Logistics</div></div>
+    </div>
+    <div class="grid-3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px">
+      <div class="mapcol"><h4>Every step writes</h4><p>Status, owner, evidence, comments, history. The ticket is the record, not a status column.</p></div>
+      <div class="mapcol"><h4>Every step is visible</h4><p>The list, the board, Insights, and the customer's own history all read the same record.</p></div>
+      <div class="mapcol"><h4>Every step is recoverable</h4><p>History keeps the old value; archive keeps the folder; reopen brings it back.</p></div>
+    </div>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>From the customer's words to the delivery record — one unbroken chain.</span></div>
+    <div class="notes">SAY: This is the whole app in one line. The functions you just saw are the joints in this chain.
+TIME: 1 min.</div>
+  </section>
+
+  <!-- 35 ─────────────────────────────────────────────────────────────────── -->
+  <section class="slide">
+    <p class="kicker">Module I · The map</p>
+    <h2>Function index.</h2>
+    <table class="ftable">
+      <thead><tr><th>Module</th><th>Functions</th><th>Where</th></tr></thead>
+      <tbody>
+        <tr><td><b>Getting in</b></td><td>Employee sign-in, customer sign-in, Google door, quick unlock, password reset</td><td>Landing · two doors</td></tr>
+        <tr><td><b>The list</b></td><td>Search, status/category filters, refresh, grid/list, counts</td><td>IRs · #/tickets</td></tr>
+        <tr><td><b>The ticket</b></td><td>Header, Report (read-only), Overview, A–G sections</td><td>IR detail · tabs</td></tr>
+        <tr><td><b>Working it</b></td><td>Autosave, completion, evidence/camera, Allot CAPS, comments, history, PDF export</td><td>IR detail · header</td></tr>
+        <tr><td><b>Intelligence</b></td><td>Insights, log analyser, email evidence</td><td>Sidebar · #/insights · #/log</td></tr>
+        <tr><td><b>Customer</b></td><td>History, library, fleet, profile, users, compliance, mandates, CS form, rating</td><td>Customer portal</td></tr>
+        <tr><td><b>Personal</b></td><td>Profile photo, theme, accent, language, quick unlock</td><td>Avatar menu</td></tr>
+        <tr><td><b>Admin</b></td><td>Users, departments, companies, versions, Inspector, Postman, corrections, portal config</td><td>User access · Setup</td></tr>
+      </tbody>
+    </table>
+    <div class="foot"><span class="brandline"><span class="mark"></span>I-PASSBOOK</span><span>The live app is the source of truth. This is the map to it.</span></div>
+    <div class="notes">SAY: If you remember one slide, remember this map. Every function has a home.
+TIME: 1 min. Then Q&amp;A.</div>
+  </section>
+
+</div>
+
+<div id="notes" hidden><div class="nhead">Presenter notes</div><div id="notes-body"></div></div>
+
+<div id="help" hidden>
+  <div class="helpcard">
+    <h2>Presenter keys</h2>
+    <p><kbd>→</kbd> / <kbd>Space</kbd> next &nbsp; <kbd>←</kbd> back &nbsp; <kbd>Home</kbd> first &nbsp; <kbd>End</kbd> last</p>
+    <p><kbd>F</kbd> fullscreen &nbsp; <kbd>N</kbd> presenter notes &nbsp; <kbd>?</kbd> this panel &nbsp; <kbd>Esc</kbd> close</p>
+    <p>Print to PDF for a handout — each slide is one page.</p>
+    <button id="help-close" type="button">Close</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var bar = document.getElementById('bar-fill');
+  var now = document.getElementById('hud-now');
+  var total = document.getElementById('hud-total');
+  var notes = document.getElementById('notes');
+  var notesBody = document.getElementById('notes-body');
+  var help = document.getElementById('help');
+  var i = 0;
+  total.textContent = String(slides.length).padStart(2, '0');
+
+  function fit() {
+    var s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    document.documentElement.style.setProperty('--s', String(s));
+  }
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach(function (s, k) { s.classList.toggle('is-active', k === i); });
+    bar.style.width = ((i + 1) / slides.length * 100) + '%';
+    now.textContent = String(i + 1).padStart(2, '0');
+    var src = slides[i].querySelector('.notes');
+    notesBody.textContent = src ? src.textContent.trim() : '';
+    try { history.replaceState(null, '', '#/' + (i + 1)); } catch (e) { /* file:// */ }
+  }
+  function next() { show(i + 1); }
+  function prev() { show(i - 1); }
+  function toggleNotes() { notes.hidden = !notes.hidden; }
+  function toggleHelp(force) { help.hidden = force === undefined ? !help.hidden : !force; }
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {});
+    } else if (document.exitFullscreen) document.exitFullscreen().catch(function () {});
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { help.hidden = true; notes.hidden = true; return; }
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); next(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); prev(); }
+    else if (e.key === 'Home') { e.preventDefault(); show(0); }
+    else if (e.key === 'End') { e.preventDefault(); show(slides.length - 1); }
+    else if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
+    else if (e.key === 'n' || e.key === 'N') { toggleNotes(); }
+    else if (e.key === '?' || (e.key === '/' && e.shiftKey)) { toggleHelp(); }
+  });
+  var touch = null;
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) return;
+    touch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!touch) return;
+    var t = e.changedTouches && e.changedTouches[0];
+    if (!t) { touch = null; return; }
+    var dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { dx < 0 ? next() : prev(); }
+    touch = null;
+  }, { passive: true });
+  document.getElementById('help-close').addEventListener('click', function () { help.hidden = true; });
+  help.addEventListener('click', function (e) { if (e.target === help) help.hidden = true; });
+  window.addEventListener('resize', fit);
+  fit();
+  var start = 0;
+  var m = /^#\/(\d+)/.exec(location.hash || '');
+  if (m) start = parseInt(m[1], 10) - 1;
+  show(isFinite(start) ? start : 0);
+})();
+</script>
+</body>
+</html>

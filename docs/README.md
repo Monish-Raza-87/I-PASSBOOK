@@ -28,6 +28,9 @@
 - [I-PASSBOOK Launch Run-Sheet](I-PASSBOOK%20Launch%20Run-Sheet.md) — the timed
   presenter's pack: pre-flight, the three live demos with exact clicks, the Q&A
   bank, the fallback plan and the day-of card.
+- [I-PASSBOOK Functionality Deck](I-PASSBOOK%20Functionality%20Deck.html) — a
+  35-slide, function-by-function walkthrough in the same visual language: what it
+  is, what you do, what it gives you, where it lives, and what to show live.
 
 ---
 

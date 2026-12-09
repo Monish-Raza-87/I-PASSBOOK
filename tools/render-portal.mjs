@@ -639,6 +639,7 @@ try {
   await evaluate(`document.querySelector('#library-menu [data-route="library"]').click()`);
   await SLEEP(120);
   ok('Library opens its model and category page', await visible('#panel-library'));
+  await shot('portal-414-library');
   await evaluate(`document.getElementById('header-who').click()`);
   await SLEEP(80);
   await evaluate(`document.querySelector('#company-menu [data-detail="fleet"]').click()`);
@@ -646,9 +647,11 @@ try {
   ok('Fleet opens with the customer aircraft cards',
     await visible('#panel-fleet') &&
     (await evaluate(`document.querySelectorAll('#fleet-panel-list .fleet-card').length`)) > 0);
+  await shot('portal-414-fleet');
   await evaluate(`document.querySelector('#portal-nav [data-route="compliance"]').click()`);
   await SLEEP(100);
   ok('Compliance opens its compliance page', await visible('#panel-compliance'));
+  await shot('portal-414-compliance');
   await evaluate(`document.querySelector('#mandates-nav [data-nav-group]').click()`);
   await SLEEP(80);
   await evaluate(`document.querySelector('#mandates-menu [data-route="mandates/sb"]').click()`);
@@ -764,6 +767,7 @@ try {
     await evaluate(`document.querySelectorAll('#cont-rows .detail-row').length`) === 2);
   ok('...and Save is live, because the profile really loaded',
     !(await evaluate(`document.getElementById('profile-save').disabled`)));
+  await shot('portal-profile');
   const fleetText = await evaluate(`document.getElementById('fleet-panel-list').innerText`);
   ok('an aircraft shows its own UIN, which is the compliance number the customer needs',
     /UIN-EXAMPLE-1/.test(fleetText), fleetText);

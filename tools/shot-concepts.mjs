@@ -68,17 +68,23 @@ async function main() {
   await cdp('Page.enable');
   await cdp('Runtime.enable');
 
-  for (const c of ['a', 'b', 'c']) {
+  const pages = [
+    ['a', 'landing-concept-a.html'],
+    ['b', 'landing-concept-b.html'],
+    ['c', 'landing-concept-c.html'],
+    ['bg', 'landing-background-preview.html'],
+  ];
+  for (const [name, file] of pages) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    const url = pathToFileURL(path.join(ROOT, 'docs', `landing-concept-${c}.html`)).href + '?open=employee';
+    const url = pathToFileURL(path.join(ROOT, 'docs', file)).href + '?open=employee';
     await cdp('Page.navigate', { url });
     await sleep(1200);
     const cap = await cdp('Page.captureScreenshot', { format: 'png' });
     const data = cap && cap.result && cap.result.data;
     if (data) {
-      const file = path.join(OUT, `concept-${c}-390.png`);
-      fs.writeFileSync(file, Buffer.from(data, 'base64'));
-      console.log(file);
+      const out = path.join(OUT, `concept-${name}-390.png`);
+      fs.writeFileSync(out, Buffer.from(data, 'base64'));
+      console.log(out);
     }
   }
 }

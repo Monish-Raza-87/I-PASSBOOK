@@ -56,6 +56,7 @@
     <button class="tab on" type="button" data-c="a" role="tab" aria-selected="true">A · Telemetry Black</button>
     <button class="tab" type="button" data-c="b" role="tab" aria-selected="false">B · Editorial Split</button>
     <button class="tab" type="button" data-c="c" role="tab" aria-selected="false">C · Yellow Field</button>
+    <button class="tab" type="button" data-c="bg" role="tab" aria-selected="false">Stage 1 · Background only</button>
   </div>
   <div class="right">
     <span class="note">Static previews · no production changes</span>
@@ -73,12 +74,14 @@
   var files = {
     a: 'landing-concept-a.html',
     b: 'landing-concept-b.html',
-    c: 'landing-concept-c.html'
+    c: 'landing-concept-c.html',
+    bg: 'landing-background-preview.html'
   };
   var titles = {
     a: 'Landing concept A — Telemetry Black',
     b: 'Landing concept B — Editorial Split',
-    c: 'Landing concept C — Yellow Field'
+    c: 'Landing concept C — Yellow Field',
+    bg: 'Stage 1 — background only, current layout'
   };
   var frame = document.getElementById('frame');
   var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));

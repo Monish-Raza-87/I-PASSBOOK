@@ -32,6 +32,16 @@
   35-slide, function-by-function walkthrough in the same visual language: what it
   is, what you do, what it gives you, where it lives, and what to show live.
 
+## Landing concepts (review only)
+
+Three static landing/login mockups for choosing the new front door. Indrones
+yellow/black, no Eigenspace branding. No production changes.
+
+- [Open the concepts switcher](landing-concepts.html) — A/B/C in one frame.
+- [A — Telemetry Black](landing-concept-a.html) — the deck's canvas.
+- [B — Editorial Split](landing-concept-b.html) — paper, black sign-in rail.
+- [C — Yellow Field](landing-concept-c.html) — Indrones yellow, black doors.
+
 ---
 
 ## One-Liner Summary

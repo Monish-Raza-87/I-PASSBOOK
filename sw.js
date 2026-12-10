@@ -21,7 +21,17 @@
 // name from being filled with bodies the browser's HTTP cache had already gone
 // stale on. That combination — a new name AND fresh bodies inside it — is what
 // makes the app's "update available" check honest.
-const CACHE_NAME = 'ipassbook-v172';
+const CACHE_NAME = 'ipassbook-v173';
+
+// The landing film gets its OWN cache, and that is not tidiness: CACHE_NAME is
+// deleted on every activate, so a 12 MB product film stored in the shell would be
+// re-downloaded on every release. It is keyed by the build that encoded it, not by
+// the app version, and only changes when the film itself does.
+//
+// The stranger rule this hides: the film is 12 MB and is fetched as a background,
+// not as a document. Nothing about opening the page waits for it — see landing.js
+// for the poster-first sequence — and from the second open it is a disk read.
+const FILM_CACHE = 'ipassbook-films-v1';
 const SHELL = [
   './',
   './index.html',
@@ -33,6 +43,8 @@ const SHELL = [
   './components.css',
   './views.css',
   './industrial.css', // the app's whole look; must load LAST
+  './landing.css',  // the film landing layer; overrides the sign-in screen
+  './landing.js',   // and its two buttons
   './vendor/pdf-lib.min.js',
   './dataflash.js',   // the flight-log reader; load order must match index.html
   './tlog.js',        // the MAVLink telemetry reader; same, for .tlog
@@ -51,6 +63,8 @@ const SHELL = [
   './pwa.js',
   './assets/icon-192.png',
   './assets/icon-mark.png',   // the borderless mark the app itself shows
+  './assets/films/sigma100-poster.jpg', // frame 0 of the landing film, 125 KB: the
+                                        // first picture, cached so it survives offline
 ];
 const isBackend = url => url.indexOf('https://script.google.com/') === 0;
 // `url` and `self.location.href` both carry no query in practice, but stripping
@@ -76,7 +90,10 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
+      // FILM_CACHE is exempt on purpose: it holds the 12 MB landing film, which
+      // does not change when the app does, and clearing it on every release would
+      // re-download that film for nothing.
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME && k !== FILM_CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -134,6 +151,29 @@ self.addEventListener('fetch', (event) => {
   //     cache-buster would also work but leaves a junk entry per probe, so the
   //     URL check is the honest fix. This is not dead code.
   if (isOwnScript(url)) return;
+
+  // 3b. The landing film: cache-first, in its own bucket.
+  //
+  //     ⚠ THE RANGE HEADER IS WHY THIS IS NOT BRANCH 3. A <video> asks for bytes
+  //     with `Range:`, and the Cache API matches on URL and method, not headers —
+  //     so the cached 200 answers a partial request. That is exactly what a server
+  //     that ignores Range does, and the media stack copes: the whole file is in
+  //     hand, so a seek is a slice of memory. `ignoreSearch` is for the cache-buster
+  //     landing.js does not use today, but would use the day the film is re-encoded.
+  //
+  //     It is here rather than in CACHE_NAME because the film outlives a release:
+  //     see FILM_CACHE above.
+  if (url.indexOf(self.location.origin + '/assets/films/') === 0) {
+    event.respondWith(
+      caches.open(FILM_CACHE).then(cache =>
+        cache.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req).then(resp => {
+          if (resp && resp.status === 200) cache.put(req, resp.clone()).catch(() => {});
+          return resp;
+        }))
+      )
+    );
+    return;
+  }
 
   // 3. Same-origin static assets: stale-while-revalidate — serve cached
   //    instantly (fast + offline) and refresh the cache in the background so

@@ -19,7 +19,7 @@
   html,body{height:100%;margin:0}
   body{background:var(--black);color:var(--ink);font-family:var(--sans);overflow:hidden;-webkit-font-smoothing:antialiased}
 
-  .hero{position:relative;height:100vh;height:100dvh;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0b0d0c}
+  .hero{position:relative;height:100vh;height:100dvh;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0b0d0c center/cover no-repeat}
   .hero-video{
     position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;
     opacity:0;transition:opacity 1s ease;
@@ -31,6 +31,12 @@
       linear-gradient(180deg, rgba(4,6,8,.78) 0%, rgba(4,6,8,.44) 30%, rgba(4,6,8,.42) 58%, rgba(4,6,8,.84) 100%),
       radial-gradient(80% 70% at 50% 45%, transparent 35%, rgba(0,0,0,.28) 100%);
   }
+
+  /* The films carry burned-in titles in the lower third; this band keeps them
+     from competing with our copy and the footer. Toggle with ?mask=0. */
+  .hero-mask{position:absolute;inset:0;z-index:2;pointer-events:none;display:none;
+    background:linear-gradient(180deg,transparent 50%,rgba(6,8,10,.34) 66%,rgba(6,8,10,.93) 78%,rgba(6,8,10,.965) 90%,rgba(6,8,10,.97) 100%)}
+  body.mask-on .hero-mask{display:block}
 
   .topbar{position:absolute;top:0;left:0;right:0;height:66px;padding:0 max(5.99vw,32px);display:flex;align-items:center;justify-content:space-between;z-index:5}
   .brand{font-size:15px;font-weight:600;letter-spacing:5.2px;color:var(--ink);text-decoration:none;text-shadow:0 1px 8px rgba(0,0,0,.45)}
@@ -44,6 +50,7 @@
     color:rgba(233,237,242,.6);background:transparent;border:1px solid rgba(233,237,242,.24);border-radius:3px}
   .pv-btn:hover{color:var(--ink);border-color:rgba(233,237,242,.5)}
   .pv-btn.on{background:var(--yellow);border-color:var(--yellow);color:#111;font-weight:600}
+  .pv-mask{width:auto;padding:0 6px;letter-spacing:.14em}
 
   .hero-copy{position:relative;z-index:4;width:100%;max-width:1540px;padding:0 24px;text-align:center;margin-top:10px}
   .hero-copy::before{
@@ -164,8 +171,9 @@
 <body>
 
 <main class="hero">
-  <video class="hero-video" id="hero-film" muted autoplay loop playsinline preload="auto"></video>
+  <video class="hero-video" id="hero-film" muted loop playsinline preload="none"></video>
   <div class="hero-overlay"></div>
+  <div class="hero-mask"></div>
 
   <div class="topbar">
     <a class="brand" href="#">I-PASSBOOK</a>
@@ -174,6 +182,7 @@
       <span class="pv-copy">Copy
         <button type="button" data-copy="a" class="pv-btn">A</button><button type="button" data-copy="b" class="pv-btn">B</button>
       </span>
+      <button type="button" class="pv-btn pv-mask" id="mask-btn" title="Mask the film's burned-in captions">Mask</button>
       <a href="landing-concepts.html#film" target="_top">Concepts</a>
     </div>
   </div>
@@ -219,12 +228,29 @@
 (function(){
   'use strict';
   var films = [
-    { key:'s100',  label:'SIGMA 100',    src:'../Product Videos/s100-the-enterprise-grade-powerhouse.mp4' },
-    { key:'s25g',  label:'SIGMA25G',      src:'../Product Videos/s25g_payload_versatility.mp4' },
-    { key:'s25pro',label:'SIGMA 25 PRO',  src:'../Product Videos/s25pro-next-gen-aerial-intelligence.mp4' }
+    { key:'s100',  label:'SIGMA 100',    mp4:'films/sigma100.mp4',   poster:'films/sigma100-poster.jpg' },
+    { key:'s25g',  label:'SIGMA25G',     mp4:'films/sigma25g.mp4',   poster:'films/sigma25g-poster.jpg' },
+    { key:'s25pro',label:'SIGMA 25 PRO', mp4:'films/sigma25pro.mp4', poster:'films/sigma25pro-poster.jpg' }
   ];
   var video = document.getElementById('hero-film');
   var filmName = document.getElementById('film-name');
+  var hero = document.querySelector('.hero');
+
+  // The caption mask: on by default, ?mask=0 turns it off.
+  var maskBtn = document.getElementById('mask-btn');
+  function setMask(on){
+    document.body.classList.toggle('mask-on', on);
+    maskBtn.classList.toggle('on', on);
+    try {
+      var u = new URL(location.href);
+      u.searchParams.set('mask', on ? '1' : '0');
+      history.replaceState(null, '', u);
+    } catch (e) { /* file:// */ }
+  }
+  var initMask = true;
+  try { initMask = (new URLSearchParams(location.search).get('mask') || '1') !== '0'; } catch (e) { initMask = true; }
+  setMask(initMask);
+  maskBtn.addEventListener('click', function(){ setMask(!document.body.classList.contains('mask-on')); });
 
   // Copy variants: A sets the approved line as the headline, B promotes the
   // promise and keeps the full product name as the eyebrow. ?copy=a|b.
@@ -264,10 +290,43 @@
 
   var pick = chooseFilm();
   filmName.textContent = pick.label;
+  // Poster first: the page has a finished picture before a single video byte.
+  // ?still=path holds a chosen frame under the copy, so a review can see the
+  // layout against any second of the film without scrubbing.
+  var still = '';
+  try { still = new URLSearchParams(location.search).get('still') || ''; } catch (e) { still = ''; }
+  hero.style.backgroundImage = 'url("' + (still || pick.poster) + '")';
+  video.setAttribute('poster', pick.poster);
+  if (still) { video.style.display = 'none'; }
+
+  // ?at=22 holds the film on one second, for reviewing a frame. Review only.
+  var seekTo = NaN;
+  try { seekTo = parseFloat(new URLSearchParams(location.search).get('at') || ''); } catch (e) { seekTo = NaN; }
+
   if (!reduce && !saveData) {
-    video.src = pick.src;
-    video.addEventListener('canplay', function(){ video.classList.add('is-ready'); }, { once:true });
-    video.play().catch(function(){ /* autoplay blocked: the gradient stays */ });
+    var startFilm = function(){
+      video.src = pick.mp4;
+      video.play().catch(function(){ /* autoplay blocked: the poster stays */ });
+    };
+    // Reveal only when a real frame is on screen, so the poster swap is invisible.
+    var reveal = function(){ video.classList.add('is-ready'); };
+    if (video.requestVideoFrameCallback) {
+      try { video.requestVideoFrameCallback(reveal); } catch (e) { reveal(); }
+    }
+    video.addEventListener('playing', reveal, { once:true });
+    video.addEventListener('error', function(){ video.classList.remove('is-ready'); }, { once:true });
+    if (!isNaN(seekTo) && seekTo >= 0) {
+      video.addEventListener('loadeddata', function(){
+        try { video.currentTime = seekTo; } catch (e) { /* ignore */ }
+        video.pause();
+        reveal();
+      }, { once:true });
+      startFilm();
+    } else if (window.requestIdleCallback) {
+      requestIdleCallback(startFilm, { timeout: 1200 });
+    } else {
+      setTimeout(startFilm, 200);
+    }
   }
 
   var toast = document.getElementById('toast'), timer = null;

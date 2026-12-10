@@ -38,7 +38,8 @@ Three static landing/login mockups for choosing the new front door. Indrones
 yellow/black, no Eigenspace branding. No production changes.
 
 - [Open the concepts switcher](landing-concepts.html) — A/B/C + the background-only stage in one frame.
-- [Product film landing](landing-product-video.html) — the INSPECT-style full-bleed landing: a random SIGMA 100 / SIGMA25G / SIGMA 25 PRO film behind the centred copy and the two login buttons. It plays the local `Product Videos/` masters (not in git — 95–248 MB each), so open it on a machine that has that folder; `?film=s100|s25g|s25pro` pins a film, `?copy=a|b` sets the copy variant (or use the **A / B** chip) and `?auth=employee|customer` opens a login panel.
+- [Product film landing](landing-product-video.html) - the INSPECT-style full-bleed landing: a random SIGMA 100 / SIGMA25G / SIGMA 25 PRO film behind the centred copy and the two login buttons. Poster first, then the film fades in on its first decoded frame; `?film=s100|s25g|s25pro` pins a film, `?copy=a|b` sets the copy variant (or use the **A / B** chip), `?mask=0` drops the caption mask, `?still=films/_frames/x.jpg` holds a chosen frame and `?auth=employee|customer` opens a login panel.
+- [Film lab](landing-films.html) - the three web encodes with their lengths and weights. Both pages play `docs/films/`, which is gitignored build output: `node tools/encode-films.mjs` rebuilds it from `Product Videos/` (also not in git). The masters are captioned product films - see the note at the bottom of the film lab.
 - [Clean background options](landing-background-options.html) — the earlier direction: current layout, logo above the login; **Grid + glow**, **Framed** and **Minimal**.
 - [A — Telemetry Black](landing-concept-a.html) — the deck's canvas.
 - [B — Editorial Split](landing-concept-b.html) — paper, black sign-in rail.

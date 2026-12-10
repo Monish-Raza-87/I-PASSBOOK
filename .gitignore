@@ -20,6 +20,10 @@ desktop.ini
 # files; the app only ever gets compressed web loops under assets/.
 Product Videos/
 
+# The web encodes made from them (docs/films — 10–32 MB each) and the frames
+# pulled for review. Build output: regenerate with tools/encode-films.mjs.
+docs/films/
+
 # Node (if added later)
 node_modules/
 

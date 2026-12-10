@@ -39,6 +39,7 @@ yellow/black, no Eigenspace branding. No production changes.
 
 - [Open the concepts switcher](landing-concepts.html) — A/B/C + the background-only stage in one frame.
 - [Stage 1 — Background only](landing-background-preview.html) — current layout, current logo, current intro film; only the ground is the dark canvas.
+- [Stage 1b — Background depth](landing-background-depth.html) — the same page with a layered, pointer-responsive ground: perspective floor, network, planes and spotlight.
 - [A — Telemetry Black](landing-concept-a.html) — the deck's canvas.
 - [B — Editorial Split](landing-concept-b.html) — paper, black sign-in rail.
 - [C — Yellow Field](landing-concept-c.html) — Indrones yellow, black doors.

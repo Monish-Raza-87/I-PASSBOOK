@@ -73,6 +73,7 @@ async function main() {
     ['b', 'landing-concept-b.html'],
     ['c', 'landing-concept-c.html'],
     ['bg', 'landing-background-preview.html'],
+    ['bg2', 'landing-background-depth.html'],
   ];
   for (const [name, file] of pages) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

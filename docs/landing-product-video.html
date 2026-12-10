@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I-PASSBOOK — Product film landing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --black:#0b0d0c; --ink:#e9edf2; --muted:#aab2ba; --dim:#7f8892;
+    --yellow:#ffc400; --yellow-hi:#ffd24d; --on-yellow:#111;
+    --line:rgba(233,237,242,.18);
+    --mono:"JetBrains Mono",ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+    --sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--black);color:var(--ink);font-family:var(--sans);overflow:hidden;-webkit-font-smoothing:antialiased}
+
+  .hero{position:relative;height:100vh;height:100dvh;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0b0d0c}
+  .hero-video{
+    position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;
+    opacity:0;transition:opacity 1s ease;
+  }
+  .hero-video.is-ready{opacity:1}
+  .hero-overlay{
+    position:absolute;inset:0;z-index:1;pointer-events:none;
+    background:
+      linear-gradient(180deg, rgba(4,6,8,.74) 0%, rgba(4,6,8,.30) 30%, rgba(4,6,8,.30) 58%, rgba(4,6,8,.82) 100%),
+      radial-gradient(80% 70% at 50% 45%, transparent 35%, rgba(0,0,0,.22) 100%);
+  }
+
+  .topbar{position:absolute;top:0;left:0;right:0;height:66px;padding:0 max(5.99vw,32px);display:flex;align-items:center;justify-content:space-between;z-index:5}
+  .brand{font-size:15px;font-weight:600;letter-spacing:5.2px;color:var(--ink);text-decoration:none;text-shadow:0 1px 8px rgba(0,0,0,.45)}
+  .brand::before{content:"";display:inline-block;width:7px;height:7px;background:var(--yellow);margin-right:10px;vertical-align:1px}
+  .preview{font-family:var(--mono);font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:rgba(233,237,242,.62);display:flex;align-items:center;gap:12px}
+  .preview a{color:rgba(233,237,242,.86);text-decoration:none}
+  .preview a:hover{color:var(--yellow)}
+  .preview b{color:var(--ink);font-weight:500}
+
+  .hero-copy{position:relative;z-index:4;width:100%;max-width:1540px;padding:0 24px;text-align:center;margin-top:10px}
+  .hero-copy::before{
+    content:"";position:absolute;left:50%;top:50%;width:min(980px,86vw);height:min(520px,64vh);
+    transform:translate(-50%,-50%);z-index:-1;pointer-events:none;
+    background:radial-gradient(closest-side, rgba(4,6,8,.38), rgba(4,6,8,.16) 58%, transparent 78%);
+    filter:blur(8px);
+  }
+  .eyebrow{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:2.7px;text-transform:uppercase;color:#aeb6be;margin:0 0 20px}
+  h1{font-size:clamp(47px,5.2vw,100px);line-height:1.03;letter-spacing:-.045em;font-weight:600;margin:0;color:#f4f6f8;text-shadow:0 2px 30px rgba(0,0,0,.32)}
+  .hero-copy>p{max-width:740px;margin:clamp(18px,2.4vw,28px) auto 0;font-size:clamp(15px,1.35vw,19px);line-height:1.65;color:#d9dde2;text-shadow:0 1px 18px rgba(0,0,0,.32)}
+  .actions{display:flex;gap:clamp(12px,1.5vw,18px);justify-content:center;align-items:center;margin-top:clamp(26px,3.2vw,38px);flex-wrap:wrap}
+  .button{
+    height:clamp(46px,4.6vw,52px);padding:0 clamp(20px,2.2vw,26px);display:inline-flex;align-items:center;justify-content:center;gap:12px;
+    border-radius:4px;text-decoration:none;font-family:var(--mono);font-size:clamp(11px,1vw,12px);font-weight:500;letter-spacing:1.1px;
+    text-transform:uppercase;white-space:nowrap;cursor:pointer;border:1px solid transparent;transition:background .2s ease,border-color .2s ease,transform .15s ease;
+  }
+  .button:active{transform:translateY(1px)}
+  .button .arr{font-family:var(--sans);font-size:15px;line-height:1;transform:translateY(-1px)}
+  .btn-employee{background:var(--yellow);color:var(--on-yellow);border-color:var(--yellow)}
+  .btn-employee:hover{background:var(--yellow-hi);border-color:var(--yellow-hi)}
+  .btn-customer{background:rgba(10,13,16,.18);color:var(--ink);border-color:rgba(233,237,242,.46);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .btn-customer:hover{background:rgba(233,237,242,.12);border-color:rgba(233,237,242,.72)}
+  .hero-copy .eyebrow,.hero-copy h1,.hero-copy>p,.hero-copy .actions{opacity:0;transform:translateY(12px);animation:rise .85s cubic-bezier(.16,1,.3,1) forwards}
+  .hero-copy .eyebrow{animation-delay:.12s}
+  .hero-copy h1{animation-delay:.22s}
+  .hero-copy>p{animation-delay:.38s}
+  .hero-copy .actions{animation-delay:.52s}
+  @keyframes rise{to{opacity:1;transform:translateY(0)}}
+
+  .bottom{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:24px;
+    padding:24px max(5.99vw,32px);font-family:var(--mono);font-size:11px;letter-spacing:1.3px;color:rgba(233,237,242,.62);
+    text-transform:uppercase}
+  .bottom .left{letter-spacing:1.6px}
+  .bottom .left b{color:var(--ink);font-weight:600}
+  .bottom .right{text-align:right;white-space:nowrap}
+
+  /* ── The auth panel, in the same glass language as the page ───────────── */
+  .modal{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:24px;
+    background:rgba(5,7,9,.58);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    opacity:0;pointer-events:none;transition:opacity .22s ease}
+  .modal.is-open{opacity:1;pointer-events:auto}
+  .card{width:100%;max-width:420px;background:#0e120ee0;background:rgba(14,18,20,.94);border:1px solid rgba(233,237,242,.14);
+    border-radius:16px;padding:26px 26px 24px;box-shadow:0 30px 90px rgba(0,0,0,.5);position:relative;
+    transform:translateY(10px) scale(.98);transition:transform .22s ease}
+  .modal.is-open .card{transform:translateY(0) scale(1)}
+  .close{position:absolute;top:12px;right:14px;width:32px;height:32px;border:0;background:transparent;color:rgba(233,237,242,.55);
+    font-size:20px;line-height:1;cursor:pointer;border-radius:6px}
+  .close:hover{background:rgba(233,237,242,.08);color:var(--ink)}
+  .card h2{font-size:21px;font-weight:600;letter-spacing:-.01em;margin:0 0 6px;color:#f3f5f7}
+  .card .sub{font-size:13px;line-height:1.55;color:rgba(233,237,242,.64);margin:0 0 18px;max-width:34ch}
+  .label{display:block;font-family:var(--mono);font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:rgba(233,237,242,.5);margin:11px 0 6px}
+  .input{width:100%;height:44px;background:rgba(233,237,242,.055);border:1px solid rgba(233,237,242,.14);border-radius:8px;
+    padding:0 12px;color:var(--ink);font-size:13.5px;outline:none}
+  .input::placeholder{color:rgba(233,237,242,.35)}
+  .input:focus{border-color:rgba(255,196,0,.7);box-shadow:0 0 0 3px rgba(255,196,0,.12)}
+  .card .btn{width:100%;border:0;border-radius:8px;padding:12px;font-size:12px;font-weight:700;cursor:pointer;background:var(--yellow);color:#111;margin-top:14px}
+  .card .btn:hover{background:var(--yellow-hi)}
+  .card .ghost{width:100%;border:1px solid rgba(233,237,242,.18);border-radius:8px;padding:11px;background:transparent;color:var(--ink);
+    font-size:11.5px;font-weight:500;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px}
+  .card .ghost:hover{background:rgba(233,237,242,.06)}
+  .card .or{display:flex;align-items:center;gap:9px;margin:12px 0 0;font-family:var(--mono);font-size:8px;letter-spacing:.14em;text-transform:uppercase;color:rgba(233,237,242,.35)}
+  .card .or::before,.card .or::after{content:"";height:1px;background:rgba(233,237,242,.12);flex:1}
+  .card .hint{font-size:10.5px;line-height:1.45;color:rgba(233,237,242,.42);margin:8px 0 0}
+  .card .foot{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:10.5px}
+  .card .foot a{color:rgba(233,237,242,.58);text-decoration:none}
+  .card .foot a:hover{color:var(--ink)}
+  .gdot{width:15px;height:15px;border-radius:50%;background:#fff;color:#111;display:inline-flex;align-items:center;justify-content:center;font-size:8px;font-weight:800}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(10px);opacity:0;pointer-events:none;
+    background:#f3f4ef;color:#111;border-radius:9px;padding:10px 15px;font-size:12px;font-weight:500;z-index:80;
+    box-shadow:0 12px 40px rgba(0,0,0,.35);transition:opacity .18s ease,transform .18s ease;max-width:90vw;text-align:center}
+  #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  @media (max-width:900px){
+    body{overflow:auto}
+    .hero{height:100svh;min-height:620px}
+    .hero-video{display:none}
+    .hero{background:
+      radial-gradient(900px 700px at 20% 0%, rgba(255,196,0,.16), transparent 60%),
+      linear-gradient(180deg,#0b0d0c,#11161b)}
+    .hero-overlay{background:linear-gradient(180deg,rgba(4,6,8,.45),rgba(4,6,8,.15) 40%,rgba(4,6,8,.7))}
+    .brand{font-size:13px;letter-spacing:3.6px}
+    .preview{display:none}
+    h1{font-size:clamp(40px,9vw,58px)}
+    .hero-copy>p{font-size:14.5px}
+    .actions{flex-direction:column;gap:10px}
+    .button{width:min(100%,320px)}
+    .bottom{flex-direction:column;align-items:flex-start;gap:7px;padding:18px 24px;font-size:9px;letter-spacing:1px}
+    .bottom .right{text-align:left;white-space:normal}
+  }
+  @media (max-width:900px) and (max-height:680px){
+    .hero{min-height:0;height:100svh}
+    h1{font-size:36px}
+    .hero-copy>p{display:none}
+  }
+  @media (prefers-reduced-motion: reduce){
+    .hero-video{display:none}
+    .hero{background:radial-gradient(900px 700px at 20% 0%, rgba(255,196,0,.16), transparent 60%),#0b0d0c}
+    .hero-copy .eyebrow,.hero-copy h1,.hero-copy>p,.hero-copy .actions{opacity:1!important;transform:none!important;animation:none!important}
+    *{transition:none!important}
+  }
+</style>
+</head>
+<body>
+
+<main class="hero">
+  <video class="hero-video" id="hero-film" muted autoplay loop playsinline preload="auto"></video>
+  <div class="hero-overlay"></div>
+
+  <div class="topbar">
+    <a class="brand" href="#">I-PASSBOOK</a>
+    <div class="preview">
+      <span>Preview · <b id="film-name">SIGMA 100</b></span>
+      <a href="landing-concepts.html#film" target="_top">Concepts</a>
+    </div>
+  </div>
+
+  <div class="hero-copy">
+    <p class="eyebrow">Indrones · After-sales</p>
+    <h1>One Record for<br>Every Drone Journey.</h1>
+    <p>I-PASSBOOK is the after-sales record for the SIGMA 100, SIGMA25G and SIGMA 25 PRO — every report, inspection, evidence file and dispatch, in one timeline.</p>
+    <div class="actions">
+      <button class="button btn-employee" type="button" data-auth="employee">Employee login <span class="arr" aria-hidden="true">→</span></button>
+      <button class="button btn-customer" type="button" data-auth="customer">Customer login <span class="arr" aria-hidden="true">→</span></button>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <span class="left"><b>INDRONES</b> AFTER SALES PORTAL</span>
+    <span class="right">© 2026 INDRONES SOLUTIONS PVT LTD. ALL RIGHTS RESERVED.</span>
+  </div>
+</main>
+
+<div class="modal" id="auth-modal" aria-hidden="true">
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <button class="close" type="button" id="auth-close" aria-label="Close">×</button>
+    <h2 id="auth-title">Employee login</h2>
+    <p class="sub" id="auth-sub">Use your Indrones account. A 6-digit code comes next.</p>
+    <div id="auth-fields"></div>
+    <p class="hint">No sign-up. Accounts are provisioned by the desk.</p>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  'use strict';
+  var films = [
+    { key:'s100',  label:'SIGMA 100',    src:'../Product Videos/s100-the-enterprise-grade-powerhouse.mp4' },
+    { key:'s25g',  label:'SIGMA25G',      src:'../Product Videos/s25g_payload_versatility.mp4' },
+    { key:'s25pro',label:'SIGMA 25 PRO',  src:'../Product Videos/s25pro-next-gen-aerial-intelligence.mp4' }
+  ];
+  var video = document.getElementById('hero-film');
+  var filmName = document.getElementById('film-name');
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var saveData = navigator.connection && navigator.connection.saveData;
+
+  function chooseFilm(){
+    var forced = '';
+    try { forced = new URLSearchParams(location.search).get('film') || ''; } catch (e) { forced = ''; }
+    if (forced) {
+      var hit = films.filter(function(f){ return f.key === forced; })[0];
+      if (hit) return hit;
+    }
+    var last = '';
+    try { last = localStorage.getItem('ipb_landing_film') || ''; } catch (e) { last = ''; }
+    var pool = films.filter(function(f){ return f.key !== last; });
+    if (!pool.length) pool = films;
+    var pick = pool[Math.floor(Math.random() * pool.length)];
+    try { localStorage.setItem('ipb_landing_film', pick.key); } catch (e) { /* private mode */ }
+    return pick;
+  }
+
+  var pick = chooseFilm();
+  filmName.textContent = pick.label;
+  if (!reduce && !saveData) {
+    video.src = pick.src;
+    video.addEventListener('canplay', function(){ video.classList.add('is-ready'); }, { once:true });
+    video.play().catch(function(){ /* autoplay blocked: the gradient stays */ });
+  }
+
+  var toast = document.getElementById('toast'), timer = null;
+  function say(msg){
+    toast.textContent = msg;
+    toast.classList.add('on');
+    clearTimeout(timer);
+    timer = setTimeout(function(){ toast.classList.remove('on'); }, 2600);
+  }
+
+  var modal = document.getElementById('auth-modal');
+  var title = document.getElementById('auth-title');
+  var sub = document.getElementById('auth-sub');
+  var fields = document.getElementById('auth-fields');
+
+  function formFor(kind){
+    if (kind === 'customer') {
+      title.textContent = 'Customer login';
+      sub.textContent = 'Use your company email. We will send a 6-digit code.';
+      fields.innerHTML =
+        '<label class="label" for="a-cust-email">Email</label>' +
+        '<input class="input" id="a-cust-email" type="email" placeholder="you@company.com" autocomplete="username">' +
+        '<button class="btn" type="button" data-demo>Continue</button>';
+    } else {
+      title.textContent = 'Employee login';
+      sub.textContent = 'Use your Indrones account. A 6-digit code comes next.';
+      fields.innerHTML =
+        '<label class="label" for="a-emp-email">Email</label>' +
+        '<input class="input" id="a-emp-email" type="email" placeholder="you@indrones.com" autocomplete="username">' +
+        '<label class="label" for="a-emp-pass">Password</label>' +
+        '<input class="input" id="a-emp-pass" type="password" placeholder="Your password" autocomplete="current-password">' +
+        '<button class="btn" type="button" data-demo>Continue</button>' +
+        '<div class="or">or</div>' +
+        '<button class="ghost" type="button" data-demo><span class="gdot" aria-hidden="true">G</span> Sign in with Google</button>' +
+        '<div class="foot"><a href="#" data-demo>Forgot password?</a><a href="#" data-demo>Use quick unlock</a></div>';
+    }
+    fields.querySelectorAll('[data-demo]').forEach(function(el){
+      el.addEventListener('click', function(e){
+        e.preventDefault();
+        say('Static preview — sign-in is not connected.');
+      });
+    });
+  }
+
+  document.querySelectorAll('[data-auth]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      formFor(btn.getAttribute('data-auth'));
+      modal.classList.add('is-open');
+      modal.setAttribute('aria-hidden','false');
+      var first = fields.querySelector('input');
+      if (first) setTimeout(function(){ first.focus(); }, 260);
+    });
+  });
+  function closeModal(){
+    modal.classList.remove('is-open');
+    modal.setAttribute('aria-hidden','true');
+  }
+  document.getElementById('auth-close').addEventListener('click', closeModal);
+  modal.addEventListener('click', function(e){ if (e.target === modal) closeModal(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeModal(); });
+
+  // Review convenience: ?auth=employee|customer opens the panel on load.
+  var preset = '';
+  try { preset = new URLSearchParams(location.search).get('auth') || ''; } catch (e) { preset = ''; }
+  if (preset === 'employee' || preset === 'customer') {
+    formFor(preset);
+    modal.classList.add('is-open');
+    modal.setAttribute('aria-hidden','false');
+  }
+})();
+</script>
+</body>
+</html>

@@ -38,7 +38,8 @@ Three static landing/login mockups for choosing the new front door. Indrones
 yellow/black, no Eigenspace branding. No production changes.
 
 - [Open the concepts switcher](landing-concepts.html) — A/B/C + the background-only stage in one frame.
-- [Clean background options](landing-background-options.html) — current layout, current logo and film, logo moved above the login; switch between **Grid + glow**, **Framed** and **Minimal**. No page scroll at desktop.
+- [Product film landing](landing-product-video.html) — the INSPECT-style full-bleed landing: a random SIGMA 100 / SIGMA25G / SIGMA 25 PRO film behind the centred copy and the two login buttons. It plays the local `Product Videos/` masters (not in git — 95–248 MB each), so open it on a machine that has that folder; `?film=s100|s25g|s25pro` pins a film and `?auth=employee|customer` opens a login panel.
+- [Clean background options](landing-background-options.html) — the earlier direction: current layout, logo above the login; **Grid + glow**, **Framed** and **Minimal**.
 - [A — Telemetry Black](landing-concept-a.html) — the deck's canvas.
 - [B — Editorial Split](landing-concept-b.html) — paper, black sign-in rail.
 - [C — Yellow Field](landing-concept-c.html) — Indrones yellow, black doors.

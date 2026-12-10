@@ -56,7 +56,8 @@
     <button class="tab on" type="button" data-c="a" role="tab" aria-selected="true" title="A — Telemetry Black">A · Black</button>
     <button class="tab" type="button" data-c="b" role="tab" aria-selected="false" title="B — Editorial Split">B · Split</button>
     <button class="tab" type="button" data-c="c" role="tab" aria-selected="false" title="C — Yellow Field">C · Yellow</button>
-    <button class="tab" type="button" data-c="clean" role="tab" aria-selected="false" title="Clean background options">Clean backgrounds</button>
+    <button class="tab" type="button" data-c="clean" role="tab" aria-selected="false" title="Clean background options">Clean</button>
+    <button class="tab" type="button" data-c="film" role="tab" aria-selected="false" title="Product film landing">Product film</button>
   </div>
   <div class="right">
     <span class="note">Static previews · no production changes</span>
@@ -75,13 +76,15 @@
     a: 'landing-concept-a.html',
     b: 'landing-concept-b.html',
     c: 'landing-concept-c.html',
-    clean: 'landing-background-options.html'
+    clean: 'landing-background-options.html',
+    film: 'landing-product-video.html'
   };
   var titles = {
     a: 'Landing concept A — Telemetry Black',
     b: 'Landing concept B — Editorial Split',
     c: 'Landing concept C — Yellow Field',
-    clean: 'Clean background options — grid, framed, minimal'
+    clean: 'Clean background options — grid, framed, minimal',
+    film: 'Product film landing — random SIGMA background'
   };
   var frame = document.getElementById('frame');
   var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));

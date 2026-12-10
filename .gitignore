@@ -16,6 +16,10 @@ desktop.ini
 .env
 .env.local
 
+# Working product films for the landing review. These are 95–248 MB source
+# files; the app only ever gets compressed web loops under assets/.
+Product Videos/
+
 # Node (if added later)
 node_modules/
 

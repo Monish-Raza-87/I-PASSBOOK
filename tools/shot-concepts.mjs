@@ -72,8 +72,7 @@ async function main() {
     ['a', 'landing-concept-a.html'],
     ['b', 'landing-concept-b.html'],
     ['c', 'landing-concept-c.html'],
-    ['bg', 'landing-background-preview.html'],
-    ['bg2', 'landing-background-depth.html'],
+    ['clean', 'landing-background-options.html'],
   ];
   for (const [name, file] of pages) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -88,6 +87,17 @@ async function main() {
       console.log(out);
     }
   }
+
+  // Desktop height check: the clean options page must not scroll.
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+  const clean = pathToFileURL(path.join(ROOT, 'docs', 'landing-background-options.html')).href + '?open=employee&bg=grid';
+  await cdp('Page.navigate', { url: clean });
+  await sleep(1200);
+  const m = await cdp('Runtime.evaluate', {
+    expression: 'JSON.stringify({scroll: document.documentElement.scrollHeight, inner: innerHeight})',
+    returnByValue: true
+  });
+  console.log('clean desktop metrics: ' + (m && m.result && m.result.result && m.result.result.value));
 }
 
 main().catch(e => { console.error(e.message || e); process.exitCode = 1; }).finally(() => {

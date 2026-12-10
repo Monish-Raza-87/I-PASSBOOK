@@ -56,8 +56,7 @@
     <button class="tab on" type="button" data-c="a" role="tab" aria-selected="true" title="A — Telemetry Black">A · Black</button>
     <button class="tab" type="button" data-c="b" role="tab" aria-selected="false" title="B — Editorial Split">B · Split</button>
     <button class="tab" type="button" data-c="c" role="tab" aria-selected="false" title="C — Yellow Field">C · Yellow</button>
-    <button class="tab" type="button" data-c="bg" role="tab" aria-selected="false" title="Stage 1 — Background only">Stage 1</button>
-    <button class="tab" type="button" data-c="bg2" role="tab" aria-selected="false" title="Stage 1b — Background depth">Stage 1b</button>
+    <button class="tab" type="button" data-c="clean" role="tab" aria-selected="false" title="Clean background options">Clean backgrounds</button>
   </div>
   <div class="right">
     <span class="note">Static previews · no production changes</span>
@@ -76,15 +75,13 @@
     a: 'landing-concept-a.html',
     b: 'landing-concept-b.html',
     c: 'landing-concept-c.html',
-    bg: 'landing-background-preview.html',
-    bg2: 'landing-background-depth.html'
+    clean: 'landing-background-options.html'
   };
   var titles = {
     a: 'Landing concept A — Telemetry Black',
     b: 'Landing concept B — Editorial Split',
     c: 'Landing concept C — Yellow Field',
-    bg: 'Stage 1 — background only, current layout',
-    bg2: 'Stage 1b — background depth, current layout'
+    clean: 'Clean background options — grid, framed, minimal'
   };
   var frame = document.getElementById('frame');
   var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));

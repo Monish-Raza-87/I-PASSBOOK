@@ -35,7 +35,7 @@
   /* The films carry burned-in titles in the lower third; this band keeps them
      from competing with our copy and the footer. Toggle with ?mask=0. */
   .hero-mask{position:absolute;inset:0;z-index:2;pointer-events:none;display:none;
-    background:linear-gradient(180deg,transparent 50%,rgba(6,8,10,.34) 66%,rgba(6,8,10,.93) 78%,rgba(6,8,10,.965) 90%,rgba(6,8,10,.97) 100%)}
+    background:linear-gradient(180deg,transparent 52%,rgba(6,8,10,.40) 66%,rgba(6,8,10,.90) 74%,rgba(6,8,10,.985) 80%,rgba(6,8,10,.992) 100%)}
   body.mask-on .hero-mask{display:block}
 
   .topbar{position:absolute;top:0;left:0;right:0;height:66px;padding:0 max(5.99vw,32px);display:flex;align-items:center;justify-content:space-between;z-index:5}
@@ -61,36 +61,32 @@
   }
   .eyebrow{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:2.7px;text-transform:uppercase;color:#aeb6be;margin:0 0 20px}
   h1{font-size:clamp(47px,5.2vw,100px);line-height:1.03;letter-spacing:-.045em;font-weight:600;margin:0;color:#f4f6f8;text-shadow:0 2px 30px rgba(0,0,0,.32)}
-  .hero-copy .variant>p{max-width:740px;margin:clamp(18px,2.4vw,28px) auto 0;font-size:clamp(15px,1.35vw,19px);line-height:1.65;color:#d9dde2;text-shadow:0 1px 18px rgba(0,0,0,.32)}
   .actions{display:flex;gap:clamp(12px,1.5vw,18px);justify-content:center;align-items:center;margin-top:clamp(26px,3.2vw,38px);flex-wrap:wrap}
+  /* Both doors are the same weight: transparent until you reach for one. */
   .button{
     height:clamp(46px,4.6vw,52px);padding:0 clamp(20px,2.2vw,26px);display:inline-flex;align-items:center;justify-content:center;gap:12px;
     border-radius:4px;text-decoration:none;font-family:var(--mono);font-size:clamp(11px,1vw,12px);font-weight:500;letter-spacing:1.1px;
-    text-transform:uppercase;white-space:nowrap;cursor:pointer;border:1px solid transparent;transition:background .2s ease,border-color .2s ease,transform .15s ease;
+    text-transform:uppercase;white-space:nowrap;cursor:pointer;color:var(--ink);
+    background:rgba(8,11,14,.16);border:1px solid rgba(233,237,242,.44);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    transition:background .18s ease,border-color .18s ease,color .18s ease,transform .15s ease;
   }
   .button:active{transform:translateY(1px)}
   .button .arr{font-family:var(--sans);font-size:15px;line-height:1;transform:translateY(-1px)}
-  .btn-employee{background:var(--yellow);color:var(--on-yellow);border-color:var(--yellow)}
-  .btn-employee:hover{background:var(--yellow-hi);border-color:var(--yellow-hi)}
-  .btn-customer{background:rgba(10,13,16,.18);color:var(--ink);border-color:rgba(233,237,242,.46);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-  .btn-customer:hover{background:rgba(233,237,242,.12);border-color:rgba(233,237,242,.72)}
-  /* ── Two ways to set the approved copy ─────────────────────────────────── */
-  .variant{display:none}
-  body.v-a .variant[data-v="a"],body.v-b .variant[data-v="b"]{display:block}
+  .button:hover,.button:focus-visible{background:var(--yellow);border-color:var(--yellow);color:var(--on-yellow);outline:none}
+  .button:focus-visible{box-shadow:0 0 0 3px rgba(255,196,0,.28)}
+  /* ── The approved copy, set for the film ───────────────────────────────── */
   .eyebrow.long{font-size:10.5px;letter-spacing:2.2px;line-height:1.7;max-width:760px;margin:0 auto 22px;color:#b8c0c8}
   .eyebrow.long i{color:rgba(233,237,242,.5);font-style:normal}
   h1.title{font-size:clamp(30px,3.4vw,50px);line-height:1.14;letter-spacing:-.025em;text-transform:none;max-width:34ch;margin:0 auto}
-  body.v-a h1.title{max-width:20ch}
-  body.v-a .variant>p{max-width:64ch;font-size:clamp(14px,1.2vw,17px);color:#d2d7dc}
-  .trio{font-family:var(--mono);font-size:clamp(9.5px,.92vw,11.5px);letter-spacing:2.2px;text-transform:uppercase;
-    color:#c2cad2;max-width:62ch;margin:clamp(18px,2.2vw,24px) auto 0;text-shadow:0 1px 18px rgba(0,0,0,.4)}
-  .trio span{white-space:nowrap}
-  .trio em{font-style:normal;color:rgba(233,237,242,.38);margin:0 .5em}
+  .trio{font-family:var(--mono);font-size:clamp(9.5px,.92vw,12px);letter-spacing:1.5px;text-transform:none;white-space:nowrap;
+    color:rgba(233,237,242,.72);margin:clamp(18px,2.2vw,24px) auto 0;text-shadow:0 1px 18px rgba(0,0,0,.4)}
+  .trio strong{color:var(--yellow);font-weight:600}
+  .trio em{font-style:normal;color:rgba(233,237,242,.42);margin:0 .55em}
 
-  .hero-copy .eyebrow,.hero-copy h1,.hero-copy .variant>p,.hero-copy .trio,.hero-copy .actions{opacity:0;transform:translateY(12px);animation:rise .85s cubic-bezier(.16,1,.3,1) forwards}
+  .hero-copy .eyebrow,.hero-copy h1,.hero-copy .trio,.hero-copy .actions{opacity:0;transform:translateY(12px);animation:rise .85s cubic-bezier(.16,1,.3,1) forwards}
   .hero-copy .eyebrow{animation-delay:.12s}
   .hero-copy h1{animation-delay:.22s}
-  .hero-copy .variant>p{animation-delay:.38s}
   .hero-copy .trio{animation-delay:.46s}
   .hero-copy .actions{animation-delay:.52s}
   @keyframes rise{to{opacity:1;transform:translateY(0)}}
@@ -149,8 +145,8 @@
     .brand{font-size:13px;letter-spacing:3.6px}
     .preview{display:none}
     h1{font-size:clamp(40px,9vw,58px)}
-    .hero-copy .variant>p{font-size:14.5px}
     .actions{flex-direction:column;gap:10px}
+    .trio{white-space:normal;letter-spacing:1.2px;line-height:1.9}
     .button{width:min(100%,320px)}
     .bottom{flex-direction:column;align-items:flex-start;gap:7px;padding:18px 24px;font-size:9px;letter-spacing:1px}
     .bottom .right{text-align:left;white-space:normal}
@@ -158,12 +154,11 @@
   @media (max-width:900px) and (max-height:680px){
     .hero{min-height:0;height:100svh}
     h1{font-size:36px}
-    .hero-copy .variant>p{display:none}
   }
   @media (prefers-reduced-motion: reduce){
     .hero-video{display:none}
     .hero{background:radial-gradient(900px 700px at 20% 0%, rgba(255,196,0,.16), transparent 60%),#0b0d0c}
-    .hero-copy .eyebrow,.hero-copy h1,.hero-copy .variant>p,.hero-copy .actions{opacity:1!important;transform:none!important;animation:none!important}
+    .hero-copy .eyebrow,.hero-copy h1,.hero-copy .actions{opacity:1!important;transform:none!important;animation:none!important}
     *{transition:none!important}
   }
 </style>
@@ -178,31 +173,20 @@
   <div class="topbar">
     <a class="brand" href="#">I-PASSBOOK</a>
     <div class="preview">
-      <span>Preview · <b id="film-name">SIGMA 100</b></span>
-      <span class="pv-copy">Copy
-        <button type="button" data-copy="a" class="pv-btn">A</button><button type="button" data-copy="b" class="pv-btn">B</button>
-      </span>
+      <span>Preview · <b>SIGMA 100</b></span>
       <button type="button" class="pv-btn pv-mask" id="mask-btn" title="Mask the film's burned-in captions">Mask</button>
       <a href="landing-concepts.html#film" target="_top">Concepts</a>
     </div>
   </div>
 
   <div class="hero-copy">
-    <div class="variant" data-v="a">
-      <p class="eyebrow">Indrones · After sales</p>
-      <h1 class="title">I-PASSBOOK: Indrones product after sales service book</h1>
-      <p>Everything related to your after sales journey with Indrones, all in one place. Support simplified. Support centralised. Support intelligentized.</p>
-    </div>
-
-    <div class="variant" data-v="b">
-      <p class="eyebrow long">I-PASSBOOK <i>—</i> Indrones product after sales service book</p>
-      <h1 class="title">Everything related to your after sales journey with Indrones, all in one place.</h1>
-      <p class="trio"><span>Support simplified</span><em>·</em><span>Support centralised</span><em>·</em><span>Support intelligentized</span></p>
-    </div>
+    <p class="eyebrow long">I-PASSBOOK <i>—</i> Indrones product after sales service book</p>
+    <h1 class="title">Everything related to your after sales journey with Indrones, all in one place.</h1>
+    <p class="trio"><span>Support</span> <strong>Simplified</strong><em>·</em><span>Support</span> <strong>Centralised</strong><em>·</em><span>Support</span> <strong>Intelligentised</strong></p>
 
     <div class="actions">
-      <button class="button btn-employee" type="button" data-auth="employee">Employee login <span class="arr" aria-hidden="true">→</span></button>
-      <button class="button btn-customer" type="button" data-auth="customer">Customer login <span class="arr" aria-hidden="true">→</span></button>
+      <button class="button" type="button" data-auth="employee">Employee login <span class="arr" aria-hidden="true">→</span></button>
+      <button class="button" type="button" data-auth="customer">Customer login <span class="arr" aria-hidden="true">→</span></button>
     </div>
   </div>
 
@@ -227,13 +211,10 @@
 <script>
 (function(){
   'use strict';
-  var films = [
-    { key:'s100',  label:'SIGMA 100',    mp4:'films/sigma100.mp4',   poster:'films/sigma100-poster.jpg' },
-    { key:'s25g',  label:'SIGMA25G',     mp4:'films/sigma25g.mp4',   poster:'films/sigma25g-poster.jpg' },
-    { key:'s25pro',label:'SIGMA 25 PRO', mp4:'films/sigma25pro.mp4', poster:'films/sigma25pro-poster.jpg' }
-  ];
+  // One film. The other two cuts carry burned-in captions that fight the copy,
+  // so the landing stays on the SIGMA 100.
+  var film = { mp4: 'films/sigma100.mp4', poster: 'films/sigma100-poster.jpg' };
   var video = document.getElementById('hero-film');
-  var filmName = document.getElementById('film-name');
   var hero = document.querySelector('.hero');
 
   // The caption mask: on by default, ?mask=0 turns it off.
@@ -252,51 +233,16 @@
   setMask(initMask);
   maskBtn.addEventListener('click', function(){ setMask(!document.body.classList.contains('mask-on')); });
 
-  // Copy variants: A sets the approved line as the headline, B promotes the
-  // promise and keeps the full product name as the eyebrow. ?copy=a|b.
-  var copyBtns = Array.prototype.slice.call(document.querySelectorAll('[data-copy]'));
-  function setCopy(v){
-    document.body.className = document.body.className.replace(/\bv-[ab]\b/g, '').replace(/\s+/g, ' ').trim();
-    document.body.classList.add('v-' + v);
-    copyBtns.forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-copy') === v); });
-    try {
-      var u = new URL(location.href);
-      u.searchParams.set('copy', v);
-      history.replaceState(null, '', u);
-    } catch (e) { /* file:// in some browsers */ }
-  }
-  copyBtns.forEach(function(b){ b.addEventListener('click', function(){ setCopy(b.getAttribute('data-copy')); }); });
-  var initCopy = 'b';
-  try { initCopy = (new URLSearchParams(location.search).get('copy') || 'b').toLowerCase(); } catch (e) { initCopy = 'b'; }
-  setCopy(initCopy === 'a' ? 'a' : 'b');
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var saveData = navigator.connection && navigator.connection.saveData;
 
-  function chooseFilm(){
-    var forced = '';
-    try { forced = new URLSearchParams(location.search).get('film') || ''; } catch (e) { forced = ''; }
-    if (forced) {
-      var hit = films.filter(function(f){ return f.key === forced; })[0];
-      if (hit) return hit;
-    }
-    var last = '';
-    try { last = localStorage.getItem('ipb_landing_film') || ''; } catch (e) { last = ''; }
-    var pool = films.filter(function(f){ return f.key !== last; });
-    if (!pool.length) pool = films;
-    var pick = pool[Math.floor(Math.random() * pool.length)];
-    try { localStorage.setItem('ipb_landing_film', pick.key); } catch (e) { /* private mode */ }
-    return pick;
-  }
-
-  var pick = chooseFilm();
-  filmName.textContent = pick.label;
   // Poster first: the page has a finished picture before a single video byte.
   // ?still=path holds a chosen frame under the copy, so a review can see the
   // layout against any second of the film without scrubbing.
   var still = '';
   try { still = new URLSearchParams(location.search).get('still') || ''; } catch (e) { still = ''; }
-  hero.style.backgroundImage = 'url("' + (still || pick.poster) + '")';
-  video.setAttribute('poster', pick.poster);
+  hero.style.backgroundImage = 'url("' + (still || film.poster) + '")';
+  video.setAttribute('poster', film.poster);
   if (still) { video.style.display = 'none'; }
 
   // ?at=22 holds the film on one second, for reviewing a frame. Review only.
@@ -305,7 +251,7 @@
 
   if (!reduce && !saveData) {
     var startFilm = function(){
-      video.src = pick.mp4;
+      video.src = film.mp4;
       video.play().catch(function(){ /* autoplay blocked: the poster stays */ });
     };
     // Reveal only when a real frame is on screen, so the poster swap is invisible.

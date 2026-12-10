@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>I-PASSBOOK — film lab</title>
+<title>I-PASSBOOK — the film</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -19,55 +19,37 @@
   .lede b{color:var(--ink);font-weight:500}
   .spec{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:#7e8790;margin:18px 0 0;line-height:2}
   .spec span{color:#c9d0d7}
-  .cards{display:grid;gap:26px;margin-top:38px}
-  .card{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#0e1214}
-  .card video{display:block;width:100%;aspect-ratio:16/9;background:#000;object-fit:cover}
+  .card{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#0e1214;margin-top:34px}
+  .card video{display:block;width:100%;aspect-ratio:16/9;background:#000}
   .meta{display:flex;align-items:baseline;justify-content:space-between;gap:18px;padding:14px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
   .name{font-size:14px;font-weight:600;letter-spacing:.06em}
   .stats{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;color:#8d959d;display:flex;gap:16px;flex-wrap:wrap}
   .stats b{color:var(--ink);font-weight:500}
   .note{margin-top:34px;border-left:2px solid var(--yellow);padding:2px 0 2px 16px;color:#aeb6bd;font-size:13.5px;line-height:1.7;max-width:78ch}
   .note b{color:var(--ink)}
-  a{color:var(--ink)}
   .back{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#8d959d;text-decoration:none}
   .back:hover{color:var(--yellow)}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <p class="kicker">Film lab · web encodes</p>
-  <h1>The three films, ready for the landing</h1>
-  <p class="lede">Full length, audio removed, 1080p, <b>~2.4 Mbps</b> H.264 High — the same cut you exported, about a tenth of the master's weight. Each card is the file the page would actually fetch, so what plays here is what ships.</p>
+  <p class="kicker">The film · web encode</p>
+  <h1>SIGMA 100, ready for the landing</h1>
+  <p class="lede">Full length, audio removed, 1080p, <b>~2.5 Mbps</b> H.264 High — the same cut you exported, a twelfth of the master's weight. What plays here is the file the page fetches.</p>
   <p class="spec">
     codec <span>h264 high, yuv420p, 30 fps</span> · audio <span>none</span> · faststart <span>yes</span> · gop <span>60, closed</span><br>
-    source <span>1920×1080, ~19 Mbps, 95–248 MB</span> · encode <span>crf 25, maxrate 2600k</span>
+    master <span>1920×1080, 19 Mbps, 94.6 MB</span> · encode <span>crf 25, maxrate 2600k</span>
   </p>
 
-  <div class="cards">
-    <div class="card">
-      <video src="films/sigma100.mp4" poster="films/sigma100-poster.jpg" controls muted loop playsinline preload="metadata"></video>
-      <div class="meta">
-        <span class="name">SIGMA 100</span>
-        <span class="stats"><span>0:41</span><span><b>12.3</b> MB</span><span>2.5 Mbps</span><span>was <b>94.6</b> MB</span></span>
-      </div>
-    </div>
-    <div class="card">
-      <video src="films/sigma25g.mp4" poster="films/sigma25g-poster.jpg" controls muted loop playsinline preload="metadata"></video>
-      <div class="meta">
-        <span class="name">SIGMA25G</span>
-        <span class="stats"><span>0:42</span><span><b>9.8</b> MB</span><span>1.9 Mbps</span><span>was <b>98</b> MB</span></span>
-      </div>
-    </div>
-    <div class="card">
-      <video src="films/sigma25pro.mp4" poster="films/sigma25pro-poster.jpg" controls muted loop playsinline preload="metadata"></video>
-      <div class="meta">
-        <span class="name">SIGMA 25 PRO</span>
-        <span class="stats"><span>1:48</span><span><b>32.0</b> MB</span><span>2.4 Mbps</span><span>was <b>248</b> MB</span></span>
-      </div>
+  <div class="card">
+    <video src="films/sigma100.mp4" poster="films/sigma100-poster.jpg" controls muted loop playsinline preload="metadata"></video>
+    <div class="meta">
+      <span class="name">SIGMA 100</span>
+      <span class="stats"><span>0:41</span><span><b>12.3</b> MB</span><span>2.5 Mbps</span><span>was <b>94.6</b> MB</span></span>
     </div>
   </div>
 
-  <p class="note"><b>The one thing to look at:</b> every shot in these cuts carries a yellow-bar title and a two-line description in the lower third, plus the logo bug top-right. Behind centred copy that is a second layer of text fighting the first. The preview masks that band with a gradient so you can see the layout hold; the clean fix is the same timeline exported with the overlays off.</p>
+  <p class="note"><b>Head up:</b> this cut has a yellow-bar title and description in the lower third on every shot, plus the logo bug top-right. On the landing that band is masked — the preview's <b>Mask</b> chip shows the difference. A text-free export of the same timeline would let the footage run unmasked.</p>
   <p style="margin-top:26px"><a class="back" href="landing-product-video.html">← Back to the landing preview</a></p>
 </div>
 </body>

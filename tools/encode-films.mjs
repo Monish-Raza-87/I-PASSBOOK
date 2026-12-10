@@ -1,14 +1,16 @@
-// Encode the three product films for the landing background.
+// Encode the SIGMA 100 film for the landing background.
 //
 //   node tools/encode-films.mjs
 //
-// Reads the masters from Product Videos/ (not in git — 95–248 MB each) and
-// writes the web loops + poster frames the landing page fetches:
+// Reads the master from Product Videos/ (not in git — 95 MB) and writes the web
+// loop + poster frame the landing page fetches:
 //
-//   docs/films/sigma100.mp4    12.3 MB   0:41
-//   docs/films/sigma25g.mp4     9.8 MB   0:42
-//   docs/films/sigma25pro.mp4  32.0 MB   1:48
-//   docs/films/<name>-poster.jpg        (frame 0, 1440 wide, ~20–125 KB)
+//   docs/films/sigma100.mp4         12.3 MB   0:41
+//   docs/films/sigma100-poster.jpg   125 KB   (frame 0, 1440 wide)
+//
+// Only this cut is used. The other two SIGMA films carry burned-in captions on
+// every shot, which fight the centred copy; if they are ever wanted, add them
+// back to FILMS below.
 //
 // Settings and why:
 //   -an              the films are silent backgrounds; the masters carry an
@@ -36,9 +38,7 @@ const SRC = path.join(ROOT, 'Product Videos');
 const OUT = path.join(ROOT, 'docs', 'films');
 
 const FILMS = [
-  { src: 's100-the-enterprise-grade-powerhouse.mp4', out: 'sigma100' },
-  { src: 's25g_payload_versatility.mp4', out: 'sigma25g' },
-  { src: 's25pro-next-gen-aerial-intelligence.mp4', out: 'sigma25pro' }
+  { src: 's100-the-enterprise-grade-powerhouse.mp4', out: 'sigma100' }
 ];
 
 function ffmpeg(args) {

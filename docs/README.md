@@ -45,6 +45,20 @@ yellow/black, no Eigenspace branding. No production changes.
 - [B — Editorial Split](landing-concept-b.html) — paper, black sign-in rail.
 - [C — Yellow Field](landing-concept-c.html) — Indrones yellow, black doors.
 
+### Login on film — four options (review only, 2026-12-11)
+
+The film landing's doors currently hand off to the old split sign-in. These four
+pages keep the SIGMA 100 film and carry the whole auth surface on it — role tabs,
+email, the 6-digit step, password fallback, Google, quick unlock, language and the
+fine print — so the shell can be chosen before any production change. Each page has
+the 1–4 switcher; `?open=employee` or `?open=customer` opens a door directly. The
+forms are mocked: nothing is sent, and "Verify" only raises a toast.
+
+- [1 — Right-hand rail](landing-login-1-rail.html) — the film stays full-bleed; a frosted panel slides in from the right. Phones get the same panel as a bottom sheet.
+- [2 — Centre-stage card](landing-login-2-spotlight.html) — the film dims behind a centred glass card.
+- [3 — Expanding door](landing-login-3-morph.html) — the card grows under the headline, and the supporting lines step aside.
+- [4 — Split stage](landing-login-4-split.html) — the film contracts left; a full-height auth rail opens on the right.
+
 ---
 
 ## One-Liner Summary

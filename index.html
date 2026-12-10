@@ -33,6 +33,11 @@
        converts and what it deliberately leaves alone. -->
   <link rel="stylesheet" href="industrial.css" />
 
+  <!-- The film landing. Loaded after industrial.css because it owns one layer
+       that sits above the sign-in screen, and that layer is not part of the app's
+       look — it is a photograph with type on it. See landing.css's header. -->
+  <link rel="stylesheet" href="landing.css" />
+
   <!-- The TAB is the clean mark, not the tile. icon-192.png is the framed Option A
        lockup with its telemetry grid, which is right on a home screen at 180/512 and
        is a smudge at 16 — it was the tab icon until 2026-10-10, and the owner had
@@ -130,7 +135,7 @@
     })();
   </script>
 </head>
-<body>
+<body class="landing-film">
 
   <!-- ========== THE GOOGLE RETURN: WAIT SCREEN ========== -->
   <!-- Up while the one-time code the door handed back is exchanged for a session.
@@ -728,6 +733,69 @@
       <p class="app-credit">Made with <span class="credit-heart" aria-label="love">&hearts;</span> by Mr. Raza For Indrones<span class="credit-dot">&middot;</span><span class="app-version"></span></p>
 
     </div><!-- /.auth-main -->
+
+    <!-- ========== THE FILM LANDING ========== -->
+    <!-- The screen in front of everything above it. One product film, one column of
+         words, two doors — the shape of indrones.com/inspect, which the owner asked
+         for on 2026-12-10.
+
+         IT IS A LAYER, NOT A SCREEN. The sign-in screen it covers is untouched and
+         still there: pressing either button here clicks that screen's own door bar
+         (see landing.js) and then hands the screen back. So the two doors, both
+         forms, the code step, the language picker, the terms line and the WhatsApp
+         corner are all exactly as they were, and none of them needed re-testing.
+
+         THE FILM IS THE SIGMA 100 CUT and nothing else. The other two SIGMA films
+         were built and then dropped: every shot in all three carries a burned-in
+         title and description in the lower third, and behind centred copy that is a
+         second layer of text. The SIGMA 100 is the one the owner chose, so `.lf-mask`
+         takes that band to near-black and the copy stays the only words on screen.
+
+         `data-src` AND NOT `src`: with no src there is nothing to preload, and the
+         element asks for its 12 MB only once landing.js gives it one on idle. The
+         poster below is frame 0 of that same film, painted by CSS, so the first
+         picture is on screen before any of it is fetched. See landing.css. -->
+    <div id="landing-film" data-poster="assets/films/sigma100-poster.jpg">
+      <video id="landing-film-video" class="lf-video" muted loop playsinline preload="none"
+             data-src="assets/films/sigma100.mp4"></video>
+      <div class="lf-overlay" aria-hidden="true"></div>
+      <div class="lf-mask" aria-hidden="true"></div>
+
+      <div class="lf-top">
+        <!-- The mark and the name only. The wordmark is not a link on this screen:
+             the page a person is already on is the last place a logo should point. -->
+        <span class="lf-brand">I-PASSBOOK</span>
+        <a class="lf-help" href="faq.html">Help &amp; FAQ</a>
+      </div>
+
+      <div class="lf-copy">
+        <p class="lf-eyebrow">I-PASSBOOK <i>&mdash;</i> Indrones product after sales service book</p>
+        <h1 class="lf-title">Everything related to your after sales journey with Indrones, all in one place.</h1>
+        <p class="lf-trio"><span>Support</span> <strong>Simplified</strong><em>&middot;</em><span>Support</span> <strong>Centralised</strong><em>&middot;</em><span>Support</span> <strong>Intelligentised</strong></p>
+
+        <div class="lf-actions">
+          <!-- A real button each: pressing one opens the door it names. The door it
+               opens is the same one its bar opens, so a keyboard user meets one
+               control per door, not two ways to the same form. -->
+          <button type="button" class="lf-btn" id="lf-employee">Employee login <span class="arr" aria-hidden="true">&rarr;</span></button>
+          <button type="button" class="lf-btn" id="lf-customer">Customer login <span class="arr" aria-hidden="true">&rarr;</span></button>
+        </div>
+      </div>
+
+      <div class="lf-bottom">
+        <div class="lf-foot-left">
+          <span class="lf-portal"><b>INDRONES</b> AFTER SALES PORTAL</span>
+          <!-- The credit is on the landing screen on purpose (see the note on its
+               twin in .auth-main): this is the one screen everybody sees. -->
+          <span class="lf-credit">Made with <span class="credit-heart" aria-label="love">&hearts;</span> by Mr. Raza For Indrones<span class="credit-dot">&middot;</span><span class="app-version"></span></span>
+        </div>
+        <span class="lf-legal">&copy; 2026 INDRONES SOLUTIONS PVT LTD. ALL RIGHTS RESERVED.</span>
+      </div>
+    </div>
+
+    <!-- The route back to the film once a door is taken: the sign-in screen it
+         reveals has never had one, because it never needed one until now. -->
+    <button type="button" id="lf-back">&larr; I-PASSBOOK</button>
 
   </div>
 
@@ -1692,6 +1760,11 @@
 <script src="pwa.js"></script>
 <script src="photo.js"></script>
 <script src="app.js"></script>
+<!-- The film landing: the layer's own film and its two buttons, on top of the
+     sign-in screen app.js has already wired. Loaded after app.js because it
+     clicks app.js's own door bars rather than re-implementing them, and it
+     changes nothing if the layer is absent. -->
+<script src="landing.js"></script>
   <script>
     // Register the service worker so the app is installable + offline-capable on
     // phones. The SW never caches the Apps Script backend (live data stays live).

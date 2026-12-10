@@ -74,6 +74,11 @@ const SERVED = [
   'index.html',
   'industrial.css',
   'inspector.html',
+  // The film landing: its layer, its two buttons, and the film itself.
+  'landing.css',
+  'landing.js',
+  'assets/films/sigma100.mp4',
+  'assets/films/sigma100-poster.jpg',
   'manifest.json',
   'palette.css',
   'plan.html',

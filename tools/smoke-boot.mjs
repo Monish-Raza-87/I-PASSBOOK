@@ -500,6 +500,9 @@ const INTRO_DRIVER = `<script>
     var app = document.getElementById('app-container');
     var res = performance.getEntriesByType('resource') || [];
     var mp4 = res.filter(function (e) { return /brand-intro\\.mp4/.test(e.name); });
+    // The film landing's own film, which is what replaced the intro on this screen.
+    var film = document.getElementById('landing-film-video');
+    var filmRes = res.filter(function (e) { return /assets\\/films\\//.test(e.name); });
     report({
       done: true,
       brandAtStart: brandAtStart,
@@ -511,6 +514,10 @@ const INTRO_DRIVER = `<script>
       videoReadyState: v ? v.readyState : null,
       videoErrorCode: v && v.error ? v.error.code : null,
       mp4Requests: mp4.length,
+      filmSrc: film ? (film.getAttribute('src') || '') : null,
+      filmReadyState: film ? film.readyState : null,
+      filmRevealed: film ? film.classList.contains('is-ready') : null,
+      filmRequests: filmRes.length,
       introKey: (function () { try { return localStorage.getItem('ipb_intro_ver'); } catch (e) { return 'blocked'; } })(),
       appVersion: (function () { var el = document.querySelector('.app-version'); return el ? String(el.textContent || '').trim() : null; })(),
       warmPings: window.__warmPings || 0,
@@ -931,7 +938,7 @@ if (probe && !probe.error) {
 }
 
 // ── Phase 4: the intro plays once per device ──────────────────────────────────
-head('the intro video plays on the way to sign-in, and only a signed-in device skips it');
+head('the film landing replaces the intro: one film per screen, and never two');
 
 function waitForProbe(before, ms) {
   return new Promise(res => {
@@ -1005,17 +1012,26 @@ if (firstIntro) {
   // before `load` fired, so this is the markup's own default and not a promotion.
   ok('the panel arrives in its resting state, before app.js has touched it',
     firstIntro.brandAtStart === 'rest', firstIntro.brandAtStart);
-  ok('the first open promotes it to the video',
-    firstIntro.brandMode === 'video', firstIntro.brandMode);
-  // readyState >= 1 means Chrome really fetched and parsed the file. Without this the
-  // suite cannot tell a working intro from a missing one, because the resting panel is
-  // perfectly good either way.
-  ok('...and the video really loads',
-    firstIntro.videoReadyState >= 1 && firstIntro.videoErrorCode === null,
-    { readyState: firstIntro.videoReadyState, error: firstIntro.videoErrorCode });
-  ok('it is the full-length intro, not a truncated read',
-    firstIntro.videoDuration > 9.5 && firstIntro.videoDuration < 10.5,
-    firstIntro.videoDuration);
+  // ? THE INTRO IS RETIRED ON THIS SCREEN, and this is where that is proven rather
+  // than assumed. `#landing-film` (landing.css/landing.js) plays the SIGMA 100 product
+  // film full-bleed in front of the brand panel, and paintBrandPanel() returns early
+  // when that layer exists — so the panel stays at rest AND the 1.5 MB intro is never
+  // fetched at all. Both halves matter: a panel left at "video" would be a second film,
+  // and a 1.5 MB request for one nobody looks at is the regression this pair exists to
+  // catch. The film that IS fetched is checked next.
+  ok('the panel stays at rest, because the film landing now owns the screen',
+    firstIntro.brandMode === 'rest', firstIntro.brandMode);
+  ok('...and the old intro film is never fetched behind it',
+    firstIntro.mp4Requests === 0 && firstIntro.videoReadyState === 0,
+    { requests: firstIntro.mp4Requests, readyState: firstIntro.videoReadyState });
+  // The replacement, measured the same way: the layer's own source is the SIGMA 100
+  // cut, and it is really loading (readyState >= 1 means Chrome fetched and parsed it).
+  ok('the film landing plays the SIGMA 100 cut instead',
+    /assets\/films\/sigma100\.mp4$/.test(firstIntro.filmSrc || '') &&
+    firstIntro.filmReadyState >= 1,
+    { src: firstIntro.filmSrc, readyState: firstIntro.filmReadyState });
+  ok('...and its poster is requested too, so the first picture is not the video',
+    firstIntro.filmRequests >= 1, firstIntro.filmRequests);
   // At a wide width the stage is drawn and the head beside it is clipped, which is the
   // "brand said once" rule as it actually renders: the lockup already carries the
   // wordmark, so printing the head too would say it twice.

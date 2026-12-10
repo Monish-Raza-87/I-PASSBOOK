@@ -1,0 +1,364 @@
+/* ============================================================
+   THE FILM LANDING
+   ============================================================
+
+   The sign-in screen, restaged the way indrones.com/inspect stages its own:
+   one full-bleed product film, one centred column of words, and the two doors
+   as the only controls on the page.
+
+   WHY A LAYER AND NOT A REWRITE. Everything behind this file is the sign-in
+   screen that exists — the two doors, both forms, the code step, the language
+   picker, the terms line, the WhatsApp corner. None of it changed. This file
+   adds one fixed layer above it (`#landing-film`) and hides that layer when a
+   door is taken, so the screen a person signs in on is byte-for-byte the one
+   that was already tested. A landing that re-implemented the doors would be a
+   second copy of the sign-in, free to drift.
+
+   WHAT REPLACED THE INTRO FILM. `assets/brand-intro.mp4` (1.5 MB, once per
+   version) used to play inside the brand panel. It is now replaced by
+   `assets/films/sigma100.mp4` — 12.3 MB, full length, no audio, and the reason
+   it can be that size is below. `paintBrandPanel()` in app.js returns early
+   when this layer is on the page, so the old film is never fetched behind it.
+
+   HOW 12 MB DOES NOT DELAY THE PAGE, in the order it happens:
+     1. The poster (125 KB) is the layer's own background, painted by CSS. The
+        page is finished and clickable with no video byte requested at all.
+     2. `preload="none"` on the element: the browser asks for nothing until we
+        give it a `src`.
+     3. The `src` is attached on idle, and the video sits at opacity 0 until
+        the FIRST FRAME IS DECODED (`requestVideoFrameCallback`), then fades in
+        over 1 s. The poster is frame 0 of the same film, so the swap is a
+        cross-fade between two identical pictures — no black box, no spinner,
+        no flash of a different frame.
+     4. sw.js keeps the film in its own cache bucket (`ipassbook-films-v1`)
+        that a version bump does NOT clear, so from the second open it is a
+        disk read.
+   The film is a background, so it is skipped entirely on `prefers-reduced-
+   motion` and on a save-data connection; the poster is a complete picture.
+
+   THE CAPTION MASK. The film is the captioned product cut: a yellow-bar title
+   and a two-line description sit in the lower third of every shot. Behind
+   centred copy that is a second layer of text, so `.lf-mask` takes the bottom
+   of the frame to near-black — the same band the footer sits in. It also
+   covers the logo bug's lower half. If a text-free export of the cut ever
+   exists, delete `.lf-mask` and its element together.
+
+   DESKTOP FIRST, AND SAID OUT LOUD. This screen was asked for as a desktop
+   screen. A phone gets the same words and the same two buttons, but no video
+   (a 12 MB background on cellular is not a background), and the copy is
+   allowed to scroll rather than be clipped. See the two media blocks at the
+   bottom.
+   ============================================================ */
+
+body.landing-film { background: #0b0d0c; }
+
+/* While the film is up, the page behind it must not scroll under the pointer. */
+body.landing-film:not(.login-open) { overflow: hidden; }
+
+#landing-film {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #0b0d0c center / cover no-repeat;
+  color: #e9edf2;
+  font-family: var(--font-sans);
+  transition: opacity 0.5s ease, visibility 0.5s;
+}
+
+/* Taking a door hands the screen back to the sign-in underneath. */
+body.login-open #landing-film {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.lf-video {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 1s ease;
+}
+.lf-video.is-ready { opacity: 1; }
+
+.lf-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(4, 6, 8, 0.78) 0%, rgba(4, 6, 8, 0.44) 30%, rgba(4, 6, 8, 0.42) 58%, rgba(4, 6, 8, 0.84) 100%),
+    radial-gradient(80% 70% at 50% 45%, transparent 35%, rgba(0, 0, 0, 0.28) 100%);
+}
+
+.lf-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 52%, rgba(6, 8, 10, 0.4) 66%, rgba(6, 8, 10, 0.9) 74%, rgba(6, 8, 10, 0.985) 80%, rgba(6, 8, 10, 0.992) 100%);
+}
+
+/* ── The head and the foot, on the frame's own margins ───────────────────── */
+
+.lf-top,
+.lf-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 0 max(5.99vw, 32px);
+}
+
+.lf-top { top: 0; height: 66px; }
+.lf-bottom { bottom: 0; padding-bottom: 26px; padding-top: 26px; align-items: flex-end; }
+
+.lf-brand {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 5.2px;
+  color: #e9edf2;
+  text-decoration: none;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
+}
+.lf-brand::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 10px;
+  background: #ffc400;
+  vertical-align: 1px;
+}
+
+.lf-help {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(233, 237, 242, 0.66);
+  text-decoration: none;
+}
+.lf-help:hover { color: #ffc400; }
+
+.lf-portal,
+.lf-legal,
+.lf-credit {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+  color: rgba(233, 237, 242, 0.62);
+  white-space: nowrap;
+}
+.lf-portal b { color: #e9edf2; font-weight: 600; }
+.lf-legal { text-align: right; }
+
+.lf-foot-left { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lf-credit {
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: none;
+  color: rgba(233, 237, 242, 0.34);
+  white-space: nowrap;
+}
+.lf-credit .credit-heart { color: rgba(233, 237, 242, 0.42); }
+
+/* ── The words ──────────────────────────────────────────────────────────── */
+
+.lf-copy {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  max-width: 1540px;
+  padding: 0 24px;
+  text-align: center;
+}
+/* A soft scrim under the column only, so the headline stays legible over a
+   bright frame without dimming the whole film.
+
+   ⚠ NO `filter: blur()` HERE, and that is a performance decision with a
+   measurement behind it. A blurred pseudo-element the size of the copy block,
+   sitting over a playing video, has to be re-composited on every frame; on a
+   software renderer (a VM, a machine with no GPU path) that alone pegs the
+   main thread. A radial gradient that already fades to transparent does the
+   same job with no readback: it is painted once. */
+.lf-copy::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(1180px, 94vw);
+  height: min(600px, 72vh);
+  transform: translate(-50%, -50%);
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(4, 6, 8, 0.46), rgba(4, 6, 8, 0.26) 55%, rgba(4, 6, 8, 0.08) 78%, transparent 100%);
+}
+
+.lf-eyebrow {
+  margin: 0 auto 22px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.7;
+  letter-spacing: 2.2px;
+  text-transform: uppercase;
+  color: #b8c0c8;
+  max-width: 760px;
+}
+.lf-eyebrow i { font-style: normal; color: rgba(233, 237, 242, 0.5); }
+
+.lf-title {
+  margin: 0 auto;
+  max-width: 34ch;
+  font-size: clamp(30px, 3.4vw, 50px);
+  line-height: 1.14;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+  color: #f4f6f8;
+  text-shadow: 0 2px 30px rgba(0, 0, 0, 0.32);
+}
+
+.lf-trio {
+  margin: clamp(18px, 2.2vw, 24px) auto 0;
+  font-family: var(--font-mono);
+  font-size: clamp(9.5px, 0.92vw, 12px);
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: rgba(233, 237, 242, 0.72);
+  text-shadow: 0 1px 18px rgba(0, 0, 0, 0.4);
+}
+.lf-trio strong { color: #ffc400; font-weight: 600; }
+.lf-trio em { font-style: normal; color: rgba(233, 237, 242, 0.42); margin: 0 0.55em; }
+
+.lf-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: clamp(12px, 1.5vw, 18px);
+  margin-top: clamp(26px, 3.2vw, 38px);
+}
+
+/* Both doors are the same weight: glass until you reach for one. This is the
+   owner's instruction of 2026-12-10 — "both of same color - transparent. Only
+   when hovered above anyone, it becomes yellow." */
+.lf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: clamp(46px, 4.6vw, 52px);
+  padding: 0 clamp(20px, 2.2vw, 26px);
+  border: 1px solid rgba(233, 237, 242, 0.44);
+  border-radius: 4px;
+  background: rgba(8, 11, 14, 0.16);
+  color: #e9edf2;
+  font-family: var(--font-mono);
+  font-size: clamp(11px, 1vw, 12px);
+  font-weight: 500;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  /* A flat translucent fill, NOT backdrop-filter. A backdrop blur on a control
+     that sits over a playing video is re-read every frame; two of them cost more
+     than the film itself on a machine without a GPU path. The fill reads the
+     same at this size. */
+  background: rgba(8, 11, 14, 0.34);
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.15s ease;
+}
+.lf-btn:hover,
+.lf-btn:focus-visible {
+  background: #ffc400;
+  border-color: #ffc400;
+  color: #111;
+  outline: none;
+}
+.lf-btn:focus-visible { box-shadow: 0 0 0 3px rgba(255, 196, 0, 0.28); }
+.lf-btn:active { transform: translateY(1px); }
+.lf-btn .arr { font-family: var(--font-sans); font-size: 15px; line-height: 1; transform: translateY(-1px); }
+
+/* ── The way back ────────────────────────────────────────────────────────
+   Once a door is taken the layer is gone, and the sign-in screen it reveals
+   has no route back to the film. This is that route: fixed, top-left, only
+   while the sign-in screen is the one showing. */
+#lf-back {
+  position: fixed;
+  top: 14px;
+  left: max(5.99vw, 20px);
+  z-index: 41;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(20, 23, 28, 0.18);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #14171c;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+#lf-back:hover { background: #fff; }
+body.login-open #lf-back { display: inline-flex; }
+:root[data-theme="dark"] #lf-back { background: rgba(20, 23, 28, 0.66); color: #e9edf2; border-color: rgba(233, 237, 242, 0.22); }
+:root[data-theme="dark"] #lf-back:hover { background: rgba(20, 23, 28, 0.9); }
+
+/* ── Below 1024px: the same screen, without the film ─────────────────────── */
+
+@media (max-width: 1023px) {
+  #landing-film {
+    background-image: none;
+    background:
+      radial-gradient(900px 700px at 20% 0%, rgba(255, 196, 0, 0.16), transparent 60%),
+      linear-gradient(180deg, #0b0d0c, #11161b);
+  }
+  .lf-video { display: none; }
+  .lf-mask { display: none; }
+  .lf-overlay { background: linear-gradient(180deg, rgba(4, 6, 8, 0.45), rgba(4, 6, 8, 0.15) 40%, rgba(4, 6, 8, 0.7)); }
+
+  .lf-top { height: 58px; }
+  .lf-brand { font-size: 13px; letter-spacing: 3.6px; }
+  .lf-help { display: none; }
+
+  .lf-title { font-size: clamp(26px, 6.4vw, 34px); max-width: 30ch; }
+  .lf-eyebrow { font-size: 9.5px; letter-spacing: 1.8px; margin-bottom: 16px; }
+  .lf-trio { white-space: normal; letter-spacing: 1.2px; line-height: 1.9; font-size: 9.5px; }
+
+  .lf-actions { flex-direction: column; gap: 10px; }
+  .lf-btn { width: min(100%, 320px); }
+
+  .lf-bottom { flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 18px; }
+  .lf-legal { text-align: left; white-space: normal; }
+  .lf-portal, .lf-legal { font-size: 9px; letter-spacing: 1px; }
+}
+
+/* A short phone cannot hold the column at full size; the words keep their
+   priority and the legal line drops, rather than the buttons leaving the fold. */
+@media (max-width: 1023px) and (max-height: 700px) {
+  .lf-credit { display: none; }
+  .lf-eyebrow { margin-bottom: 12px; }
+  .lf-title { font-size: clamp(22px, 5.6vw, 28px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lf-video { display: none; }
+  #landing-film { background-image: none; background: radial-gradient(900px 700px at 20% 0%, rgba(255, 196, 0, 0.16), transparent 60%), #0b0d0c; }
+  #landing-film, .lf-video, .lf-btn { transition: none !important; }
+}

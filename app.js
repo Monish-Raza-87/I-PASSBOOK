@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v172';
+const APP_VERSION = 'v173';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -2395,6 +2395,13 @@ function paintBrandPanel() {
   const panel = document.querySelector('.auth-brand-panel');
   const video = document.getElementById('brand-video');
   if (!panel) return;
+  // ⚠ THE FILM LANDING OWNS THIS SCREEN NOW. `#landing-film` (landing.css /
+  // landing.js) plays the SIGMA 100 product film full-bleed in front of this
+  // panel, so the panel's own intro would be a second background film on the
+  // same screen — 1.5 MB fetched to be looked through. A page that carries the
+  // film layer is owed nothing here; the panel is still painted underneath, and
+  // the film is what a person actually sees.
+  if (document.getElementById('landing-film')) return;
   // Before the early returns, deliberately — see wireBrandReplay().
   wireBrandReplay();
   // Once per page. showAuth() runs again on a session expiry and on every sign-out, and

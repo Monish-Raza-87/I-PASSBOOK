@@ -165,10 +165,20 @@ try {
     { for (const [id, res] of pending) res({ __timeout: 'the debugger connection errored' }); pending.clear(); });
 
   const cdp = (method, params) => withTimeout(send(method, params), 20000, method + ' never came back');
-  for (const call of [['Page.enable'], ['Runtime.enable'], ['Page.navigate', { url: fileUrl }]]) {
-    const r = await cdp(call[0], call[1]);
+  // ⚠ VIDEO IS BLOCKED BEFORE THE PAGE LOADS, and this is a layout tool. Two
+  // reasons, both measured: (1) the film landing asks for a 12 MB mp4 on idle, and a
+  // renderer reading and decoding that over file:// stalls the main thread long
+  // enough that `Emulation.setDeviceMetricsOverride` never comes back — the exact
+  // "no reply at any timeout" failure the note below describes, arriving from a page
+  // that is perfectly fine; (2) no layout in this app depends on a video's bytes, so
+  // nothing being measured is lost. The poster image still loads, which is the box
+  // the video would occupy.
+  for (const call of [['Page.enable'], ['Runtime.enable'], ['Network.enable']]) {
+    const r = await cdp(call[0], call[1] || {});
     if (r && r.__timeout) throw new Error(r.__timeout);
   }
+  await cdp('Network.setBlockedURLs', { urls: ['*.mp4'] });
+  await cdp('Page.navigate', { url: fileUrl });
   await sleep(900);   // fonts, and the app's own first paint
 
   let failures = 0;

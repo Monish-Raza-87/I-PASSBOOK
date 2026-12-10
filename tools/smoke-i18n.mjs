@@ -73,7 +73,12 @@ ok('...and it is not a module, which app.js could not wait for',
 // 2026-10-03 theme.css legitimately took the list from six to seven.
 // The Google Fonts link is not part of it — that is the one third-party stylesheet,
 // and it is loaded from a CDN, not from this repo.
-const CASCADE = ['tokens.css', 'palette.css', 'theme.css', 'base.css', 'components.css', 'views.css', 'industrial.css'];
+const CASCADE = ['tokens.css', 'palette.css', 'theme.css', 'base.css', 'components.css', 'views.css', 'industrial.css',
+  // The film landing's own layer, added 2026-12-10. It is deliberately the last
+  // sheet in the file, and it is the one sheet that is not part of the app's
+  // look: it stages a photograph with type on it, and it is inert below 1024px
+  // and under prefers-reduced-motion.
+  'landing.css'];
 const localSheets = [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]*>/g)]
   .map(m => m[0]).filter(tag => !/^https?:/i.test((tag.match(/href="([^"]+)"/) || [])[1] || ''));
 ok('it adds no local stylesheet — i18n brings words, not another sheet',

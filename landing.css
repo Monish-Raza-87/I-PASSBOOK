@@ -229,6 +229,9 @@ body.login-open #landing-film {
   color: #f4f6f8;
   text-shadow: 0 2px 30px rgba(0, 0, 0, 0.32);
 }
+/* The owner's mark in the headline: the company name carries the brand's own
+   yellow, everything else stays the paper white. */
+.lf-title .lf-accent { color: #ffc400; }
 
 .lf-trio {
   margin: clamp(18px, 2.2vw, 24px) auto 0;

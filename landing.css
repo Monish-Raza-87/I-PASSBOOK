@@ -152,6 +152,21 @@ body.landing-film:not(.login-open) { overflow: hidden; }
   text-decoration: none;
 }
 .lf-help:hover { color: #ffc400; }
+/* The version sits under the Help link, not in the footer credit: it is build
+   information, and this corner is where a person looks for it. The slot is filled
+   by app.js's single .app-version writer. */
+.lf-top-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+.lf-version {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: rgba(233, 237, 242, 0.34);
+}
 
 .lf-portal,
 .lf-legal,
@@ -256,9 +271,9 @@ body.landing-film:not(.login-open) { overflow: hidden; }
   margin-top: clamp(26px, 3.2vw, 38px);
 }
 
-/* Both doors are the same weight: glass until you reach for one. This is the
-   owner's instruction of 2026-12-10 — "both of same color - transparent. Only
-   when hovered above anyone, it becomes yellow." */
+/* Both doors are the same weight: solid white at rest, brand yellow under the
+   pointer. This is the owner's correction of 2026-12-11 — the transparent-glass
+   pair was the previous instruction, and white now replaces it. */
 .lf-btn {
   display: inline-flex;
   align-items: center;
@@ -266,10 +281,10 @@ body.landing-film:not(.login-open) { overflow: hidden; }
   gap: 12px;
   height: clamp(46px, 4.6vw, 52px);
   padding: 0 clamp(20px, 2.2vw, 26px);
-  border: 1px solid rgba(233, 237, 242, 0.44);
+  border: 1px solid #fff;
   border-radius: 4px;
-  background: rgba(8, 11, 14, 0.16);
-  color: #e9edf2;
+  background: #fff;
+  color: #111;
   font-family: var(--font-mono);
   font-size: clamp(11px, 1vw, 12px);
   font-weight: 500;
@@ -277,11 +292,6 @@ body.landing-film:not(.login-open) { overflow: hidden; }
   text-transform: uppercase;
   white-space: nowrap;
   cursor: pointer;
-  /* A flat translucent fill, NOT backdrop-filter. A backdrop blur on a control
-     that sits over a playing video is re-read every frame; two of them cost more
-     than the film itself on a machine without a GPU path. The fill reads the
-     same at this size. */
-  background: rgba(8, 11, 14, 0.34);
   transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.15s ease;
 }
 .lf-btn:hover,

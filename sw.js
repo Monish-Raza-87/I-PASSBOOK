@@ -21,7 +21,7 @@
 // name from being filled with bodies the browser's HTTP cache had already gone
 // stale on. That combination — a new name AND fresh bodies inside it — is what
 // makes the app's "update available" check honest.
-const CACHE_NAME = 'ipassbook-v175';
+const CACHE_NAME = 'ipassbook-v176';
 
 // The landing film gets its OWN cache, and that is not tidiness: CACHE_NAME is
 // deleted on every activate, so a 12 MB product film stored in the shell would be

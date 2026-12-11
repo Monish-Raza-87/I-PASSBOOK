@@ -371,9 +371,15 @@ ok('index.html no longer decides the skip before paint',
   // that note names the attribute — a scan would fail on the record of the deletion,
   // which is the opposite of what this is for.
   !/setAttribute\('data-splash'/.test(html) && !/html\[data-splash/.test(html));
-ok('...and the head script no longer reads the stored session at all',
-  !/getItem\('ipb_user'\)/.test(prePaint) && !/getItem\('ipb_session'\)/.test(prePaint),
-  (prePaint.match(/[^\n]*getItem\([^\n]*/) || [''])[0]);
+const prePaintCode = prePaint.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+ok('...and the head script reads the session only to suppress the film flash, never to route',
+  // The film is a sibling of #auth-container, so a signed-in reload needs the one
+  // pre-paint fact the old, in-container film got for free: hide it before paint.
+  // That is the ONLY use allowed here — no routing, no predicates, no show*() call.
+  (prePaint.match(/localStorage\.getItem\('ipb_(user|session)'\)/g) || []).length === 2 &&
+  /classList\.add\('boot-app'\)/.test(prePaint) &&
+  !/hasStoredSession|showApp\(|showAuth\(|routeBoot\(/.test(prePaintCode),
+  (prePaint.match(/[^\n]*getItem\([^\n]*/g) || []));
 ok('...and base.css no longer hides anything off that attribute',
   !/data-splash/.test(read('../base.css')));
 ok('app.js asks it once, through hasStoredSession()',

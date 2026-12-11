@@ -1000,7 +1000,7 @@ head('the landing page offers two doors, stacked, each of them collapsible');
     // nothing is lost: the bars are inert either way, because `toggleDoor` is the only
     // thing that ever opened a panel. Markup and first paint now agree, so nothing moves.
     ok('...and the panel ships FOLDED, so the first frame is not both doors snapping shut',
-      new RegExp('<div class="door-body" id="door-' + which + '-body" hidden>').test(card) &&
+      new RegExp('<div class="door-body" id="door-' + which + '-body"[^>]*hidden>').test(card) &&
       new RegExp('id="door-' + which + '"[^>]*data-open="0"').test(card));
   }
 
@@ -1364,12 +1364,12 @@ head('the landing page offers two doors, stacked, each of them collapsible');
   // account, we sent a code to <that email id>.' in normal text size. then equivant number
   // of boxes below that line to fill the code. and a button below boxes saying 'Use a
   // different account'. clicking this button will land back to initial login page."*
-  const codeBlock = (html.match(/<div id="code-view">[\s\S]*?<!-- ========== FIRST-LOGIN PASSWORD CHANGE/) || [''])[0];
+  const codeBlock = (html.match(/<div id="code-view"[^>]*>[\s\S]*?<!-- ========== FIRST-LOGIN PASSWORD CHANGE/) || [''])[0];
   ok('the code step is a screen of its own, a SIBLING of the landing page',
     codeBlock.length > 300 &&
-    html.indexOf('<div id="code-view">') > html.indexOf('<div id="auth-container">') &&
-    html.indexOf('<div id="code-view">') > html.indexOf('</section>', html.indexOf('id="door-customer"')),
-    { at: html.indexOf('<div id="code-view">') });
+    html.indexOf('<div id="code-view"') > html.indexOf('<div id="auth-container">') &&
+    html.indexOf('<div id="code-view"') > html.indexOf('</section>', html.indexOf('id="door-customer"')),
+    { at: html.indexOf('<div id="code-view"') });
   ok('...headed "Check your email" in a big heading, with the address it went to',
     /<h2 class="code-title" id="code-title" data-i18n="code\.title">Check your email<\/h2>/.test(codeBlock) &&
     /data-i18n="code\.sub">If you have a indrones after sales account, we sent a code to<\/span>\s*<strong class="code-email" id="code-email"><\/strong>/.test(codeBlock) &&

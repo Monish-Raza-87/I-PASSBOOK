@@ -47,12 +47,11 @@ yellow/black, no Eigenspace branding. No production changes.
 
 ### Login on film — four options (review only, 2026-12-11)
 
-The film landing's doors currently hand off to the old split sign-in. These four
-pages keep the SIGMA 100 film and carry the whole auth surface on it — role tabs,
-email, the 6-digit step, password fallback, Google, quick unlock, language and the
-fine print — so the shell can be chosen before any production change. Each page has
-the 1–4 switcher; `?open=employee` or `?open=customer` opens a door directly. The
-forms are mocked: nothing is sent, and "Verify" only raises a toast.
+**Concept 2, the centre-stage spotlight, is the one implemented in `index.html`.**
+The four pages below remain as the review record: same SIGMA 100 film and same
+auth surface, so the choice can be compared later without reopening the question.
+Each page has the 1–4 switcher; `?open=employee` or `?open=customer` opens a door
+directly. The forms are mocked: nothing is sent, and "Verify" only raises a toast.
 
 - [1 — Right-hand rail](landing-login-1-rail.html) — the film stays full-bleed; a frosted panel slides in from the right. Phones get the same panel as a bottom sheet.
 - [2 — Centre-stage card](landing-login-2-spotlight.html) — the film dims behind a centred glass card.

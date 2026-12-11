@@ -95,6 +95,16 @@
         document.documentElement.setAttribute('data-palette', pal);
       } catch (e) { /* storage blocked — palette.css's :root default applies */ }
 
+      // THE FILM IS A SIBLING of #auth-container now, so a signed-in reload must hide it
+      // before the first paint; otherwise the landing paints for the moment between parse
+      // and showApp(). The test is the same pair app.js's hasStoredSession() uses. app.js
+      // removes the class when it reaches either real screen.
+      try {
+        if (localStorage.getItem('ipb_user') && localStorage.getItem('ipb_session')) {
+          document.documentElement.classList.add('boot-app');
+        }
+      } catch (e) { /* storage blocked — the signed-out path is the safe default */ }
+
       // NOTE: THE SPLASH'S OWN PRE-PAINT ATTRIBUTE USED TO BE SET HERE, and it is gone
       // rather than merely unset. `data-splash="skip"` existed because the splash
       // was `position:fixed; inset:0` and painted WITH THE BODY, before app.js had
@@ -174,6 +184,60 @@
        how it is held in step with customer.html: see app.js's CUSTOMER SIGN-IN block.
        No sign-up and no captcha, on either side: every account is provisioned by an
        admin. -->
+  <!-- ========== THE FILM ========== -->
+  <!-- The product film behind the whole sign-in experience. It is a SIBLING of
+       #auth-container, not a child, and that is load-bearing: the spotlight card is
+       shown and hidden inside the auth container, and the code step hides that container
+       entirely, while this layer stays exactly where it is. showApp() hides it once a
+       session is live and showAuth() brings it back on sign-out.
+
+       THE FILM IS THE SIGMA 100 CUT and nothing else. The other two SIGMA films were
+       built and then dropped: every shot in all three carries a burned-in title and
+       description in the lower third, and behind the sign-in card that is a second layer
+       of text. The SIGMA 100 is the one the owner chose, so `.lf-mask` takes that band to
+       near-black and the card stays the only words on screen.
+
+       `data-src` AND NOT `src`: with no src there is nothing to preload, and the element
+       asks for its 12 MB only once landing.js gives it one on idle. The poster below is
+       frame 0 of that same film, painted by CSS, so the first picture is on screen before
+       any of it is fetched. See landing.css. -->
+  <div id="landing-film" data-poster="assets/films/sigma100-poster.jpg">
+    <video id="landing-film-video" class="lf-video" muted loop playsinline preload="none"
+           data-src="assets/films/sigma100.mp4"></video>
+    <div class="lf-overlay" aria-hidden="true"></div>
+    <div class="lf-mask" aria-hidden="true"></div>
+
+    <div class="lf-top">
+      <!-- The mark and the name only. The wordmark is not a link on this screen:
+           the page a person is already on is the last place a logo should point. -->
+      <span class="lf-brand">I-PASSBOOK</span>
+      <a class="lf-help" href="faq.html">Help &amp; FAQ</a>
+    </div>
+
+    <div class="lf-copy">
+      <p class="lf-eyebrow">I-PASSBOOK <i>&mdash;</i> Indrones product after sales service book</p>
+      <h1 class="lf-title">Everything related to your after sales journey with <span class="lf-accent">Indrones</span>, all in one place.</h1>
+      <p class="lf-trio"><span>Support</span> <strong>Simplified</strong><em>&middot;</em><span>Support</span> <strong>Centralised</strong><em>&middot;</em><span>Support</span> <strong>Intelligentised</strong></p>
+
+      <div class="lf-actions">
+        <!-- A real button each: pressing one opens the spotlight card on that space.
+             The role tabs inside the card are the same choice, one tap later. -->
+        <button type="button" class="lf-btn" id="lf-employee">Employee space <span class="arr" aria-hidden="true">&rarr;</span></button>
+        <button type="button" class="lf-btn" id="lf-customer">Customer space <span class="arr" aria-hidden="true">&rarr;</span></button>
+      </div>
+    </div>
+
+    <div class="lf-bottom">
+      <div class="lf-foot-left">
+        <span class="lf-portal"><b>INDRONES</b> AFTER SALES PORTAL</span>
+        <!-- The credit is on the landing screen on purpose (see the note on its
+             twin in .auth-main): this is the one screen everybody sees. -->
+        <span class="lf-credit">Made with <span class="credit-heart" aria-label="love">&hearts;</span> by Mr. Raza For Indrones<span class="credit-dot">&middot;</span><span class="app-version"></span></span>
+      </div>
+      <span class="lf-legal">&copy; 2026 INDRONES SOLUTIONS PVT LTD. ALL RIGHTS RESERVED.</span>
+    </div>
+  </div>
+
   <div id="auth-container">
 
     <!-- ── THE BRAND PANEL ──
@@ -342,7 +406,26 @@
          the column each need their own padding at the split, and `#auth-container` cannot
          carry it: at the split its padding goes to 0 so the two grounds meet with nothing
          between them (see base.css). -->
-    <div class="auth-main">
+    <div class="auth-main" data-theme="dark">
+
+      <!-- ── THE SPOTLIGHT HEAD ──
+           The two spaces are tabs now, not two stacked accordion bars: the approved
+           concept puts one card over the film, and a tab row is the shortest honest
+           way to say "one card, two audiences". The bars below are still in the
+           markup and still drive the same state machine — they are simply not the
+           control a pointer meets any more. -->
+      <div class="spotlight-head">
+        <div class="spotlight-tabs" role="tablist" aria-label="Choose a space">
+          <button type="button" class="spotlight-tab" id="spotlight-tab-employee" role="tab"
+                  aria-controls="door-employee-body" aria-selected="false"
+                  data-i18n="spotlight.employee">Employee space</button>
+          <button type="button" class="spotlight-tab" id="spotlight-tab-customer" role="tab"
+                  aria-controls="door-customer-body" aria-selected="false"
+                  data-i18n="spotlight.customer">Customer space</button>
+        </div>
+        <button type="button" class="spotlight-close" id="spotlight-close"
+                aria-label="Back to the film" data-i18n-aria="spotlight.back">&times;</button>
+      </div>
 
       <!-- ── THE HEAD OVER THE TWO DOORS ──
            The owner, 2026-10-10, in his own words: *"Above buttons of emploee and
@@ -414,7 +497,7 @@
                it told a screen reader "collapsed" over a panel that was plainly open.
                With JS off nothing is lost by folding: the bars are inert either way, since
                the only thing that ever opened a panel was `toggleDoor`. -->
-          <div class="door-body" id="door-employee-body" hidden>
+          <div class="door-body" id="door-employee-body" role="tabpanel" aria-labelledby="spotlight-tab-employee" hidden>
           <!-- Update notice, sign-in slot. See the twin in #workspace for the whole
                story; the short version is that a device sitting on this screen is
                exactly the device that needs to hear about a new build, and it never
@@ -608,7 +691,7 @@
           </button>
           <!-- Folded on arrival for the same reason and in the same words as its twin
                above: the markup and app.js's first paint now agree, so nothing moves. -->
-          <div class="door-body" id="door-customer-body" hidden>
+          <div class="door-body" id="door-customer-body" role="tabpanel" aria-labelledby="spotlight-tab-customer" hidden>
 
           <!-- A customer already signed in on this device does not need a form: the
                Customer Space is one tap away. JS swaps this for the form below. -->
@@ -734,64 +817,9 @@
 
     </div><!-- /.auth-main -->
 
-    <!-- ========== THE FILM LANDING ========== -->
-    <!-- The screen in front of everything above it. One product film, one column of
-         words, two doors — the shape of indrones.com/inspect, which the owner asked
-         for on 2026-12-10.
-
-         IT IS A LAYER, NOT A SCREEN. The sign-in screen it covers is untouched and
-         still there: pressing either button here clicks that screen's own door bar
-         (see landing.js) and then hands the screen back. So the two doors, both
-         forms, the code step, the language picker, the terms line and the WhatsApp
-         corner are all exactly as they were, and none of them needed re-testing.
-
-         THE FILM IS THE SIGMA 100 CUT and nothing else. The other two SIGMA films
-         were built and then dropped: every shot in all three carries a burned-in
-         title and description in the lower third, and behind centred copy that is a
-         second layer of text. The SIGMA 100 is the one the owner chose, so `.lf-mask`
-         takes that band to near-black and the copy stays the only words on screen.
-
-         `data-src` AND NOT `src`: with no src there is nothing to preload, and the
-         element asks for its 12 MB only once landing.js gives it one on idle. The
-         poster below is frame 0 of that same film, painted by CSS, so the first
-         picture is on screen before any of it is fetched. See landing.css. -->
-    <div id="landing-film" data-poster="assets/films/sigma100-poster.jpg">
-      <video id="landing-film-video" class="lf-video" muted loop playsinline preload="none"
-             data-src="assets/films/sigma100.mp4"></video>
-      <div class="lf-overlay" aria-hidden="true"></div>
-      <div class="lf-mask" aria-hidden="true"></div>
-
-      <div class="lf-top">
-        <!-- The mark and the name only. The wordmark is not a link on this screen:
-             the page a person is already on is the last place a logo should point. -->
-        <span class="lf-brand">I-PASSBOOK</span>
-        <a class="lf-help" href="faq.html">Help &amp; FAQ</a>
-      </div>
-
-      <div class="lf-copy">
-        <p class="lf-eyebrow">I-PASSBOOK <i>&mdash;</i> Indrones product after sales service book</p>
-        <h1 class="lf-title">Everything related to your after sales journey with <span class="lf-accent">Indrones</span>, all in one place.</h1>
-        <p class="lf-trio"><span>Support</span> <strong>Simplified</strong><em>&middot;</em><span>Support</span> <strong>Centralised</strong><em>&middot;</em><span>Support</span> <strong>Intelligentised</strong></p>
-
-        <div class="lf-actions">
-          <!-- A real button each: pressing one opens the door it names. The door it
-               opens is the same one its bar opens, so a keyboard user meets one
-               control per door, not two ways to the same form. -->
-          <button type="button" class="lf-btn" id="lf-employee">Employee space <span class="arr" aria-hidden="true">&rarr;</span></button>
-          <button type="button" class="lf-btn" id="lf-customer">Customer space <span class="arr" aria-hidden="true">&rarr;</span></button>
-        </div>
-      </div>
-
-      <div class="lf-bottom">
-        <div class="lf-foot-left">
-          <span class="lf-portal"><b>INDRONES</b> AFTER SALES PORTAL</span>
-          <!-- The credit is on the landing screen on purpose (see the note on its
-               twin in .auth-main): this is the one screen everybody sees. -->
-          <span class="lf-credit">Made with <span class="credit-heart" aria-label="love">&hearts;</span> by Mr. Raza For Indrones<span class="credit-dot">&middot;</span><span class="app-version"></span></span>
-        </div>
-        <span class="lf-legal">&copy; 2026 INDRONES SOLUTIONS PVT LTD. ALL RIGHTS RESERVED.</span>
-      </div>
-    </div>
+    <!-- The film now sits OUTSIDE this container (above #auth-container's opening
+         tag): the spotlight card opens over it, and the code step hides this container
+         without taking the film away. -->
 
     <!-- The route back to the film once a door is taken: the sign-in screen it
          reveals has never had one, because it never needed one until now. -->
@@ -815,8 +843,10 @@
        boxes let iOS show the numeric keypad with `inputmode="numeric"` on each and let the
        OS fill them from the mail's one-time-code autofill. app.js owns the caret, the
        paste and the submit — see CODE STEP in app.js. -->
-  <div id="code-view">
+  <div id="code-view" data-theme="dark">
     <div class="glass-card animate-slide-up code-card">
+      <button type="button" class="spotlight-close" id="code-close"
+              aria-label="Back to the film" data-i18n-aria="spotlight.back">&times;</button>
       <h2 class="code-title" id="code-title" data-i18n="code.title">Check your email</h2>
       <p class="code-sub">
         <span data-i18n="code.sub">If you have a indrones after sales account, we sent a code to</span>

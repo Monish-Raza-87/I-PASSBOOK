@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v174';
+const APP_VERSION = 'v175';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -2431,8 +2431,30 @@ function paintBrandPanel() {
 function showAuth() {
   endSsoWait();
   warmBackend();
+  // THE FILM LAYER IS A SIBLING NOW, so this function has to decide two separate
+  // things: whether the film is on screen, and whether the spotlight card is open over
+  // it. At boot the answer is "film yes, card no" — the landing is the screen. Coming
+  // back from the app (sign-out, expiry) or from the code step means "film yes, card
+  // yes". Keeping the card out of the boot frame is what keeps the landing a landing.
+  const landingFilm = document.getElementById('landing-film');
+  const returningToCard = appCont.style.display === 'flex' ||
+    document.body.classList.contains('login-open');
   authCont.style.display = 'flex';
   appCont.style.display  = 'none';
+  if (landingFilm) {
+    landingFilm.style.display = '';
+    document.documentElement.classList.remove('boot-app');
+    // THE LANDING IS ALWAYS DARK. The film is a dark picture and the card is dark glass,
+    // so the page's light-theme tokens must not leak into it — and they do, through the
+    // brand panel's old ground rules, even with that panel hidden. Forcing the mode at
+    // the root switches every one of those rules off at once; showApp()'s applyTheme()
+    // restores the account's own choice on the way into the app.
+    document.documentElement.setAttribute('data-theme', 'dark');
+    if (returningToCard) document.body.classList.add('login-open');
+    else document.body.classList.remove('login-open');
+    const lfVideo = document.getElementById('landing-film-video');
+    if (returningToCard && lfVideo) lfVideo.play().catch(() => { /* poster stands */ });
+  }
   // The code step is a SCREEN OF ITS OWN, a sibling of this one, so every route back
   // to the landing has to take it down — and this is the one function every route
   // back goes through. See openCodeView/closeCodeView.
@@ -2454,9 +2476,10 @@ function showAuth() {
   _codeEmail = '';
   _codePassword = '';
 
-  // Which of the two doors is open. Painted HERE and not only at wiring time, because
-  // a sign-out returns to this screen and must find the door this device left open.
-  paintDoors();
+  // Which of the two spaces is open. On the spotlight card exactly one is open (the
+  // device's remembered one, or Employee for a new device); the old stacked-door screen
+  // still opens with both shut, which is what its own smoke test pins.
+  if (landingFilm) paintDoorTabs(); else paintDoors();
 
   // Default mode: quick unlock where a registered device has one on file, and the
   // typed form for everyone else. There is no longer a code STEP to default to — the
@@ -2545,7 +2568,10 @@ function renderGoogleIdButton() {
     slot.innerHTML = '';
     google.accounts.id.renderButton(slot, {
       type: 'standard',
-      theme: 'outline',
+      // The sign-in card is dark glass on every theme, so Google's own white outline
+      // pill would be the one surface on the page lit from nowhere. `filled_black` is
+      // Google's dark treatment and keeps its mark and wording untouched.
+      theme: 'filled_black',
       size: 'large',
       text: 'continue_with',
       shape: 'rectangular',
@@ -3755,6 +3781,13 @@ function showPasswordChange(email, forced, tempPassword) {
   closeCodeView(false);
   authCont.style.display = 'none';
   appCont.style.display  = 'none';
+  const landingFilm = document.getElementById('landing-film');
+  if (landingFilm) landingFilm.style.display = 'none';
+  document.documentElement.classList.remove('boot-app');
+  const landingVideo = document.getElementById('landing-film-video');
+  if (landingVideo) landingVideo.pause();
+  document.body.classList.remove('login-open');
+  if (typeof applyTheme === 'function') applyTheme();
   document.body.classList.remove('view-detail');
   const pc = document.getElementById('password-change');
   if (!pc) { showAuth(); return; }
@@ -4210,6 +4243,11 @@ function wireDoors() {
   DOORS.forEach(which => {
     const bar = document.getElementById('door-' + which + '-toggle');
     if (bar) bar.addEventListener('click', () => toggleDoor(which));
+    // The spotlight tabs are a second control for the same two panels. They are
+    // EXCLUSIVE by design (one card, one space), so they call showDoorTab() rather
+    // than toggleDoor(): pressing the tab that is already open keeps it open.
+    const tab = document.getElementById('spotlight-tab-' + which);
+    if (tab) tab.addEventListener('click', () => showDoorTab(which));
   });
 }
 
@@ -4232,6 +4270,13 @@ function setDoor(which, on) {
   sec.dataset.open = on ? '1' : '0';
   bar.setAttribute('aria-expanded', on ? 'true' : 'false');
   body.hidden = !on;
+  // The spotlight tab mirrors the same fact. It is a separate element and therefore a
+  // separate place the state can drift, so it is written here with the other three.
+  const tab = document.getElementById('spotlight-tab-' + w);
+  if (tab) {
+    tab.classList.toggle('is-active', on);
+    tab.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
   // The last door a person actually OPENED is still recorded, because the code screen
   // comes back to the door that asked: a customer who mistyped their address and is put
   // back on the employee bar has lost their place. This is not the arrival state.
@@ -4253,6 +4298,33 @@ function toggleDoor(which) {
 function paintDoors() {
   wireDoors();
   DOORS.forEach(w => setDoor(w, false));
+}
+
+// The spotlight card's own arrival state. Unlike the stacked screen, one space must be
+// open the moment the card is visible or the card is a tab row over nothing. The device's
+// remembered space is the right default, and Employee is the floor for a new device.
+function paintDoorTabs() {
+  wireDoors();
+  let which = 'employee';
+  try {
+    const saved = localStorage.getItem(DOOR_KEY);
+    if (DOORS.indexOf(saved) >= 0) which = saved;
+  } catch (e) { /* storage blocked */ }
+  DOORS.forEach(w => setDoor(w, w === which));
+}
+
+// The exclusive chooser the tabs use: open one, shut the other, keep the chosen one open
+// if it was already the one showing. This is deliberately separate from toggleDoor(),
+// whose independent behaviour the old stacked screen's smoke test pins.
+function showDoorTab(which) {
+  const w = DOORS.indexOf(which) >= 0 ? which : 'employee';
+  DOORS.forEach(d => setDoor(d, d === w));
+  const field = document.getElementById(w === 'customer' ? 'cust-email' : 'auth-email');
+  if (field) {
+    setTimeout(() => {
+      try { field.focus({ preventScroll: true }); } catch (e) { field.focus(); }
+    }, 40);
+  }
 }
 
 // ─── THE LANGUAGE PICKER ───────────────────────────────────────────────────────
@@ -4384,6 +4456,8 @@ function openCodeView(door, email, password) {
   // would otherwise keep typing into a screen that is not on screen.
   authCont.style.display = 'none';
   appCont.style.display  = 'none';
+  const lfVideo = document.getElementById('landing-film-video');
+  if (lfVideo) lfVideo.pause();
   stopBrandTyping();
   const pc = document.getElementById('password-change');
   if (pc) pc.style.display = 'none';
@@ -4403,6 +4477,9 @@ function closeCodeView(restore) {
   const cv = document.getElementById('code-view');
   if (cv) { cv.dataset.open = '0'; cv.dataset.busy = '0'; cv.removeAttribute('aria-busy'); }
   if (restore === false) return;
+  // The code step hid the auth container; the card comes back over the film, and on a
+  // device that arrived through the landing it must also come back OPEN.
+  if (document.getElementById('landing-film')) document.body.classList.add('login-open');
   showAuth();
   setDoor(_codeDoor === 'customer' ? 'customer' : 'employee', true);
   const field = document.getElementById(_codeDoor === 'customer' ? 'cust-email' : 'auth-email');
@@ -5778,6 +5855,15 @@ function showApp() {
   }
   authCont.style.display = 'none';
   appCont.style.display  = 'flex';
+  // The film is a sibling of the auth container now, so hiding the container no longer
+  // hides it. A signed-in device owns the screen; the landing goes away whole and its
+  // video is paused rather than decoded behind the app for the length of a session.
+  const landingFilm = document.getElementById('landing-film');
+  if (landingFilm) landingFilm.style.display = 'none';
+  document.documentElement.classList.remove('boot-app');
+  const landingVideo = document.getElementById('landing-film-video');
+  if (landingVideo) landingVideo.pause();
+  document.body.classList.remove('login-open');
   const pc = document.getElementById('password-change');
   if (pc) pc.style.display = 'none';
 

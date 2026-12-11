@@ -8,11 +8,12 @@
 
    WHY A LAYER AND NOT A REWRITE. Everything behind this file is the sign-in
    screen that exists — the two doors, both forms, the code step, the language
-   picker, the terms line, the WhatsApp corner. None of it changed. This file
-   adds one fixed layer above it (`#landing-film`) and hides that layer when a
-   door is taken, so the screen a person signs in on is byte-for-byte the one
-   that was already tested. A landing that re-implemented the doors would be a
-   second copy of the sign-in, free to drift.
+   picker, the terms line, the WhatsApp corner. None of it was reimplemented. The
+   film is one fixed layer (`#landing-film`), and the approved spotlight card opens
+   over it: `landing.js` raises `body.login-open`, app.js shows `#auth-container`,
+   and the card is the same `.auth-main` with its real forms inside. Closing the
+   card returns to the film without touching a single field. A landing that
+   re-implemented the doors would be a second copy of the sign-in, free to drift.
 
    WHAT REPLACED THE INTRO FILM. `assets/brand-intro.mp4` (1.5 MB, once per
    version) used to play inside the brand panel. It is now replaced by
@@ -52,6 +53,10 @@
 
 body.landing-film { background: #0b0d0c; }
 
+/* A signed-in reload hides the film before the first paint (the head script sets
+   .boot-app from the stored session); the app reaches showApp() a moment later. */
+html.boot-app #landing-film { display: none; }
+
 /* While the film is up, the page behind it must not scroll under the pointer. */
 body.landing-film:not(.login-open) { overflow: hidden; }
 
@@ -69,12 +74,8 @@ body.landing-film:not(.login-open) { overflow: hidden; }
   transition: opacity 0.5s ease, visibility 0.5s;
 }
 
-/* Taking a door hands the screen back to the sign-in underneath. */
-body.login-open #landing-film {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
+/* Taking a door no longer hides the film: the spotlight card opens OVER it, and the
+   film holds its frame behind the scrim while the sign-in is on screen. */
 
 .lf-video {
   position: absolute;
@@ -364,4 +365,287 @@ body.login-open #lf-back { display: inline-flex; }
   .lf-video { display: none; }
   #landing-film { background-image: none; background: radial-gradient(900px 700px at 20% 0%, rgba(255, 196, 0, 0.16), transparent 60%), #0b0d0c; }
   #landing-film, .lf-video, .lf-btn { transition: none !important; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   THE SPOTLIGHT SIGN-IN — the approved concept 2
+   ══════════════════════════════════════════════════════════════════════════
+
+   The film is a sibling of #auth-container, so it stays exactly where it is while
+   the sign-in card opens over it. #auth-container is the stage: transparent and inert
+   on arrival, scrimmed and live once `body.login-open` is set by landing.js. The card
+   is still `.auth-main`, still holds the real #doors, forms, code step, language
+   picker, terms and WhatsApp corner — no second sign-in was written for this shell. */
+body.landing-film #auth-container {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 16px;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+}
+body.landing-film.login-open #auth-container { pointer-events: auto; }
+body.landing-film.login-open #auth-container::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: rgba(4, 6, 8, 0.58);
+  -webkit-backdrop-filter: blur(7px) saturate(0.9);
+  backdrop-filter: blur(7px) saturate(0.9);
+}
+
+/* The old split's left half is replaced by the film. */
+body.landing-film .auth-brand-panel { display: none; }
+
+/* The card. Fixed max-height and internal scroll: the employee's list is taller than
+   any laptop, and a card that grows past the viewport puts its own heading out of
+   reach. `data-theme="dark"` on the element is what keeps the card brand-dark even
+   when the app itself is in the light theme. */
+body.landing-film .auth-main {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: min(460px, 100%);
+  min-height: min(460px, 78vh);
+  max-height: min(86vh, 800px);
+  flex: 0 0 auto;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--outline-gray-1) 82%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-elevation-1) 88%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  backdrop-filter: blur(18px) saturate(1.1);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--glass-edge);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(14px) scale(0.985);
+  transition: opacity 0.3s ease, transform 0.34s cubic-bezier(0.2, 0.7, 0.2, 1), visibility 0.3s;
+}
+body.landing-film.login-open .auth-main {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+body.landing-film:not(.login-open) .auth-main { pointer-events: none; }
+
+/* ── The head: two spaces and the way back to the film ───────────────────── */
+body.landing-film .spotlight-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: none;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--outline-gray-1);
+  background: color-mix(in srgb, var(--surface-elevation-1) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+body.landing-film .spotlight-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--outline-gray-1);
+  border-radius: 999px;
+  background: var(--surface-alpha-gray-2);
+}
+body.landing-film .spotlight-tab {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  padding: 7px 10px;
+  border-radius: 999px;
+  color: var(--ink-gray-6);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+body.landing-film .spotlight-tab:hover { color: var(--ink-gray-9); }
+body.landing-film .spotlight-tab.is-active {
+  background: #ffc400;
+  color: #111;
+  font-weight: var(--weight-bold);
+}
+body.landing-film .spotlight-tab:focus-visible,
+body.landing-film .spotlight-close:focus-visible {
+  outline: 2px solid #ffc400;
+  outline-offset: 2px;
+}
+body.landing-film .spotlight-close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--outline-gray-1);
+  border-radius: 50%;
+  background: var(--surface-alpha-gray-2);
+  color: var(--ink-gray-7);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+body.landing-film .spotlight-close:hover {
+  background: #ffc400;
+  border-color: #ffc400;
+  color: #111;
+}
+
+/* ── The real forms, inside the card ─────────────────────────────────────── */
+body.landing-film .landing-lockup { display: none; }
+body.landing-film .doors {
+  width: 100%;
+  max-width: none;
+  gap: 0;
+  padding: 4px 22px 0;
+}
+/* A door stops being a card: the spotlight card is the card. The inner sections are
+   just the panel wrappers the app's own state machine already writes into. */
+body.landing-film #auth-container .door {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow: visible;
+}
+body.landing-film #auth-container .door-bar { display: none; }
+body.landing-film #auth-container .door-body { padding: 16px 0 10px; }
+body.landing-film .door-title { font-size: 1.45rem; }
+body.landing-film .cust-welcome { font-size: 1.45rem; }
+
+/* The one filled action on the card is brand yellow, not the user's app palette: this
+   is the front door, and the front door is Indrones. Alternatives stay neutral. */
+body.landing-film #auth-container .btn:not(.btn-secondary) {
+  background: #ffc400;
+  border-color: #ffc400;
+  color: #111;
+}
+body.landing-film #auth-container .btn:not(.btn-secondary):hover {
+  background: #ffd23d;
+  border-color: #ffd23d;
+}
+
+/* ── The footing, inside the card ────────────────────────────────────────── */
+body.landing-film .auth-main > .landing-terms {
+  width: auto;
+  max-width: none;
+  margin: 2px 22px 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--outline-gray-1);
+  text-align: left;
+}
+body.landing-film .auth-main > .landing-foot {
+  width: auto;
+  margin: 0;
+  padding: 10px 22px 14px;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+body.landing-film .app-credit { display: none; }
+/* The chat pill is `position: fixed` for the old full-screen landing. Inside the card
+   that would anchor it to the card (a backdrop-filter makes the card a containing
+   block), so it joins the foot row instead of floating over the terms. */
+body.landing-film .auth-main .wa-corner { position: static; margin: 0; }
+body.landing-film #lf-back { display: none !important; }
+
+/* ── The code step, over the same film ───────────────────────────────────── */
+/* #code-view is a sibling of #auth-container, so openCodeView() can hide the card
+   without taking the film down. It gets its own scrim and the same glass. */
+body.landing-film #code-view {
+  position: fixed;
+  inset: 0;
+  z-index: 46;
+  background: rgba(4, 6, 8, 0.58);
+  -webkit-backdrop-filter: blur(7px) saturate(0.9);
+  backdrop-filter: blur(7px) saturate(0.9);
+}
+body.landing-film #code-view .code-card {
+  position: relative;
+  width: min(460px, 100%);
+  max-width: 460px;
+  border: 1px solid color-mix(in srgb, var(--outline-gray-1) 82%, transparent);
+  background: color-mix(in srgb, var(--surface-elevation-1) 88%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  backdrop-filter: blur(18px) saturate(1.1);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--glass-edge);
+}
+body.landing-film #code-view .spotlight-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+@media (max-width: 1023px) {
+  body.landing-film #auth-container { padding: 10px; }
+  /* The old phone layout turned an open door into a full-screen sheet and let the
+     `auth-main` be a bare content column. Both are industrial.css rules with an ID in
+     them, so the spotlight has to restate the card with the ID too, not just a class. */
+  body.landing-film #auth-container .auth-main {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0;
+    width: 100%;
+    min-height: 0;
+    max-height: 92vh;
+    padding: 0;
+    overflow-y: auto;
+    background: color-mix(in srgb, var(--surface-elevation-1) 88%, transparent);
+  }
+  body.landing-film #auth-container .door[data-open="1"] {
+    position: static;
+    inset: auto;
+    z-index: auto;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    border: 0;
+    overflow: visible;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  body.landing-film #auth-container .door[data-open="1"] .door-bar { display: none; }
+  body.landing-film #auth-container .door[data-open="1"] .door-body { padding-bottom: 10px; }
+  /* The phone's old rule hid the footing once a door was open, because the open door
+     was the whole screen. In the card the footing is part of the card, so it stays. */
+  body.landing-film #auth-container:has(.door[data-open="1"]) .auth-main > .spotlight-head {
+    display: flex;
+  }
+  body.landing-film #auth-container:has(.door[data-open="1"]) .auth-main > .landing-terms {
+    display: block;
+  }
+  body.landing-film #auth-container:has(.door[data-open="1"]) .auth-main > .landing-foot {
+    display: flex;
+  }
+  body.landing-film #auth-container .auth-main .wa-corner { display: inline-flex; }
+  body.landing-film .spotlight-tab { font-size: 8.5px; padding: 7px 8px; }
+  body.landing-film .doors { padding: 2px 18px 0; }
+  body.landing-film .auth-main > .landing-terms { margin-left: 18px; margin-right: 18px; }
+  body.landing-film .auth-main > .landing-foot { padding-left: 18px; padding-right: 18px; }
+  body.landing-film #code-view { padding: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.landing-film .auth-main { transition: none; }
 }

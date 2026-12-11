@@ -340,6 +340,9 @@
     // EMPLOYEE" would read "Show the AS A EMPLOYEE sign-in".
     'door.employee':      'AS A EMPLOYEE',
     'door.customer':      'AS A CUSTOMER',
+    'spotlight.employee': 'Employee space',
+    'spotlight.customer': 'Customer space',
+    'spotlight.back':     'Back to the film',
     'door.openSpace':     'Open the Customer Space',
     // The bar's accessible name. A bare "Employee" announces a control with no verb,
     // and the chevron that says "this opens" is decorative and aria-hidden — so the
@@ -731,6 +734,9 @@
     // ── The two doors on the landing page ────────────────────────────────────
     'door.employee':      'कर्मचारी के रूप में',
     'door.customer':      'ग्राहक के रूप में',
+    'spotlight.employee': 'कर्मचारी स्पेस',
+    'spotlight.customer': 'ग्राहक स्पेस',
+    'spotlight.back':     'फ़िल्म पर वापस जाएँ',
     'door.openSpace':     'कस्टमर स्पेस खोलें',
     'door.expand':        '{role} साइन-इन दिखाएँ',
     'door.whatsapp':      'WhatsApp पर संपर्क करें',

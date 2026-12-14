@@ -19,6 +19,7 @@
 | [[09 - Design System]] | Token provenance, the generator, why the palette ships twice |
 | [[10 - Auth & Access Model]] | How someone gets in, and what they may do — the canonical write-up |
 | [[11 - LetsTranzact Integration]] | Inward/dispatch compatibility: what is scoped, what is blocked, and the one export that unblocks it |
+| [[13 - Voice & Guided Intake]] | IIRA's form-filling chat, English/Hindi voice, and employee dictation — all keyless and token-free |
 
 ## Launch pack
 

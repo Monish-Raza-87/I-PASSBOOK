@@ -1,0 +1,65 @@
+// Smoke test for the token-free voice/intake policy.
+//
+// This suite does not judge transcription quality. It guards the two properties that
+// matter for launch: the feature exists on both sides, and neither side depends on a
+// paid AI service, an API key or a token budget.
+//
+//   node tools/smoke-voice.mjs
+
+import { readFileSync } from 'node:fs';
+
+const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+const portal = read('portal.js');
+const portalCss = read('portal.css');
+const app = read('app.js');
+const components = read('components.css');
+const doc = read('docs/13 - Voice & Guided Intake.md');
+
+let fails = 0;
+const ok = (name, cond, extra) => {
+  console.log((cond ? '  PASS  ' : '  FAIL  ') + name + (cond ? '' : '   → ' + JSON.stringify(extra)));
+  if (!cond) fails++;
+};
+const head = t => console.log('\n— ' + t + ' —');
+
+head('the customer chat can fill the real report');
+ok('the guided intake is present', /const IIRA = \{/.test(portal) && /function iiraSteps\(\)/.test(portal));
+ok('it starts from the chat', /function iiraStart\(/.test(portal) && /'intake'/.test(portal));
+ok('it submits through the existing createIR action',
+  /apiPost\('createIR', payload\)/.test(portal));
+ok('it reuses the form evidence reader', /readFileBase64\(item\.file\)/.test(portal));
+ok('it saves a resumable draft', /ipbc_iira_intake_v1/.test(portal) && /function iiraSave\(/.test(portal));
+ok('optional questions can be skipped', /function iiraSkip\(/.test(portal) && /step\.optional/.test(portal));
+ok('the review can edit an answer', /function iiraEdit\(/.test(portal) && /chat-review-edit/.test(portal));
+ok('English and Hindi prompts exist', /iiraT\('Which product/.test(portal) && /आप किस उत्पाद/.test(portal));
+ok('local spoken navigation exists', /function iiraVoiceCommand\(/.test(portal));
+ok('the chat has a composer, mic and progress', /id="chat-compose"/.test(portal) && /id="chat-mic"/.test(portal) && /id="chat-progress"/.test(portal));
+
+head('the employee portal can dictate every descriptive field');
+ok('a mic is added to textareas', /field-voice-btn/.test(app) && /toggleFieldDictation/.test(app));
+ok('the field button has a stylesheet', /\.field-voice-btn/.test(components) && /is-listening/.test(components));
+ok('dictation follows the app language', /_dictationLang/.test(app) && /'hi-IN'/.test(app) && /'en-IN'/.test(app));
+ok('on-device recognition is preferred', /processLocally/.test(app) && /SR\.available/.test(app) && /SR\.install/.test(app));
+ok('the browser service remains the fallback', /rec\.processLocally = local/.test(app) && /rec\.start\(\)/.test(app));
+ok('a missing recogniser is explained, not a dead button', /Voice input is not available in this browser/.test(app));
+
+head('no paid AI, no key, no token budget');
+const banned = [
+  'api.openai.com', 'generativelanguage.googleapis.com', 'openai', 'anthropic',
+  'sarvam', 'bhashini', 'deepgram', 'elevenlabs', 'assemblyai', 'gemini'
+];
+const cites = banned.filter(s => new RegExp(s, 'i').test(portal) || new RegExp(s, 'i').test(app));
+ok('neither voice path names a paid AI service', cites.length === 0, cites);
+ok('no API key is introduced', !/api[_-]?key/i.test(portal) && !/api[_-]?key/i.test(app));
+ok('no new paid fetch endpoint is introduced',
+  !/fetch\([^)]*(openai|gemini|sarvam|bhashini|deepgram|elevenlabs|anthropic)/i.test(portal) &&
+  !/fetch\([^)]*(openai|gemini|sarvam|bhashini|deepgram|elevenlabs|anthropic)/i.test(app));
+ok('the design note states the zero-cost rule', /No paid AI, no API keys, no token budget/.test(doc));
+
+head('the browser is the only dependency');
+ok('speech recognition is feature-detected', /webSpeechRecognition|SpeechRecognition/.test(portal) && /SpeechRecognition/.test(app));
+ok('typing remains available in the chat', /id="chat-input"/.test(portal) && /Type your answer/.test(portal));
+ok('typing remains available in the fields', /textarea/.test(app));
+
+console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');
+process.exitCode = fails ? 1 : 0;

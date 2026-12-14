@@ -670,10 +670,28 @@
       </svg>
     </div>
     <span><b>IIRA</b><small>Indrones IR Assistant</small><small>I-PASSBOOK support</small></span>
+    <button type="button" class="chat-tool" id="chat-lang" aria-label="Switch chat language" title="Switch chat language">EN</button>
+    <button type="button" class="chat-tool" id="chat-speak" aria-pressed="false" aria-label="Speak questions" title="Speak questions">&#128266;</button>
     <button type="button" class="chat-x" id="chat-x" aria-label="Close chat">&times;</button>
+  </div>
+  <div class="chat-progress" id="chat-progress" hidden>
+    <span id="chat-progress-text"></span>
+    <i aria-hidden="true"><b id="chat-progress-bar"></b></i>
   </div>
   <div class="chat-log" id="chat-log" aria-live="polite"></div>
   <div class="chat-choices" id="chat-choices"></div>
+  <div class="chat-compose" id="chat-compose" hidden>
+    <button type="button" class="chat-mic" id="chat-mic" aria-label="Speak your answer" aria-pressed="false" title="Speak your answer">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/>
+      </svg>
+    </button>
+    <textarea id="chat-input" rows="1" placeholder="Type your answer" aria-label="Your answer"></textarea>
+    <button type="button" class="chat-send" id="chat-send">Send</button>
+  </div>
+  <p class="chat-note" id="chat-note" hidden></p>
+  <input type="file" id="chat-files" multiple accept="image/png,image/jpeg,image/webp,application/pdf,.bin,.log,.txt" hidden />
+  <input type="file" id="chat-camera" accept="image/png,image/jpeg,image/webp" capture="environment" multiple hidden />
 </section>
 `;
   // ── The two form URLs, in ONE place each ───────────────────────────────────
@@ -2619,81 +2637,1218 @@
   }
 
   // ── IIRA's answer tree ───────────────────────────────────────────────────────
-  // A fixed tree with written answers, used by the floating chat at the bottom
-  // right. It cannot raise a request, cannot promise a date, and every branch ends
-  // with a door that a person answers.
+  // The quick answers are a fixed tree. The guided intake is a local state machine:
+  // one question at a time, English or Hindi, skip optional questions, and finally
+  // the SAME createIR call the form makes. No model, no API key, no token cost.
   const BOT = {
     start: {
-      say: 'What can I help you with?',
-      choices: [['Raise a request', 'raise'], ['Check one of my tickets', 'status'],
-                ['Find a manual or checklist', 'manual'], ['Talk to a person', 'person']]
+      say: { en: 'What can I help you with?', hi: 'मैं आपकी किस बात में मदद कर सकती हूँ?' },
+      choices: [
+        [{ en: 'Raise a request', hi: 'रिपोर्ट दर्ज करें' }, 'raise'],
+        [{ en: 'Check one of my tickets', hi: 'मेरी टिकट देखें' }, 'status'],
+        [{ en: 'Find a manual or checklist', hi: 'मैनुअल या चेकलिस्ट' }, 'manual'],
+        [{ en: 'Talk to a person', hi: 'किसी व्यक्ति से बात करें' }, 'person']
+      ]
     },
     raise: {
-      say: 'Use the Customer Support Form above — it is the same form every request comes through, so it gets an IR number the same working day. If you are reporting a fault, have the UAS serial number ready and attach the flight log as evidence if you have one; both save a round trip.',
-      choices: [['Open the report form', 'form'], ['Back', 'start']]
+      say: {
+        en: 'I can fill the customer support form with you right here — one question at a time, in English or Hindi. You can skip the optional questions, and attach photos or logs as evidence. Or open the form yourself.',
+        hi: 'मैं यहीं, एक-एक सवाल पूछकर आपके साथ कस्टमर सपोर्ट फ़ॉर्म भर सकती हूँ — अंग्रेज़ी या हिंदी में। वैकल्पिक सवाल छोड़ सकते हैं, और फ़ोटो या लॉग सबूत के तौर पर जोड़ सकते हैं। या आप खुद फ़ॉर्म खोल सकते हैं।'
+      },
+      choices: [
+        [{ en: 'Fill it with me', hi: 'मेरे साथ भरें' }, 'intake'],
+        [{ en: 'Open the form', hi: 'फ़ॉर्म खोलें' }, 'form'],
+        [{ en: 'Back', hi: 'पीछे' }, 'start']
+      ]
     },
     status: {
-      say: 'Your ticket list is one panel down — every IR carries the stage it has reached, from Open through to Delivered. Open it and press a ticket to see what the desk has recorded.',
-      choices: [['Open IR History', 'history'], ['Back', 'start']]
+      say: {
+        en: 'Your ticket list is one panel down — every IR carries the stage it has reached, from Open through to Delivered. Open it and press a ticket to see what the desk has recorded.',
+        hi: 'आपकी टिकट सूची नीचे एक पैनल में है — हर IR के साथ उसकी वर्तमान स्थिति दिखती है। उसे खोलिए और किसी टिकट पर दबाइए।'
+      },
+      choices: [
+        [{ en: 'Open IR History', hi: 'IR इतिहास खोलें' }, 'history'],
+        [{ en: 'Back', hi: 'पीछे' }, 'start']
+      ]
     },
     manual: {
-      say: 'Manuals, checklists and training videos are in the Product library, grouped by platform. If something you need is missing, the desk can send it to you directly.',
-      choices: [['Open the product library', 'library'], ['Back', 'start']]
+      say: {
+        en: 'Manuals, checklists and training videos are in the Product library, grouped by platform. If something you need is missing, the desk can send it to you directly.',
+        hi: 'मैनुअल, चेकलिस्ट और ट्रेनिंग वीडियो प्रोडक्ट लाइब्रेरी में प्लेटफ़ॉर्म के अनुसार हैं। कुछ न मिले तो डेस्क आपको सीधे भेज सकता है।'
+      },
+      choices: [
+        [{ en: 'Open the product library', hi: 'प्रोडक्ट लाइब्रेरी खोलें' }, 'library'],
+        [{ en: 'Back', hi: 'पीछे' }, 'start']
+      ]
     },
     person: {
-      say: 'For anything about a live ticket, your Customer Relations contact is in the Business enquiry tile — WhatsApp or email, and it reaches a person. For a new requirement, call the desk line.',
-      choices: [['Open your contact', 'contact'], ['Back', 'start']]
+      say: {
+        en: 'For anything about a live ticket, your Customer Relations contact is in the Business enquiry tile — WhatsApp or email, and it reaches a person. For a new requirement, call the desk line.',
+        hi: 'चालू टिकट के लिए आपका Customer Relations संपर्क Business enquiry टाइल में है — WhatsApp या ईमेल। नई आवश्यकता के लिए डेस्क लाइन पर कॉल करें।'
+      },
+      choices: [
+        [{ en: 'Open your contact', hi: 'अपना संपर्क खोलें' }, 'contact'],
+        [{ en: 'Back', hi: 'पीछे' }, 'start']
+      ]
     }
   };
-  // ── Floating support chat ───────────────────────────────────────────────────
-  function chatSay(text) {
+
+  const INTAKE_KEY = 'ipbc_iira_intake_v1';
+  const INTAKE_LANG_KEY = 'ipbc_iira_lang';
+  const INTAKE_SPEAK_KEY = 'ipbc_iira_speak';
+  const INTAKE_VOICE_ACK = 'ipbc_iira_voice_ack';
+  const INTAKE_TYPES = [
+    { value: 'A Crash Related Support', en: 'Crash related', hi: 'दुर्घटना से जुड़ी', aliases: ['crash', 'accident', 'fell', 'dropped', 'gir', 'gira', 'दुर्घटना', 'क्रैश'] },
+    { value: 'Problems or Issues Without Crash', en: 'Problem without a crash', hi: 'बिना दुर्घटना की समस्या', aliases: ['problem', 'issue', 'error', 'not crash', 'battery', 'motor', 'gps', 'समस्या', 'खराबी'] },
+    { value: 'Any Other Assistance', en: 'Something else', hi: 'कुछ और', aliases: ['other', 'anything else', 'अन्य', 'कुछ और'] },
+    { value: 'Service/Maintenance (Under-Warranty)', en: 'Service under warranty', hi: 'वारंटी के अंदर सर्विस', aliases: ['service', 'maintenance', 'warranty', 'सर्विस', 'वारंटी'] },
+    { value: 'Service/Maintenance (Out Of Warranty)', en: 'Service out of warranty', hi: 'वारंटी के बाहर सर्विस', aliases: ['out of warranty', 'paid service', 'वारंटी के बाहर'] }
+  ];
+  const INTAKE_TEAMS = [
+    { value: 'QC/Testing Team', en: 'QC / Testing', hi: 'QC / टेस्टिंग' },
+    { value: 'R&D Team', en: 'R&D', hi: 'R&D' },
+    { value: 'Operations Team', en: 'Operations', hi: 'ऑपरेशंस' }
+  ];
+
+  const IIRA = {
+    lang: 'en',
+    speak: false,
+    active: false,
+    stepId: 'language',
+    draft: null,
+    files: [],
+    editing: false,
+    lastPrompt: '',
+    currentStep: null,
+    voice: null,
+    voiceMode: '',
+    voiceHeard: false
+  };
+  try {
+    if (localStorage.getItem(INTAKE_LANG_KEY) === 'hi') IIRA.lang = 'hi';
+    IIRA.speak = localStorage.getItem(INTAKE_SPEAK_KEY) === '1';
+  } catch (e) { /* storage blocked */ }
+
+  const iiraT = (en, hi) => IIRA.lang === 'hi' ? hi : en;
+  const iiraPick = obj => (obj && (obj[IIRA.lang] || obj.en)) || '';
+  const iiraToday = () => {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  };
+  const iiraAddDays = n => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  };
+  const iiraStaff = () => !(ME && ME.customerOf);
+  const iiraEmployee = () => /@indrones\.com$/i.test((ME && ME.email) || '');
+  const iiraFleet = () => (ME && ME.customerOf && Array.isArray(PROFILE.fleet))
+    ? PROFILE.fleet.filter(f => f && f.sn) : [];
+
+  function iiraDefaults() {
+    const c = (PROFILE.contacts || [])[0] || {};
+    return {
+      fleetIndex: null,
+      model: '',
+      serialSuffix: '',
+      serialFull: '',
+      accessory: '',
+      date: iiraToday(),
+      time: '',
+      desc: '',
+      type: '',
+      loc: '',
+      phone: String(c.phone || '').replace(/[^\d+]/g, ''),
+      spoc: String(c.name || (ME && ME.name) || '').trim(),
+      courier: '',
+      team: '',
+      company: ''
+    };
+  }
+
+  function iiraSteps() {
+    const a = IIRA.draft || iiraDefaults();
+    const fleet = iiraFleet();
+    const steps = [];
+    steps.push({ id: 'language', kind: 'choice' });
+    if (fleet.length) steps.push({ id: 'fleet', field: 'fleetIndex', kind: 'choice', required: true });
+    const manual = !fleet.length || a.fleetIndex === -1;
+    if (manual) {
+      steps.push({ id: 'model', field: 'model', kind: 'choice', required: true });
+      if (a.model) {
+        if (reportIsAccessory(a.model)) steps.push({ id: 'accessory', field: 'accessory', kind: 'text', required: true });
+        else if (!reportNoSerial(a.model)) steps.push({ id: 'serial', kind: 'text', required: true });
+      }
+    }
+    steps.push({ id: 'date', field: 'date', kind: 'date', optional: true });
+    steps.push({ id: 'time', field: 'time', kind: 'time', optional: true });
+    steps.push({ id: 'desc', field: 'desc', kind: 'text', multiline: true, required: true });
+    steps.push({ id: 'type', field: 'type', kind: 'choice', required: true });
+    if (iiraEmployee()) steps.push({ id: 'team', field: 'team', kind: 'choice', required: true });
+    if (iiraStaff()) steps.push({ id: 'company', field: 'company', kind: 'text', required: true });
+    steps.push({ id: 'loc', field: 'loc', kind: 'text', multiline: true, optional: true });
+    steps.push({ id: 'phone', field: 'phone', kind: 'tel', optional: true });
+    steps.push({ id: 'spoc', field: 'spoc', kind: 'text', optional: true });
+    steps.push({ id: 'courier', field: 'courier', kind: 'text', optional: true });
+    steps.push({ id: 'evidence', kind: 'evidence', optional: true });
+    steps.push({ id: 'review', kind: 'review' });
+    return steps;
+  }
+
+  function iiraStepLabel(step) {
+    const map = {
+      language: iiraT('Language', 'भाषा'),
+      fleet: iiraT('Aircraft', 'विमान'),
+      model: iiraT('Product', 'उत्पाद'),
+      serial: iiraT('Serial number', 'सीरियल नंबर'),
+      accessory: iiraT('Accessory', 'एक्सेसरी'),
+      date: iiraT('Incident date', 'घटना की तारीख'),
+      time: iiraT('Incident time', 'घटना का समय'),
+      desc: iiraT('Problem', 'समस्या'),
+      type: iiraT('Support needed', 'आवश्यक सहायता'),
+      team: iiraT('Team', 'टीम'),
+      company: iiraT('Customer', 'ग्राहक'),
+      loc: iiraT('Location & weather', 'स्थान और मौसम'),
+      phone: iiraT('Contact phone', 'संपर्क नंबर'),
+      spoc: iiraT('Contact name', 'संपर्क नाम'),
+      courier: iiraT('Courier', 'कूरियर'),
+      evidence: iiraT('Evidence', 'सबूत'),
+      review: iiraT('Review', 'जाँच')
+    };
+    return map[step.id] || step.id;
+  }
+
+  function iiraSerialPrefix(model) {
+    return reportPrefixFor(model) || 'S-';
+  }
+
+  function iiraPrompt(step) {
+    const a = IIRA.draft || {};
+    switch (step.id) {
+      case 'language':
+        return iiraT('Choose your language. मैं अंग्रेज़ी या हिंदी में बात कर सकती हूँ।', 'अपनी भाषा चुनें। I can continue in English or Hindi.');
+      case 'fleet':
+        return iiraT('Which aircraft is this about? Choose your registered aircraft, or “Not listed”.', 'यह किस विमान के बारे में है? अपना पंजीकृत विमान चुनें, या “सूची में नहीं” चुनें।');
+      case 'model':
+        return iiraT('Which product or UAS model are you reporting?', 'आप किस उत्पाद या UAS मॉडल की रिपोर्ट कर रहे हैं?');
+      case 'serial':
+        if (reportIsRs2(a.model)) return iiraT('What is the RS2 serial number? It looks like RS2-001.', 'RS2 सीरियल नंबर क्या है? जैसे RS2-001।');
+        if (reportFreeSerial(a.model)) return iiraT('What is the full serial number as printed on the aircraft?', 'विमान पर लिखा पूरा सीरियल नंबर क्या है?');
+        return iiraT('What are the last digits of the serial number? Enter 1 to 999 — the model fixes the prefix (' + iiraSerialPrefix(a.model) + ').', 'सीरियल नंबर के अंतिम अंक क्या हैं? 1 से 999 तक — प्रीफ़िक्स मॉडल से तय होता है (' + iiraSerialPrefix(a.model) + ')।');
+      case 'accessory':
+        return iiraT('Which accessory or product is it? For example a battery, charger, bag or propeller.', 'कौन सी एक्सेसरी या उत्पाद है? जैसे बैटरी, चार्जर, बैग या प्रोपेलर।');
+      case 'date':
+        return iiraT('When did it happen? You can type YYYY-MM-DD, or say “today”, “yesterday” or “3 days ago”. You can skip this.', 'यह कब हुआ? आप YYYY-MM-DD लिख सकते हैं, या “आज”, “कल” या “3 दिन पहले” कह सकते हैं। इसे छोड़ सकते हैं।');
+      case 'time':
+        return iiraT('What time did it happen? You can skip this.', 'यह किस समय हुआ? इसे छोड़ सकते हैं।');
+      case 'desc':
+        return iiraT('What happened? Tell me in your own words — you can type, or tap the mic and speak.', 'क्या हुआ? अपने शब्दों में बताइए — आप लिख सकते हैं, या माइक दबाकर बोल सकते हैं।');
+      case 'type': {
+        const suggestion = iiraSuggestType(a.desc);
+        return suggestion
+          ? iiraT('What kind of support do you need? From your description, “' + iiraTypeLabel(suggestion) + '” looks likely.', 'आपको किस प्रकार की सहायता चाहिए? आपके विवरण से “' + iiraTypeLabel(suggestion) + '” संभावित लगता है।')
+          : iiraT('What kind of support do you need?', 'आपको किस प्रकार की सहायता चाहिए?');
+      }
+      case 'team':
+        return iiraT('Which team are you in?', 'आप किस टीम में हैं?');
+      case 'company':
+        return iiraT('Which customer company is this report for?', 'यह रिपोर्ट किस ग्राहक कंपनी के लिए है?');
+      case 'loc':
+        return iiraT('Where did it happen, and what were the conditions? You can skip this.', 'यह कहाँ हुआ, और परिस्थितियाँ कैसी थीं? इसे छोड़ सकते हैं।');
+      case 'phone':
+        return iiraT('What is the best contact number? You can skip this.', 'सबसे अच्छा संपर्क नंबर क्या है? इसे छोड़ सकते हैं।');
+      case 'spoc':
+        return iiraT('Who should we contact about this report? You can skip this.', 'इस रिपोर्ट के बारे में हम किससे संपर्क करें? इसे छोड़ सकते हैं।');
+      case 'courier':
+        return iiraT('Is there a courier tracking ID or courier contact? You can skip this.', 'कोई कूरियर ट्रैकिंग आईडी या कूरियर संपर्क है? इसे छोड़ सकते हैं।');
+      case 'evidence':
+        return iiraT('Attach photos, PDFs or logs if you have them. You can add more than one, or skip this.', 'अगर आपके पास फ़ोटो, PDF या लॉग हैं तो जोड़िए। एक से ज़्यादा जोड़ सकते हैं, या इसे छोड़ सकते हैं।');
+      case 'review':
+        return iiraT('Check your report before submitting.', 'भेजने से पहले अपनी रिपोर्ट जाँचें।');
+      default:
+        return '';
+    }
+  }
+
+  function iiraTypeLabel(value) {
+    const hit = INTAKE_TYPES.find(t => t.value === value);
+    return hit ? iiraPick(hit) : String(value || '');
+  }
+
+  function iiraSuggestType(desc) {
+    const s = iiraNormalize(desc);
+    if (!s) return '';
+    if (/(crash|accident|fell|drop|gir|दुर्घटना|क्रैश)/.test(s)) return 'A Crash Related Support';
+    if (/(service|maintenance|warranty|सर्विस|वारंटी)/.test(s)) return 'Service/Maintenance (Under-Warranty)';
+    if (/(problem|issue|error|battery|charger|motor|propeller|gps|समस्या|खराबी|बैटरी)/.test(s)) return 'Problems or Issues Without Crash';
+    return '';
+  }
+
+  function iiraChoices(step) {
+    const a = IIRA.draft || {};
+    if (step.id === 'language') {
+      return [
+        { value: 'en', label: 'English' },
+        { value: 'hi', label: 'हिंदी' }
+      ];
+    }
+    if (step.id === 'fleet') {
+      const fleet = iiraFleet();
+      const items = fleet.map((f, i) => ({
+        value: String(i),
+        label: f.sn + (f.model ? ' · ' + f.model : '') + (f.uin ? ' · UIN ' + f.uin : ''),
+        aliases: [f.sn, f.model, f.uin].filter(Boolean)
+      }));
+      items.push({ value: '-1', label: iiraT('Not listed — choose the model', 'सूची में नहीं — मॉडल चुनें') });
+      return items;
+    }
+    if (step.id === 'model') {
+      const aliases = {
+        'SIGMA25G': ['25g', 'sigma25', 's25', 'सिग्मा 25'],
+        'SIGMA 25 PRO': ['25 pro', 's25p', 'sigma25pro', 'सिग्मा 25 प्रो'],
+        'SIGMA 100': ['100', 's100', 'sigma hundred', 'one hundred', 'सिग्मा 100'],
+        'SIGMA 75': ['75', 's75', 'सिग्मा 75'],
+        'OTHER - RS2': ['rs2', 'आरएस2'],
+        'OTHER - AGISOFT': ['agisoft', 'एजीसॉफ्ट'],
+        'OTHER - ACCESSORY': ['accessory', 'एक्सेसरी'],
+        'STRIVER': ['स्ट्राइवर'],
+        'TALON': ['टैलोन'],
+        'HECTOR': ['हेक्टर'],
+        'VECTOR': ['वेक्टर'],
+        'FUJIN': ['फुजिन']
+      };
+      return REPORT_MODELS.map(m => ({ value: m.value, label: m.label, aliases: [m.value, m.prefix].concat(aliases[m.value] || []) }));
+    }
+    if (step.id === 'type') {
+      const suggestion = iiraSuggestType(a.desc);
+      const items = INTAKE_TYPES.map(t => ({
+        value: t.value,
+        label: iiraPick(t) + (t.value === suggestion ? iiraT('  ·  suggested', '  ·  सुझाव') : ''),
+        aliases: t.aliases
+      }));
+      if (suggestion) {
+        const i = items.findIndex(x => x.value === suggestion);
+        if (i > 0) items.unshift(items.splice(i, 1)[0]);
+      }
+      return items;
+    }
+    if (step.id === 'team') {
+      return INTAKE_TEAMS.map(t => ({ value: t.value, label: iiraPick(t), aliases: [t.value] }));
+    }
+    return [];
+  }
+
+  function iiraValue(step) {
+    const a = IIRA.draft || {};
+    if (step.id === 'fleet') return a.fleetIndex === null ? '' : String(a.fleetIndex);
+    if (step.id === 'model') return String(a.model || '');
+    if (step.id === 'serial') {
+      if (reportIsAccessory(a.model)) return String(a.accessory || '');
+      if (reportIsRs2(a.model) || reportFreeSerial(a.model)) return String(a.serialFull || '');
+      return String(a.serialSuffix || '');
+    }
+    if (step.id === 'accessory') return String(a.accessory || '');
+    if (step.id === 'evidence') return IIRA.files.length ? 'files' : '';
+    if (step.field) return String(a[step.field] || '');
+    return '';
+  }
+
+  function iiraValueText(step) {
+    const a = IIRA.draft || {};
+    if (step.id === 'fleet') {
+      const f = iiraFleet()[a.fleetIndex];
+      return f ? (f.sn + (f.model ? ' · ' + f.model : '')) : iiraT('Not provided', 'नहीं दिया गया');
+    }
+    if (step.id === 'serial') {
+      if (reportIsAccessory(a.model)) return a.accessory || '';
+      if (reportIsRs2(a.model) || reportFreeSerial(a.model)) return a.serialFull || '';
+      return a.serialSuffix ? iiraSerialPrefix(a.model) + a.serialSuffix : '';
+    }
+    if (step.id === 'type') return iiraTypeLabel(a.type);
+    if (step.id === 'evidence') return IIRA.files.length
+      ? IIRA.files.length + iiraT(' file(s)', ' फ़ाइल')
+      : iiraT('Not provided', 'नहीं दिया गया');
+    if (step.id === 'date' && a.date) return a.date;
+    if (step.id === 'time' && a.time) return a.time;
+    const v = step.field ? a[step.field] : '';
+    return String(v || '').trim() || iiraT('Not provided', 'नहीं दिया गया');
+  }
+
+  function iiraNormalize(text) {
+    return String(text || '')
+      .toLowerCase()
+      .replace(/[०-९]/g, d => String('०१२३४५६७८९'.indexOf(d)))
+      .replace(/[.,!?;:'"“”‘’()[\]{}\-_/\\]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function iiraParseDate(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return '';
+    const s = iiraNormalize(raw);
+    if (/(^| )(today|aaj|आज)( |$)/.test(s)) return iiraToday();
+    if (/(^| )(yesterday|kal|कल)( |$)/.test(s)) return iiraAddDays(-1);
+    if (/(^| )(day before yesterday|parso|परसों)( |$)/.test(s)) return iiraAddDays(-2);
+    const ago = s.match(/(\d{1,3})\s*(day|days|din|दिन)\s*(ago|before|pehle|पहले)/);
+    if (ago) return iiraAddDays(-Number(ago[1]));
+    let m = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    if (m) return iiraValidDate(+m[1], +m[2], +m[3]);
+    m = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+    if (m) {
+      let y = +m[3]; if (y < 100) y += 2000;
+      return iiraValidDate(y, +m[2], +m[1]);
+    }
+    const parsed = Date.parse(raw);
+    if (!isNaN(parsed)) {
+      const d = new Date(parsed);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    return null;
+  }
+
+  function iiraValidDate(y, m, d) {
+    if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const dt = new Date(y, m - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+    return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+
+  function iiraParseTime(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return '';
+    const s = iiraNormalize(raw);
+    const m = s.match(/(\d{1,2})(?:\s*:\s*(\d{1,2}))?\s*(am|pm|baje|बजे)?/);
+    if (!m) return null;
+    let h = Number(m[1]);
+    const min = Math.min(59, Number(m[2] || 0));
+    const mer = m[3] || '';
+    if (/(pm|shaam|sham|शाम)/.test(s) && h < 12) h += 12;
+    if (/(am|subah|सुबह)/.test(s) && h === 12) h = 0;
+    if (mer === 'pm' && h < 12) h += 12;
+    if (mer === 'am' && h === 12) h = 0;
+    if (h < 0 || h > 23) return null;
+    return String(h).padStart(2, '0') + ':' + String(min).padStart(2, '0');
+  }
+
+  const IIRA_NUMBERS = {
+    one: 1, first: 1, ek: 1, 'एक': 1,
+    two: 2, second: 2, do: 2, 'दो': 2,
+    three: 3, third: 3, teen: 3, 'तीन': 3,
+    four: 4, fourth: 4, char: 4, 'चार': 4,
+    five: 5, fifth: 5, paanch: 5, 'पांच': 5,
+    six: 6, sixth: 6, chhah: 6, 'छह': 6,
+    seven: 7, seventh: 7, saat: 7, 'सात': 7,
+    eight: 8, eighth: 8, aath: 8, 'आठ': 8,
+    nine: 9, ninth: 9, nau: 9, 'नौ': 9,
+    ten: 10, tenth: 10, das: 10, 'दस': 10
+  };
+
+  function iiraMatchChoice(transcript, items) {
+    const text = iiraNormalize(transcript);
+    if (!text) return null;
+    const asNumber = /^\d+$/.test(text) ? Number(text) : IIRA_NUMBERS[text];
+    if (asNumber && asNumber >= 1 && asNumber <= items.length) return items[asNumber - 1];
+    let best = null;
+    items.forEach(item => {
+      const candidates = [item.label, item.value].concat(item.aliases || []);
+      candidates.forEach(c => {
+        const n = iiraNormalize(c);
+        if (!n) return;
+        if (text === n || text.indexOf(n) >= 0 || (n.indexOf(text) >= 0 && text.length >= 4)) {
+          if (!best || n.length > best.n) best = { item, n };
+        }
+      });
+    });
+    return best ? best.item : null;
+  }
+
+  // Spoken navigation, locally. These are the words a person actually says, so
+  // "skip", "back" and "repeat" work without a model.
+  function iiraVoiceCommand(transcript) {
+    const s = iiraNormalize(transcript);
+    if (!s) return '';
+    if (/(^| )(skip|next|chhod|chhodo|chhod do|छोड़ो|छोड़ें|छोड़ दो|aage|आगे)( |$)/.test(s)) return 'skip';
+    if (/(^| )(back|previous|peeche|pichhe|पीछे)( |$)/.test(s)) return 'back';
+    if (/(^| )(repeat|again|phir se|dobara|फिर से|दोबारा|दोहराओ)( |$)/.test(s)) return 'repeat';
+    return '';
+  }
+
+  function iiraFirstMissing() {
+    const steps = iiraSteps();
+    for (const step of steps) {
+      if (step.kind === 'review' || step.id === 'language') continue;
+      if (step.required && !iiraValue(step)) return step.id;
+    }
+    return '';
+  }
+
+  function iiraValidate(step, raw) {
+    const value = String(raw == null ? '' : raw).trim();
+    const a = IIRA.draft || {};
+    if (step.id === 'date') {
+      if (!value) return { ok: true, value: '' };
+      const d = iiraParseDate(value);
+      if (!d) return { ok: false, error: iiraT('I could not read that date. Use YYYY-MM-DD, or say today / yesterday / 3 days ago.', 'तारीख समझ नहीं आई। YYYY-MM-DD लिखें, या आज / कल / 3 दिन पहले कहें।') };
+      return { ok: true, value: d };
+    }
+    if (step.id === 'time') {
+      if (!value) return { ok: true, value: '' };
+      const t = iiraParseTime(value);
+      if (!t) return { ok: false, error: iiraT('I could not read that time. Try 4:30 pm or 16:30.', 'समय समझ नहीं आया। 4:30 pm या 16:30 लिखें।') };
+      return { ok: true, value: t };
+    }
+    if (step.id === 'phone') {
+      if (!value) return { ok: true, value: '' };
+      const digits = value.replace(/[^\d]/g, '');
+      if (digits.length < 7 || digits.length > 15) return { ok: false, error: iiraT('Enter a phone number with 7 to 15 digits, or skip this.', '7 से 15 अंकों का फ़ोन नंबर दर्ज करें, या इसे छोड़ें।') };
+      return { ok: true, value: digits };
+    }
+    if (step.id === 'serial') {
+      if (!value) return { ok: false, error: iiraT('Enter the serial number, or go back and choose a different product.', 'सीरियल नंबर दर्ज करें, या पीछे जाकर दूसरा उत्पाद चुनें।') };
+      if (reportIsRs2(a.model)) {
+        const rs2 = value.toUpperCase().replace(/^RS2[-_ .]?/, 'RS2-');
+        if (!/^RS2-(?!000)\d{3}$/.test(rs2)) return { ok: false, error: iiraT('Enter the RS2 serial like RS2-001.', 'RS2 सीरियल RS2-001 की तरह दर्ज करें।') };
+        return { ok: true, value: rs2 };
+      }
+      if (reportFreeSerial(a.model)) return { ok: true, value: value };
+      const digits = value.replace(/[^\d]/g, '');
+      if (!/^[0-9]{1,3}$/.test(digits) || Number(digits) < 1) {
+        return { ok: false, error: iiraT('Enter a number from 1 to 999. 000 is not valid.', '1 से 999 तक का नंबर दर्ज करें। 000 मान्य नहीं है।') };
+      }
+      return { ok: true, value: digits };
+    }
+    if (step.id === 'accessory') {
+      if (!value) return { ok: false, error: iiraT('Name the accessory or product.', 'एक्सेसरी या उत्पाद का नाम बताइए।') };
+      return { ok: true, value: value };
+    }
+    if (step.required && !value) {
+      return { ok: false, error: iiraT('This one is needed. Please answer it.', 'यह ज़रूरी है। कृपया इसका उत्तर दें।') };
+    }
+    return { ok: true, value: value };
+  }
+
+  function iiraStore(step, value) {
+    const a = IIRA.draft;
+    if (step.id === 'fleet') {
+      a.fleetIndex = Number(value);
+      if (a.fleetIndex >= 0) {
+        const f = iiraFleet()[a.fleetIndex];
+        a.model = f ? String(f.model || '').trim() : '';
+      } else {
+        a.model = '';
+      }
+      a.serialSuffix = '';
+      a.serialFull = '';
+      a.accessory = '';
+      return;
+    }
+    if (step.id === 'model') {
+      a.model = value;
+      a.serialSuffix = '';
+      a.serialFull = '';
+      a.accessory = '';
+      return;
+    }
+    if (step.id === 'serial') {
+      if (reportIsRs2(a.model) || reportFreeSerial(a.model)) a.serialFull = value;
+      else a.serialSuffix = value;
+      return;
+    }
+    if (step.id === 'accessory') { a.accessory = value; return; }
+    if (step.field) a[step.field] = value;
+  }
+
+  function iiraSave() {
+    try {
+      const a = IIRA.draft || {};
+      const meaningful = a.model || a.desc || a.type || a.fleetIndex !== null ||
+        a.serialSuffix || a.serialFull || a.accessory;
+      if (!meaningful) { localStorage.removeItem(INTAKE_KEY); return; }
+      localStorage.setItem(INTAKE_KEY, JSON.stringify({
+        savedAt: Date.now(),
+        lang: IIRA.lang,
+        stepId: IIRA.stepId,
+        editing: IIRA.editing,
+        draft: IIRA.draft
+      }));
+    } catch (e) { /* storage blocked */ }
+  }
+
+  function iiraRead() {
+    try {
+      const d = JSON.parse(localStorage.getItem(INTAKE_KEY) || 'null');
+      if (!d || !d.draft) return null;
+      return d;
+    } catch (e) { return null; }
+  }
+
+  function iiraDraftExists() {
+    const d = iiraRead();
+    if (!d) return false;
+    const a = d.draft || {};
+    return !!(a.model || a.desc || a.type || a.fleetIndex !== null || a.serialSuffix || a.serialFull || a.accessory);
+  }
+
+  function iiraClearDraft() {
+    try { localStorage.removeItem(INTAKE_KEY); } catch (e) { /* ignore */ }
+  }
+
+  function iiraProgress(step, steps) {
+    const el = $('chat-progress');
+    if (!el) return;
+    if (!step || step.id === 'review') {
+      el.hidden = !IIRA.active;
+      if (IIRA.active) {
+        $('chat-progress-text').textContent = iiraT('Review', 'जाँच');
+        $('chat-progress-bar').style.width = '100%';
+      }
+      return;
+    }
+    const i = steps.findIndex(s => s.id === step.id);
+    const total = steps.filter(s => s.id !== 'review').length;
+    const n = Math.min(total, i + 1);
+    el.hidden = false;
+    $('chat-progress-text').textContent = iiraT('Question ' + n + ' of ' + total + ' · ' + iiraStepLabel(step),
+      'सवाल ' + n + ' / ' + total + ' · ' + iiraStepLabel(step));
+    $('chat-progress-bar').style.width = Math.round((n / total) * 100) + '%';
+  }
+
+  function iiraSetStep(id) {
+    IIRA.stepId = id;
+    IIRA.lastPrompt = '';
+    iiraRender();
+  }
+
+  function iiraAdvance(fromId) {
+    const steps = iiraSteps();
+    const i = steps.findIndex(s => s.id === fromId);
+    let next = i >= 0 ? steps[i + 1] : null;
+    if (!next) {
+      const missing = iiraFirstMissing();
+      next = (missing && steps.find(s => s.id === missing)) || steps[steps.length - 1];
+    }
+    iiraSetStep(next.id);
+  }
+
+  function iiraBack() {
+    if (IIRA.editing) {
+      IIRA.editing = false;
+      iiraSetStep('review');
+      return;
+    }
+    const steps = iiraSteps();
+    const i = steps.findIndex(s => s.id === IIRA.stepId);
+    if (i > 0) iiraSetStep(steps[i - 1].id);
+  }
+
+  function iiraSkip(step) {
+    if (!step.optional) return;
+    if (step.id === 'evidence') IIRA.files = [];
+    else iiraStore(step, '');
+    chatSay(iiraT('Skipped', 'छोड़ दिया'), 'user');
+    if (IIRA.editing) {
+      IIRA.editing = false;
+      IIRA.stepId = 'review';
+      iiraSave();
+      iiraRender();
+    } else {
+      iiraAdvance(step.id);
+      iiraSave();
+    }
+  }
+
+  function iiraAnswer(step, item) {
+    if (!step || !item) return;
+    if (step.id === 'language') {
+      IIRA.lang = item.value === 'hi' ? 'hi' : 'en';
+      try { localStorage.setItem(INTAKE_LANG_KEY, IIRA.lang); } catch (e) { /* ignore */ }
+      iiraUpdateLangButton();
+      chatSay(item.label, 'user');
+      iiraAdvance('language');
+      iiraSave();
+      return;
+    }
+    const check = iiraValidate(step, item.value);
+    if (!check.ok) { iiraNote(check.error); return; }
+    iiraStore(step, check.value);
+    chatSay(item.label || check.value, 'user');
+    if (IIRA.editing) {
+      // Editing a parent answer can make a NEW required question appear: changing the
+      // model changes the serial question. Go there rather than returning to a review
+      // that would only fail on submit.
+      const steps2 = iiraSteps();
+      const idx = steps2.findIndex(s => s.id === step.id);
+      const next = idx >= 0 ? steps2[idx + 1] : null;
+      if (next && next.id !== 'review' && next.required && !iiraValue(next)) {
+        IIRA.stepId = next.id;
+        iiraSave();
+        iiraRender();
+        return;
+      }
+      IIRA.editing = false;
+      IIRA.stepId = 'review';
+      iiraSave();
+      iiraRender();
+      return;
+    }
+    iiraAdvance(step.id);
+    iiraSave();
+  }
+
+  function iiraEdit(id) {
+    IIRA.editing = true;
+    iiraSetStep(id);
+  }
+
+  function iiraFill(step) {
+    const a = IIRA.draft || {};
+    if (!step || !step.field) return '';
+    if (step.id === 'serial') {
+      if (reportIsRs2(a.model) || reportFreeSerial(a.model)) return a.serialFull || '';
+      return a.serialSuffix || '';
+    }
+    return a[step.field] == null ? '' : String(a[step.field]);
+  }
+
+  function iiraNote(text) {
+    const el = $('chat-note');
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+
+  function iiraShowComposer(step) {
+    const box = $('chat-compose');
+    if (!box) return;
+    box.hidden = false;
+    const choiceMode = step.kind === 'choice';
+    box.classList.toggle('choice-mode', choiceMode);
+    const input = $('chat-input');
+    const send = $('chat-send');
+    input.value = choiceMode ? '' : iiraFill(step);
+    input.placeholder = step.kind === 'date'
+      ? iiraT('YYYY-MM-DD, or “yesterday”', 'YYYY-MM-DD, या “कल”')
+      : step.kind === 'time'
+        ? iiraT('e.g. 4:30 pm — or skip', 'जैसे 4:30 pm — या छोड़ें')
+        : step.kind === 'tel'
+          ? iiraT('Phone number — or skip', 'फ़ोन नंबर — या छोड़ें')
+          : iiraT('Type your answer', 'अपना उत्तर लिखें');
+    send.hidden = choiceMode;
+    if (!choiceMode) setTimeout(() => { try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); } }, 30);
+  }
+
+  function iiraHideComposer() {
+    const box = $('chat-compose');
+    if (box) box.hidden = true;
+  }
+
+  function iiraAux(step, steps) {
+    const box = $('chat-choices');
+    const i = steps.findIndex(s => s.id === step.id);
+    if (i > 0) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'chat-aux'; b.textContent = iiraT('Back', 'पीछे');
+      b.addEventListener('click', iiraBack);
+      box.appendChild(b);
+    }
+    if (step.optional) {
+      const s = document.createElement('button');
+      s.type = 'button'; s.className = 'chat-aux'; s.textContent = iiraT('Skip', 'छोड़ें');
+      s.addEventListener('click', () => iiraSkip(step));
+      box.appendChild(s);
+    }
+  }
+
+  function iiraRender() {
+    if (!IIRA.active) return;
+    const steps = iiraSteps();
+    let step = steps.find(s => s.id === IIRA.stepId);
+    if (!step) {
+      const missing = iiraFirstMissing();
+      step = (missing && steps.find(s => s.id === missing)) || steps[steps.length - 1];
+      IIRA.stepId = step.id;
+    }
+    IIRA.currentStep = step;
+    iiraProgress(step, steps);
+    iiraNote('');
+    iiraHideComposer();
+    const choices = $('chat-choices');
+    if (choices) choices.innerHTML = '';
+
+    if (step.kind === 'review') {
+      iiraReview();
+      return;
+    }
+
+    const promptKey = IIRA.lang + ':' + step.id + ':' + (step.id === 'serial' ? IIRA.draft.model : '');
+    if (promptKey !== IIRA.lastPrompt) {
+      const text = iiraPrompt(step);
+      chatSay(text);
+      iiraSpeak(text);
+      IIRA.lastPrompt = promptKey;
+    }
+
+    if (step.kind === 'choice') {
+      const items = iiraChoices(step);
+      chatChoices(items, item => iiraAnswer(step, item));
+      iiraAux(step, steps);
+      iiraShowComposer(step);
+      return;
+    }
+    if (step.kind === 'evidence') {
+      iiraEvidence(step, steps);
+      return;
+    }
+    chatChoices([], null);
+    iiraAux(step, steps);
+    iiraShowComposer(step);
+  }
+
+  function iiraReview() {
     const log = $('chat-log');
+    if (!log) return;
+    log.querySelectorAll('.chat-review').forEach(el => el.remove());
+    const steps = iiraSteps().filter(s => s.id !== 'language' && s.id !== 'review');
+    const rows = steps.map(step => {
+      const value = iiraValueText(step);
+      return '<div class="chat-review-row">' +
+        '<span class="chat-review-k">' + esc(iiraStepLabel(step)) + '</span>' +
+        '<p class="chat-review-v">' + esc(value).replace(/\n/g, '<br>') + '</p>' +
+        '<button type="button" class="chat-review-edit" data-edit="' + esc(step.id) + '">' + iiraT('Edit', 'बदलें') + '</button>' +
+        '</div>';
+    }).join('');
+    const card = document.createElement('div');
+    card.className = 'chat-review';
+    card.innerHTML =
+      '<b>' + iiraT('Review your report', 'अपनी रिपोर्ट जाँचें') + '</b>' +
+      '<div class="chat-review-rows">' + rows + '</div>' +
+      '<div class="chat-review-actions">' +
+        '<button type="button" class="btn btn-primary" id="chat-submit">' + iiraT('Submit report', 'रिपोर्ट भेजें') + '</button>' +
+        '<button type="button" class="chat-aux" id="chat-review-back">' + iiraT('Back', 'पीछे') + '</button>' +
+        '<button type="button" class="chat-aux" id="chat-review-reset">' + iiraT('Start over', 'फिर से शुरू') + '</button>' +
+      '</div>';
+    log.appendChild(card);
+    log.scrollTop = Math.max(0, card.offsetTop - log.offsetTop - 6);
+    card.querySelectorAll('[data-edit]').forEach(b => {
+      b.addEventListener('click', () => iiraEdit(b.getAttribute('data-edit')));
+    });
+    const back = card.querySelector('#chat-review-back');
+    if (back) back.addEventListener('click', iiraBack);
+    const reset = card.querySelector('#chat-review-reset');
+    if (reset) reset.addEventListener('click', () => {
+      iiraClearDraft();
+      IIRA.draft = iiraDefaults();
+      IIRA.files = [];
+      IIRA.editing = false;
+      iiraSetStep('language');
+    });
+    const submit = card.querySelector('#chat-submit');
+    if (submit) submit.addEventListener('click', iiraSubmit);
+  }
+
+  function iiraEvidence(step, steps) {
+    const box = $('chat-choices');
+    if (!box) return;
+    box.innerHTML = '';
+    const add = (label, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'chat-aux'; b.textContent = label;
+      b.addEventListener('click', fn);
+      box.appendChild(b);
+    };
+    add(iiraT('Attach files', 'फ़ाइलें जोड़ें'), () => $('chat-files').click());
+    add(iiraT('Take a photo', 'फ़ोटो लें'), () => $('chat-camera').click());
+    add(iiraT('Continue', 'आगे'), () => {
+      chatSay(iiraT('Continue', 'आगे'), 'user');
+      iiraAdvance(step.id);
+    });
+    add(iiraT('Skip', 'छोड़ें'), () => iiraSkip(step));
+    if (steps.findIndex(s => s.id === step.id) > 0) add(iiraT('Back', 'पीछे'), iiraBack);
+    if (IIRA.files.length) {
+      const list = document.createElement('div');
+      list.className = 'chat-attachments';
+      IIRA.files.forEach((item, i) => {
+        const row = document.createElement('div');
+        row.className = 'chat-attachment';
+        const name = document.createElement('span');
+        name.textContent = item.file.name + ' · ' + Math.max(1, Math.round(item.file.size / 1024)) + ' KB';
+        const rm = document.createElement('button');
+        rm.type = 'button'; rm.className = 'chat-attachment-x'; rm.textContent = '×';
+        rm.setAttribute('aria-label', 'Remove ' + item.file.name);
+        rm.addEventListener('click', () => { IIRA.files.splice(i, 1); iiraRender(); });
+        row.appendChild(name); row.appendChild(rm);
+        list.appendChild(row);
+      });
+      box.appendChild(list);
+    }
+  }
+
+  function iiraAddFiles(fileList) {
+    const arr = Array.from(fileList || []);
+    for (const file of arr) {
+      if (file.size > 50 * 1024 * 1024) {
+        iiraNote(iiraT(file.name + ' is larger than 50 MB.', file.name + ' 50 MB से बड़ी है।'));
+        continue;
+      }
+      IIRA.files.push({ file });
+    }
+    iiraRender();
+  }
+
+  function iiraMatchItems(step) {
+    return iiraChoices(step);
+  }
+
+  function iiraToggleVoice() {
+    if (IIRA.voice) { iiraStopVoice(); return; }
+    const step = IIRA.currentStep;
+    if (!step) return;
+    const mode = step.kind === 'choice' ? 'choice' : 'text';
+    iiraStartVoice(mode, step);
+  }
+
+  function iiraStartVoice(mode, step) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      iiraNote(iiraT('Voice input is not available in this browser. Please type your answer.', 'इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है। कृपया अपना उत्तर लिखें।'));
+      return;
+    }
+    try {
+      if (!localStorage.getItem(INTAKE_VOICE_ACK)) {
+        localStorage.setItem(INTAKE_VOICE_ACK, '1');
+        iiraNote(iiraT('Voice uses your browser’s speech service; audio may be processed by the browser vendor. Nothing is stored by I-PASSBOOK.', 'वॉइस आपके ब्राउज़र की स्पीच सेवा का उपयोग करता है; ऑडियो ब्राउज़र विक्रेता द्वारा संसाधित हो सकता है। I-PASSBOOK कुछ संग्रहीत नहीं करता।'));
+      }
+    } catch (e) { /* storage blocked */ }
+    const rec = new SR();
+    rec.lang = IIRA.lang === 'hi' ? 'hi-IN' : 'en-IN';
+    rec.interimResults = false;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    IIRA.voice = rec;
+    IIRA.voiceMode = mode;
+    IIRA.voiceHeard = false;
+    const mic = $('chat-mic');
+    if (mic) { mic.classList.add('is-listening'); mic.setAttribute('aria-pressed', 'true'); }
+    rec.onresult = e => {
+      let transcript = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) transcript += e.results[i][0].transcript;
+      transcript = transcript.trim();
+      if (!transcript) return;
+      IIRA.voiceHeard = true;
+      const words = iiraNormalize(transcript).split(' ').filter(Boolean).length;
+      const command = words <= 3 ? iiraVoiceCommand(transcript) : '';
+      if (command === 'repeat') { iiraSpeak(iiraPrompt(step), true); return; }
+      if (command === 'back') { iiraBack(); return; }
+      if (command === 'skip') {
+        if (step.optional) iiraSkip(step);
+        else iiraNote(iiraT('This question is needed. Please answer it.', 'यह सवाल ज़रूरी है। कृपया इसका उत्तर दें।'));
+        return;
+      }
+      if (mode === 'text') {
+        const input = $('chat-input');
+        if (input) input.value = (input.value && !/\s$/.test(input.value) ? input.value + ' ' : input.value) + transcript;
+      } else {
+        const items = iiraMatchItems(step);
+        const hit = iiraMatchChoice(transcript, items);
+        if (hit) iiraAnswer(step, hit);
+        else iiraNote(iiraT('I heard: “' + transcript + '”. I could not match a choice — please tap one.', 'मैंने सुना: “' + transcript + '”। कोई विकल्प नहीं मिला — कृपया एक चुनें।'));
+      }
+    };
+    rec.onerror = e => {
+      const code = (e && e.error) || '';
+      const msg = code === 'not-allowed' || code === 'service-not-allowed'
+        ? iiraT('Microphone permission was refused. Allow it in the browser, or type instead.', 'माइक्रोफ़ोन की अनुमति नहीं मिली। ब्राउज़र में अनुमति दें, या लिखें।')
+        : code === 'no-speech'
+          ? iiraT('I did not hear anything. Tap the mic and try again, or type.', 'कुछ सुनाई नहीं दिया। माइक दबाकर फिर कोशिश करें, या लिखें।')
+          : iiraT('Voice input stopped. Please try again or type.', 'वॉइस इनपुट रुक गया। फिर कोशिश करें या लिखें।');
+      iiraNote(msg);
+      iiraStopVoice();
+    };
+    rec.onend = () => {
+      const mic = $('chat-mic');
+      if (mic) { mic.classList.remove('is-listening'); mic.setAttribute('aria-pressed', 'false'); }
+      IIRA.voice = null;
+      if (!IIRA.voiceHeard && mode === 'text') iiraNote(iiraT('Tap the mic and speak, or type your answer.', 'माइक दबाकर बोलें, या अपना उत्तर लिखें।'));
+    };
+    try { rec.start(); } catch (e) { iiraStopVoice(); }
+  }
+
+  function iiraStopVoice() {
+    const rec = IIRA.voice;
+    IIRA.voice = null;
+    if (rec) { try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) { /* ignore */ } } }
+    const mic = $('chat-mic');
+    if (mic) { mic.classList.remove('is-listening'); mic.setAttribute('aria-pressed', 'false'); }
+  }
+
+  function iiraSpeak(text, force) {
+    if ((!IIRA.speak && !force) || !('speechSynthesis' in window) || !text) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(text));
+      u.lang = IIRA.lang === 'hi' ? 'hi-IN' : 'en-IN';
+      u.rate = 0.95;
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* ignore */ }
+  }
+
+  function iiraUpdateLangButton() {
+    const b = $('chat-lang');
+    if (b) { b.textContent = IIRA.lang === 'hi' ? 'हिं' : 'EN'; b.setAttribute('aria-label', iiraT('Switch chat language to Hindi', 'चैट की भाषा अंग्रेज़ी करें')); }
+  }
+
+  function iiraToggleLang() {
+    IIRA.lang = IIRA.lang === 'hi' ? 'en' : 'hi';
+    try { localStorage.setItem(INTAKE_LANG_KEY, IIRA.lang); } catch (e) { /* ignore */ }
+    iiraUpdateLangButton();
+    if (IIRA.active) {
+      IIRA.lastPrompt = '';
+      iiraRender();
+    } else {
+      chatShow('start');
+    }
+    if (IIRA.speak) iiraSpeak(iiraT('Language changed to English.', 'भाषा हिंदी में बदल गई।'));
+  }
+
+  function iiraUpdateSpeakButton() {
+    const b = $('chat-speak');
+    if (!b) return;
+    b.classList.toggle('is-on', IIRA.speak);
+    b.setAttribute('aria-pressed', IIRA.speak ? 'true' : 'false');
+    b.setAttribute('aria-label', IIRA.speak ? 'Stop speaking questions' : 'Speak questions');
+    if (!('speechSynthesis' in window)) b.hidden = true;
+  }
+
+  function iiraToggleSpeak() {
+    IIRA.speak = !IIRA.speak;
+    try { localStorage.setItem(INTAKE_SPEAK_KEY, IIRA.speak ? '1' : '0'); } catch (e) { /* ignore */ }
+    iiraUpdateSpeakButton();
+    if (IIRA.speak) {
+      const step = IIRA.currentStep;
+      iiraSpeak(step ? iiraPrompt(step) : iiraT('Questions will be spoken.', 'सवाल बोले जाएंगे।'));
+    } else if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  function iiraSendComposer() {
+    const step = IIRA.currentStep;
+    if (!IIRA.active || !step || step.kind === 'choice') return;
+    const input = $('chat-input');
+    const value = input ? input.value.trim() : '';
+    if (!value && !step.optional) {
+      iiraNote(iiraT('Please type or speak an answer.', 'कृपया उत्तर लिखें या बोलें।'));
+      return;
+    }
+    if (input) input.value = '';
+    iiraAnswer(step, { value: value, label: value || iiraT('Skipped', 'छोड़ दिया') });
+  }
+
+  async function iiraBuildPayload() {
+    const missing = iiraFirstMissing();
+    if (missing) {
+      const step = iiraSteps().find(s => s.id === missing);
+      iiraSetStep(missing);
+      iiraNote(iiraT('Please answer “' + iiraStepLabel(step) + '” before submitting.', 'भेजने से पहले “' + iiraStepLabel(step) + '” का उत्तर दें।'));
+      return null;
+    }
+    const a = IIRA.draft;
+    const fleet = iiraFleet();
+    const model = a.fleetIndex >= 0 ? String((fleet[a.fleetIndex] || {}).model || '') : a.model;
+    const useFleet = a.fleetIndex >= 0;
+    const noSerial = useFleet ? false : reportNoSerial(model);
+    const freeSerial = useFleet ? false : reportFreeSerial(model);
+    const isAccessory = useFleet ? false : reportIsAccessory(model);
+    const files = [];
+    for (const item of IIRA.files) {
+      if (item.file.size > 50 * 1024 * 1024) throw new Error(item.file.name + ' is larger than 50 MB.');
+      files.push({
+        name: item.file.name,
+        mimeType: item.file.type || '',
+        base64: await readFileBase64(item.file),
+        fieldId: 'evidenceFormN'
+      });
+    }
+    const payload = {
+      droneModel: model,
+      incidentDate: a.date || '',
+      incidentTime: a.time || '',
+      reporterTeam: iiraEmployee() ? (a.team || '') : '',
+      issueType: a.type || '',
+      issueDesc: a.desc || '',
+      incidentLocationWeather: a.loc || '',
+      contactPhone: a.phone || '',
+      spoc: a.spoc || '',
+      courierTracking: a.courier || '',
+      files: JSON.stringify(files)
+    };
+    if (useFleet) {
+      payload.droneSerial = String((fleet[a.fleetIndex] || {}).sn || '').trim();
+      payload.serialFromFleet = '1';
+    } else if (noSerial) {
+      // AGISOFT is software: no serial.
+    } else if (freeSerial) {
+      payload.droneSerial = a.serialFull;
+    } else {
+      payload.serialSuffix = a.serialSuffix;
+    }
+    if (isAccessory) payload.accessoryName = a.accessory;
+    if (iiraStaff()) {
+      payload.companyName = a.company;
+      payload.customerName = a.spoc;
+    }
+    if (/[?&]sample=1(?:&|$)/.test(location.search)) payload.sample = '1';
+    return payload;
+  }
+
+  async function iiraSubmit() {
+    const btn = $('chat-submit');
+    if (btn) { btn.disabled = true; btn.textContent = iiraT('Submitting…', 'भेज रहे हैं…'); }
+    iiraNote('');
+    try {
+      const payload = await iiraBuildPayload();
+      if (!payload) {
+        if (btn) { btn.disabled = false; btn.textContent = iiraT('Submit report', 'रिपोर्ट भेजें'); }
+        return;
+      }
+      const res = await apiPost('createIR', payload);
+      if (!res || res.status !== 'ok') {
+        if (isUnauthorized(res)) { forget(); location.replace(appLoginUrl()); return; }
+        throw new Error(msgOf(res));
+      }
+      iiraClearDraft();
+      IIRA.active = false;
+      IIRA.files = [];
+      IIRA.lastPrompt = '';
+      const prog = $('chat-progress');
+      if (prog) prog.hidden = true;
+      iiraHideComposer();
+      const choices = $('chat-choices');
+      if (choices) choices.innerHTML = '';
+      const sample = /[?&]sample=1(?:&|$)/.test(location.search);
+      chatSay(sample
+        ? iiraT('Sample report received. No IR was created; the sample was emailed to you.', 'नमूना रिपोर्ट मिल गई। कोई IR नहीं बना; नमूना आपको ईमेल किया गया।')
+        : iiraT('Done. Your Incident Report (No. ' + res.irNumber + ') has been registered, and the acknowledgement email has been sent.', 'हो गया। आपकी इंसिडेंट रिपोर्ट (नं. ' + res.irNumber + ') दर्ज हो गई है, और पावती ईमेल भेज दिया गया है।'));
+      chatChoices([
+        { value: 'close', label: iiraT('Close', 'बंद करें') },
+        { value: 'again', label: iiraT('Raise another', 'एक और दर्ज करें') }
+      ], item => {
+        if (item.value === 'close') closeChat();
+        else { IIRA.draft = iiraDefaults(); IIRA.stepId = 'language'; IIRA.active = true; iiraRender(); }
+      });
+      if (!iiraStaff() && typeof loadTickets === 'function') loadTickets();
+    } catch (err) {
+      iiraNote((err && err.message) || iiraT('Could not submit the report.', 'रिपोर्ट भेज नहीं सके।'));
+      if (btn) { btn.disabled = false; btn.textContent = iiraT('Submit report', 'रिपोर्ट भेजें'); }
+    }
+  }
+
+  function iiraStart(resume) {
+    if (!token()) {
+      showSignin(iiraT('Sign in to fill the report with me, then try again.', 'मेरे साथ रिपोर्ट भरने के लिए साइन इन करें, फिर कोशिश करें।'));
+      return;
+    }
+    const saved = resume ? iiraRead() : null;
+    if (saved) {
+      IIRA.draft = Object.assign(iiraDefaults(), saved.draft || {});
+      IIRA.stepId = saved.stepId || 'language';
+      IIRA.lang = saved.lang === 'hi' ? 'hi' : (saved.lang === 'en' ? 'en' : IIRA.lang);
+      IIRA.editing = !!saved.editing;
+    } else {
+      iiraClearDraft();
+      IIRA.draft = iiraDefaults();
+      IIRA.stepId = 'language';
+      IIRA.editing = false;
+    }
+    IIRA.active = true;
+    IIRA.files = [];
+    IIRA.lastPrompt = '';
+    iiraUpdateLangButton();
+    iiraUpdateSpeakButton();
+    chatSay(saved
+      ? iiraT('Welcome back. We will continue where you left off. Evidence files are not saved — please attach them again if you need to.', 'वापस स्वागत है। हम वहीं से जारी रखेंगे। सबूत की फ़ाइलें सहेजी नहीं जातीं — ज़रूरत हो तो फिर से जोड़ें।')
+      : iiraT('Let us fill your report. I will ask one question at a time. You can type, tap the mic, or skip optional questions.', 'चलिए आपकी रिपोर्ट भरते हैं। मैं एक-एक सवाल पूछूँगी। आप लिख सकते हैं, माइक दबा सकते हैं, या वैकल्पिक सवाल छोड़ सकते हैं।'));
+    iiraRender();
+  }
+
+  function chatSay(text, who) {
+    const log = $('chat-log');
+    if (!log) return;
     const p = document.createElement('p');
-    p.className = 'chat-say';
+    p.className = who === 'user' ? 'chat-user' : 'chat-say';
     p.textContent = text;
     log.appendChild(p);
     log.scrollTop = log.scrollHeight;
   }
-  // The name is IIRA — Indrones IR Assistant. The greeting is the device's own
-  // clock, because "Good morning" at 9pm is the one thing a helper must not say.
-  // 05:00–11:59 morning, 12:00–16:59 afternoon, everything else evening.
-  function iiraGreeting() {
-    const h = new Date().getHours();
-    const part = (h >= 5 && h < 12) ? 'Good morning'
-               : (h >= 12 && h < 17) ? 'Good afternoon'
-               : 'Good evening';
-    return part + '. I am IIRA, your Indrones IR Assistant.';
-  }
-  function chatShow(key) {
-    const step = BOT[key] || BOT.start;
-    chatSay(step.say);
+
+  function chatChoices(items, onPick) {
     const box = $('chat-choices');
+    if (!box) return;
     box.innerHTML = '';
-    step.choices.forEach(([label, go]) => {
+    (items || []).forEach(item => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn';
-      b.textContent = label;
-      b.addEventListener('click', () => {
-        if (go === 'form') { closeChat(); openReportForm(); return; }
-        if (go === 'history' || go === 'library' || go === 'contact') {
-          closeChat(); openPanel(go); scrollToPanel(go); return;
-        }
-        chatShow(go);
-      });
+      b.textContent = item.label;
+      if (item.title) b.title = item.title;
+      b.addEventListener('click', () => { if (onPick) onPick(item); });
       box.appendChild(b);
     });
   }
+
+  // The name is IIRA — Indrones IR Assistant. The greeting is the device's own
+  // clock, because "Good morning" at 9pm is the one thing a helper must not say.
+  function iiraGreeting() {
+    const h = new Date().getHours();
+    const part = (h >= 5 && h < 12) ? iiraT('Good morning', 'सुप्रभात')
+               : (h >= 12 && h < 17) ? iiraT('Good afternoon', 'नमस्कार')
+               : iiraT('Good evening', 'शुभ संध्या');
+    return part + '. ' + iiraT('I am IIRA, your Indrones IR Assistant.', 'मैं IIRA हूँ, आपकी Indrones IR सहायक।');
+  }
+
+  function chatShow(key) {
+    const step = BOT[key] || BOT.start;
+    chatSay(iiraPick(step.say));
+    const items = step.choices.map(([label, go]) => ({ value: go, label: iiraPick(label) }));
+    if (key === 'start' && iiraDraftExists()) {
+      items.unshift({ value: 'resume', label: iiraT('Resume your report', 'अपनी रिपोर्ट जारी रखें') });
+    }
+    chatChoices(items, item => {
+      const go = item.value;
+      if (go === 'form') { closeChat(); openReportForm(); return; }
+      if (go === 'intake') { iiraStart(false); return; }
+      if (go === 'resume') { iiraStart(true); return; }
+      if (go === 'history' || go === 'library' || go === 'contact') {
+        closeChat(); openPanel(go); scrollToPanel(go); return;
+      }
+      chatShow(go);
+    });
+  }
+
   function openChat() {
     $('chat-panel').hidden = false;
     $('chat-fab').setAttribute('aria-expanded', 'true');
     $('chat-log').innerHTML = '';
+    $('chat-choices').innerHTML = '';
+    $('chat-progress').hidden = true;
+    iiraHideComposer();
+    iiraNote('');
+    iiraUpdateLangButton();
+    iiraUpdateSpeakButton();
     chatSay(iiraGreeting());
     chatShow('start');
   }
+
   function closeChat() {
     $('chat-panel').hidden = true;
     $('chat-fab').setAttribute('aria-expanded', 'false');
+    iiraStopVoice();
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    }
+    if (IIRA.active) iiraSave();
+    IIRA.active = false;
   }
   // ── One ticket ────────────────────────────────────────────────────────────────
   async function openTicket(t) {
@@ -3319,6 +4474,18 @@
       if ($('chat-panel').hidden) openChat(); else closeChat();
     });
     $('chat-x').addEventListener('click', closeChat);
+    $('chat-lang').addEventListener('click', iiraToggleLang);
+    $('chat-speak').addEventListener('click', iiraToggleSpeak);
+    $('chat-send').addEventListener('click', iiraSendComposer);
+    $('chat-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        iiraSendComposer();
+      }
+    });
+    $('chat-mic').addEventListener('click', iiraToggleVoice);
+    $('chat-files').addEventListener('change', e => { iiraAddFiles(e.target.files); e.target.value = ''; });
+    $('chat-camera').addEventListener('change', e => { iiraAddFiles(e.target.files); e.target.value = ''; });
     ['raise', 'raise-2', 'raise-3', 'raise-p'].forEach(wireReport);
     ['feedback', 'feedback-p'].forEach(id => {
       const el = document.getElementById(id);

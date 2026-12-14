@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v176';
+const APP_VERSION = 'v177';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -2453,7 +2453,9 @@ function showAuth() {
     if (returningToCard) document.body.classList.add('login-open');
     else document.body.classList.remove('login-open');
     const lfVideo = document.getElementById('landing-film-video');
-    if (returningToCard && lfVideo) lfVideo.play().catch(() => { /* poster stands */ });
+    if (returningToCard && lfVideo && typeof lfVideo.play === 'function') {
+      try { lfVideo.play().catch(() => { /* poster stands */ }); } catch (e) { /* poster stands */ }
+    }
   }
   // The code step is a SCREEN OF ITS OWN, a sibling of this one, so every route back
   // to the landing has to take it down — and this is the one function every route
@@ -3785,7 +3787,7 @@ function showPasswordChange(email, forced, tempPassword) {
   if (landingFilm) landingFilm.style.display = 'none';
   document.documentElement.classList.remove('boot-app');
   const landingVideo = document.getElementById('landing-film-video');
-  if (landingVideo) landingVideo.pause();
+  if (landingVideo && typeof landingVideo.pause === 'function') landingVideo.pause();
   document.body.classList.remove('login-open');
   if (typeof applyTheme === 'function') applyTheme();
   document.body.classList.remove('view-detail');
@@ -4457,7 +4459,7 @@ function openCodeView(door, email, password) {
   authCont.style.display = 'none';
   appCont.style.display  = 'none';
   const lfVideo = document.getElementById('landing-film-video');
-  if (lfVideo) lfVideo.pause();
+  if (lfVideo && typeof lfVideo.pause === 'function') lfVideo.pause();
   stopBrandTyping();
   const pc = document.getElementById('password-change');
   if (pc) pc.style.display = 'none';
@@ -5862,7 +5864,7 @@ function showApp() {
   if (landingFilm) landingFilm.style.display = 'none';
   document.documentElement.classList.remove('boot-app');
   const landingVideo = document.getElementById('landing-film-video');
-  if (landingVideo) landingVideo.pause();
+  if (landingVideo && typeof landingVideo.pause === 'function') landingVideo.pause();
   document.body.classList.remove('login-open');
   const pc = document.getElementById('password-change');
   if (pc) pc.style.display = 'none';
@@ -15793,7 +15795,12 @@ function buildField(field, irNumber, sectionId) {
   const fieldHistBtn = (field.type && !noFieldBtns && !locked)
     ? `<button type="button" class="field-hist-btn" data-field-id="${escJsAttr(id)}" title="History of this field" onclick="openFieldHistory('${escJsAttr(id)}')">${iconSvg('clock')}</button>`
     : '';
-  const fieldBtns = fieldNudgeBtn + fieldHistBtn;
+  // Dictation is offered on every descriptive field. It writes through the normal
+  // input event, so the section's own autosave and dirty state apply unchanged.
+  const fieldVoiceBtn = (field.type === 'textarea' && !locked && !field.readonly)
+    ? `<button type="button" class="field-voice-btn" data-field-id="${escJsAttr(id)}" aria-pressed="false" title="Dictate this field" onclick="toggleFieldDictation('${escJsAttr(id)}')">${iconSvg('mic')}</button>`
+    : '';
+  const fieldBtns = fieldNudgeBtn + fieldHistBtn + fieldVoiceBtn;
   const labelHtml = field.label
     ? `<label class="form-label${locked ? ' field-locked-label' : ''}" for="${id}">${field.label}${lockIcon}${fieldBtns}<span class="field-inspector-badge" data-inspector-badge="${escJsAttr(id)}" hidden></span></label>`
     : (fieldBtns ? `<div class="form-label">${fieldBtns}<span class="field-inspector-badge" data-inspector-badge="${escJsAttr(id)}" hidden></span></div>` : '');
@@ -15804,6 +15811,145 @@ function buildField(field, irNumber, sectionId) {
       ${control}
     </div>
   `;
+}
+
+// ─── FIELD DICTATION ─────────────────────────────────────────────────────────
+// The same free browser speech API the customer chat uses. No key, no model, no
+// token. The language follows the app's own choice: हिंदी in the app selects
+// hi-IN; everything else selects Indian English. Unsaved speech is never stored
+// outside the field, and the normal input event runs the section autosave.
+let _fieldDictation = null;
+
+function _dictationLang() {
+  try { return (window.I18N && window.I18N.lang() === 'hi') ? 'hi-IN' : 'en-IN'; }
+  catch (e) { return 'en-IN'; }
+}
+
+function stopFieldDictation() {
+  const d = _fieldDictation;
+  _fieldDictation = null;
+  if (d && d.rec) { try { d.rec.abort(); } catch (e) { try { d.rec.stop(); } catch (e2) { /* ignore */ } } }
+  if (d && d.btn) {
+    d.btn.classList.remove('is-listening', 'is-preparing');
+    d.btn.setAttribute('aria-pressed', 'false');
+    d.btn.title = 'Dictate this field';
+  }
+}
+
+function toggleFieldDictation(id) {
+  const ta = document.getElementById(id);
+  if (!ta || ta.disabled || ta.readOnly) return;
+  const btn = document.querySelector('.field-voice-btn[data-field-id="' + id + '"]');
+  if (_fieldDictation && _fieldDictation.id === id) {
+    stopFieldDictation();
+    return;
+  }
+  stopFieldDictation();
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    showToast('Voice input is not available in this browser. Please type.');
+    return;
+  }
+  const start = (ta.selectionStart == null) ? ta.value.length : ta.selectionStart;
+  const end = (ta.selectionEnd == null) ? ta.value.length : ta.selectionEnd;
+  const state = {
+    rec: null,
+    btn: btn,
+    id: id,
+    before: ta.value.slice(0, start),
+    after: ta.value.slice(end),
+    finalText: '',
+    interim: '',
+    active: true,
+    preparing: true
+  };
+  const rec = new SR();
+  rec.lang = _dictationLang();
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  state.rec = rec;
+  _fieldDictation = state;
+  if (btn) {
+    btn.classList.add('is-preparing');
+    btn.setAttribute('aria-pressed', 'true');
+    btn.title = 'Preparing voice input…';
+  }
+  const write = () => {
+    if (!document.body.contains(ta)) { stopFieldDictation(); return; }
+    const sep = (state.before && !/\s$/.test(state.before)) ? ' ' : '';
+    const spoken = state.finalText + (state.interim ? (state.finalText ? ' ' : '') + state.interim : '');
+    ta.value = state.before + sep + spoken + state.after;
+    try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { /* ignore */ }
+    ta.selectionStart = ta.selectionEnd = state.before.length + sep.length + spoken.length;
+  };
+  rec.onresult = e => {
+    state.interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const text = e.results[i][0].transcript;
+      if (e.results[i].isFinal) state.finalText += (state.finalText ? ' ' : '') + text.trim();
+      else state.interim += text;
+    }
+    state.finalText = state.finalText.replace(/\s+/g, ' ').trim();
+    write();
+  };
+  rec.onstart = () => {
+    state.preparing = false;
+    if (btn && _fieldDictation === state) {
+      btn.classList.remove('is-preparing');
+      btn.classList.add('is-listening');
+      btn.title = 'Stop dictation';
+    }
+  };
+  rec.onerror = e => {
+    const code = (e && e.error) || '';
+    state.preparing = false;
+    if (btn) btn.classList.remove('is-preparing');
+    if (code === 'not-allowed' || code === 'service-not-allowed') showToast('Microphone permission was refused. Allow it in the browser, or type.');
+    else if (code !== 'no-speech' && code !== 'aborted') showToast('Dictation stopped. Please try again or type.');
+  };
+  rec.onend = () => {
+    if (_fieldDictation === state) {
+      _fieldDictation = null;
+      if (btn) {
+        btn.classList.remove('is-listening', 'is-preparing');
+        btn.setAttribute('aria-pressed', 'false');
+        btn.title = 'Dictate this field';
+      }
+      try { ta.focus(); } catch (e) { /* ignore */ }
+    }
+  };
+  // ON-DEVICE FIRST. Chrome (139+) can run recognition locally after a one-time
+  // language-pack download managed by the browser: no account, no API key, no token,
+  // and audio never leaves the device. If the pack is not available or cannot be
+  // installed, the same recogniser falls back to the browser's normal service.
+  const begin = async () => {
+    let local = false;
+    try {
+      if (typeof SR.available === 'function' && typeof SR.install === 'function') {
+        const opts = { langs: [rec.lang], processLocally: true, quality: 'dictation' };
+        const status = await SR.available(opts);
+        if (_fieldDictation !== state) return;
+        if (status === 'available') {
+          local = true;
+        } else if (status === 'downloadable' || status === 'downloading') {
+          showToast('Preparing the one-time offline voice pack for ' +
+            (rec.lang === 'hi-IN' ? 'हिंदी' : 'English') + '…');
+          const installed = await SR.install(opts);
+          if (_fieldDictation !== state) return;
+          local = !!installed;
+          if (!local) showToast('Offline voice pack did not install. Using the browser voice instead.');
+        }
+      }
+    } catch (e) { local = false; }
+    if (_fieldDictation !== state) return;
+    try { if ('processLocally' in rec) rec.processLocally = local; } catch (e) { /* ignore */ }
+    try { rec.start(); } catch (e) {
+      showToast('Could not start voice input. Please type.');
+      stopFieldDictation();
+    }
+  };
+  begin();
 }
 
 // ─── ACTIVITY TABLE HELPERS ────────────────────────────────────────────────────
@@ -19777,6 +19923,9 @@ const ICON_PATHS = {
   // for, and smoke-ui.mjs cross-checks every referenced name against this map —
   // because a name that is not here renders '' and leaves a silent blank button.
   comment:        '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  // Dictation. A microphone, because it is the one glyph that says "speak into
+  // this field" without a label. The field cluster is monochrome like its siblings.
+  mic:            '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/>',
   // The email history. An envelope, and NOT the `comment` speech balloon or the
   // `inbox` tray: in the timeline these three sit in one list, and a mail from the
   // customer must be tellable from a colleague's comment at a glance. `inbox` is

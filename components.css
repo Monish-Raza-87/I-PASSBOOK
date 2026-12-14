@@ -255,6 +255,44 @@
 }
 .field-hist-btn:hover { background: var(--surface-gray-3); color: var(--ink-gray-8); }
 
+/* The per-field microphone. Same quiet borderless family as the comment and history
+   chips, floated into the same right-hand column. While listening it turns the
+   accent colour and pulses, so a field you are speaking into is unmistakable. */
+.field-voice-btn {
+  position: relative;
+  float: right;
+  background: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: var(--text-xs);
+  padding: 1px 5px;
+  margin-right: 2px;
+  border-radius: var(--radius-3);
+  color: var(--ink-gray-4);
+  font-family: inherit;
+}
+.field-voice-btn:hover { background: var(--surface-gray-3); color: var(--ink-gray-8); }
+.field-voice-btn .icon { width: 14px; height: 14px; vertical-align: middle; }
+.field-voice-btn.is-listening {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-tint-strong);
+  animation: fieldDictationPulse 1.25s ease-in-out infinite;
+}
+.field-voice-btn.is-preparing {
+  color: var(--accent);
+  border-color: var(--accent);
+  border-style: dashed;
+  background: transparent;
+}
+@keyframes fieldDictationPulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--accent-tint-strong); }
+  50% { box-shadow: 0 0 0 4px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-voice-btn.is-listening { animation: none; }
+}
+
 
 /* The badge is positioned against the BUTTON BOX, so swapping the emoji for a 1em
    SVG changes how much clearance the -6px offsets have. The section button is

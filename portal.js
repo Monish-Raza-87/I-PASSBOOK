@@ -665,6 +665,7 @@
   <span class="chat-fab-label">Ask IIRA</span>
   <span class="chat-fab-dot" aria-hidden="true"></span>
 </button>
+<div class="chat-scrim" id="chat-scrim" hidden></div>
 <section class="chat-panel" id="chat-panel" hidden aria-label="IIRA, the I-PASSBOOK support assistant">
   <div class="chat-head">
     <div class="chat-avatar" aria-hidden="true">
@@ -675,12 +676,17 @@
     </div>
     <div class="chat-id">
       <b>IIRA</b>
-      <small><span class="chat-online" aria-hidden="true"></span> Indrones assistant &middot; Online</small>
+      <small><span class="chat-online" aria-hidden="true"></span> Indrones assistant <span class="chat-status">&middot; Online</span></small>
     </div>
     <button type="button" class="chat-tool chat-lang" id="chat-lang" aria-label="Switch chat language" title="Switch chat language">EN</button>
     <button type="button" class="chat-tool chat-speak" id="chat-speak" aria-pressed="false" aria-label="Speak questions" title="Speak questions">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M4 10v4h3l4 3V7L7 10H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a9 9 0 0 1 0 12"/>
+      </svg>
+    </button>
+    <button type="button" class="chat-tool chat-expand" id="chat-expand" aria-pressed="false" aria-label="Expand chat" title="Expand chat">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 4H4v5"/><path d="M15 20h5v-5"/><path d="M4 4l6 6"/><path d="M20 20l-6-6"/>
       </svg>
     </button>
     <button type="button" class="chat-x" id="chat-x" aria-label="Close chat">
@@ -2716,6 +2722,10 @@
   const INTAKE_LANG_KEY = 'ipbc_iira_lang';
   const INTAKE_SPEAK_KEY = 'ipbc_iira_speak';
   const INTAKE_VOICE_ACK = 'ipbc_iira_voice_ack';
+  // The name is written IIRA but spoken "AA-YE-RA". SpeechSynthesis has no SSML or
+  // phonetic input, so a respelling is the only honest way to stop it spelling the
+  // letters out. The screen still says IIRA; only the voice says Aayera.
+  const IIRA_SPOKEN = 'Aayera';
   const INTAKE_TYPES = [
     { value: 'A Crash Related Support', en: 'Crash related', hi: 'दुर्घटना से जुड़ी', aliases: ['crash', 'accident', 'fell', 'dropped', 'gir', 'gira', 'दुर्घटना', 'क्रैश'] },
     { value: 'Problems or Issues Without Crash', en: 'Problem without a crash', hi: 'बिना दुर्घटना की समस्या', aliases: ['problem', 'issue', 'error', 'not crash', 'battery', 'motor', 'gps', 'समस्या', 'खराबी'] },
@@ -3461,6 +3471,12 @@
     }
   }
 
+  function iiraScrollLog() {
+    const log = $('chat-log');
+    if (!log) return;
+    setTimeout(() => { try { log.scrollTop = log.scrollHeight; } catch (e) { /* ignore */ } }, 30);
+  }
+
   function iiraRender() {
     if (!IIRA.active) return;
     const steps = iiraSteps();
@@ -3508,15 +3524,18 @@
       chatChoices(items, item => iiraAnswer(step, item));
       iiraAux(step, steps);
       iiraShowComposer(step);
+      iiraScrollLog();
       return;
     }
     if (step.kind === 'evidence') {
       iiraEvidence(step, steps);
+      iiraScrollLog();
       return;
     }
     chatChoices([], null);
     iiraAux(step, steps);
     iiraShowComposer(step);
+    iiraScrollLog();
   }
 
   function iiraReview() {
@@ -3793,7 +3812,9 @@
       const want = IIRA.lang === 'hi' ? 'hi-IN' : 'en-IN';
       if (!_iiraVoice || String(_iiraVoice.lang || '').slice(0, 2).toLowerCase() !== want.slice(0, 2).toLowerCase()) iiraPickVoice();
       window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(String(text));
+      const u = new SpeechSynthesisUtterance(
+        String(text).replace(/\bIIRA\b/gi, IIRA_SPOKEN)
+      );
       u.lang = want;
       if (_iiraVoice) u.voice = _iiraVoice;
       // A slightly slower, warmer delivery than the platform default. The voice
@@ -3983,6 +4004,7 @@
     IIRA.active = true;
     IIRA.files = [];
     IIRA.lastPrompt = '';
+    iiraSetExpanded(true);
     iiraUpdateLangButton();
     iiraUpdateSpeakButton();
     chatSay(saved
@@ -4049,6 +4071,20 @@
     });
   }
 
+  function iiraSetExpanded(on) {
+    const panel = $('chat-panel');
+    const scrim = $('chat-scrim');
+    const btn = $('chat-expand');
+    if (!panel) return;
+    panel.classList.toggle('is-expanded', !!on);
+    if (scrim) scrim.hidden = !on;
+    if (btn) {
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.setAttribute('aria-label', on ? 'Collapse chat' : 'Expand chat');
+      btn.title = on ? 'Collapse chat' : 'Expand chat';
+    }
+  }
+
   function openChat() {
     $('chat-panel').hidden = false;
     $('chat-fab').setAttribute('aria-expanded', 'true');
@@ -4057,6 +4093,7 @@
     $('chat-choices').classList.remove('chat-review-bar');
     $('chat-progress').hidden = true;
     IIRA.greeted = false;
+    iiraSetExpanded(false);
     iiraHideComposer();
     iiraNote('');
     iiraUpdateLangButton();
@@ -4069,6 +4106,7 @@
   function closeChat() {
     $('chat-panel').hidden = true;
     $('chat-fab').setAttribute('aria-expanded', 'false');
+    iiraSetExpanded(false);
     iiraStopVoice(true);
     if ('speechSynthesis' in window) {
       try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
@@ -4700,6 +4738,11 @@
       if ($('chat-panel').hidden) openChat(); else closeChat();
     });
     $('chat-x').addEventListener('click', closeChat);
+    $('chat-expand').addEventListener('click', () => {
+      const panel = $('chat-panel');
+      iiraSetExpanded(!panel.classList.contains('is-expanded'));
+    });
+    $('chat-scrim').addEventListener('click', () => iiraSetExpanded(false));
     $('chat-lang').addEventListener('click', iiraToggleLang);
     $('chat-speak').addEventListener('click', iiraToggleSpeak);
     $('chat-send').addEventListener('click', iiraSendComposer);

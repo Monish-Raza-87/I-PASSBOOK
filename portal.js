@@ -676,7 +676,8 @@
     </div>
     <div class="chat-id">
       <b>IIRA</b>
-      <small><span class="chat-online" aria-hidden="true"></span> Indrones assistant <span class="chat-status">&middot; Online</span></small>
+      <small><span class="chat-online" title="Online" aria-label="Online"></span>
+        <span class="chat-full">Indrones Instant Response Assistant</span><span class="chat-short">Instant Response Assistant</span></small>
     </div>
     <button type="button" class="chat-tool chat-lang" id="chat-lang" aria-label="Switch chat language" title="Switch chat language">EN</button>
     <button type="button" class="chat-tool chat-speak" id="chat-speak" aria-pressed="false" aria-label="Speak questions" title="Speak questions">
@@ -2667,29 +2668,29 @@
   // the SAME createIR call the form makes. No model, no API key, no token cost.
   const BOT = {
     start: {
-      say: { en: 'What would you like to do?', hi: 'आप क्या करना चाहेंगे?' },
+      say: { en: 'How can I assist you?', hi: 'मैं आपकी कैसे सहायता कर सकती हूँ?' },
       choices: [
-        [{ en: 'Raise a request', hi: 'रिपोर्ट दर्ज करें' }, 'raise'],
-        [{ en: 'Check one of my tickets', hi: 'मेरी टिकट देखें' }, 'status'],
-        [{ en: 'Find a manual or checklist', hi: 'मैनुअल या चेकलिस्ट' }, 'manual'],
-        [{ en: 'Talk to a person', hi: 'किसी व्यक्ति से बात करें' }, 'person']
+        [{ en: 'Raise a support request', hi: 'सहायता अनुरोध दर्ज करें' }, 'raise'],
+        [{ en: 'Check ticket status', hi: 'टिकट की स्थिति देखें' }, 'status'],
+        [{ en: 'Product library', hi: 'प्रोडक्ट लाइब्रेरी' }, 'manual'],
+        [{ en: 'Contact the support desk', hi: 'सहायता डेस्क से संपर्क करें' }, 'person']
       ]
     },
     raise: {
       say: {
-        en: 'I can fill the support form with you here — one question at a time, in English or Hindi. Skip anything optional, and add photos or logs if you have them. Or open the form yourself.',
-        hi: 'मैं यहीं, एक-एक सवाल पूछकर आपके साथ सपोर्ट फ़ॉर्म भर सकती हूँ — अंग्रेज़ी या हिंदी में। जो वैकल्पिक हो उसे छोड़ सकते हैं, और फ़ोटो या लॉग जोड़ सकते हैं। या आप खुद फ़ॉर्म खोल सकते हैं।'
+        en: 'I can help you complete the customer support form here, one question at a time, in English or Hindi. You may also open the form directly.',
+        hi: 'मैं यहीं, एक-एक प्रश्न के साथ ग्राहक सहायता फ़ॉर्म भरने में मदद कर सकती हूँ — अंग्रेज़ी या हिंदी में। आप सीधे फ़ॉर्म भी खोल सकते हैं।'
       },
       choices: [
-        [{ en: 'Fill it with me', hi: 'मेरे साथ भरें' }, 'intake'],
+        [{ en: 'Start guided form', hi: 'मार्गदर्शित फ़ॉर्म शुरू करें' }, 'intake'],
         [{ en: 'Open the form', hi: 'फ़ॉर्म खोलें' }, 'form'],
         [{ en: 'Go back', hi: 'वापस' }, 'start']
       ]
     },
     status: {
       say: {
-        en: 'Your tickets are just below. Open one to see its stage and what the desk has recorded.',
-        hi: 'आपकी टिकटें नीचे हैं। किसी एक को खोलिए और उसकी स्थिति और डेस्क के नोट्स देखिए।'
+        en: 'Your support tickets are listed below. Open a ticket to view its current stage and the notes recorded by the support desk.',
+        hi: 'आपके सहायता टिकट नीचे सूचीबद्ध हैं। किसी टिकट को खोलकर उसकी वर्तमान स्थिति और सहायता डेस्क के नोट्स देखें।'
       },
       choices: [
         [{ en: 'Open IR History', hi: 'IR इतिहास खोलें' }, 'history'],
@@ -2698,8 +2699,8 @@
     },
     manual: {
       say: {
-        en: 'Manuals, checklists and training videos are in the Product library, grouped by platform. If something you need is missing, the desk can send it to you directly.',
-        hi: 'मैनुअल, चेकलिस्ट और ट्रेनिंग वीडियो प्रोडक्ट लाइब्रेरी में प्लेटफ़ॉर्म के अनुसार हैं। कुछ न मिले तो डेस्क आपको सीधे भेज सकता है।'
+        en: 'Product manuals, checklists and training videos are available in the Product library, organised by platform. If a document is missing, the support desk can provide it.',
+        hi: 'प्रोडक्ट मैनुअल, चेकलिस्ट और ट्रेनिंग वीडियो प्रोडक्ट लाइब्रेरी में प्लेटफ़ॉर्म के अनुसार उपलब्ध हैं। कोई दस्तावेज़ न मिले तो सहायता डेस्क उसे उपलब्ध करा सकता है।'
       },
       choices: [
         [{ en: 'Open the product library', hi: 'प्रोडक्ट लाइब्रेरी खोलें' }, 'library'],
@@ -2708,8 +2709,8 @@
     },
     person: {
       say: {
-        en: 'For anything about a live ticket, your Customer Relations contact is in the Business enquiry tile — WhatsApp or email, and it reaches a person. For a new requirement, call the desk line.',
-        hi: 'चालू टिकट के लिए आपका Customer Relations संपर्क Business enquiry टाइल में है — WhatsApp या ईमेल। नई आवश्यकता के लिए डेस्क लाइन पर कॉल करें।'
+        en: 'For an active ticket, your Customer Relations contact is available in the Business enquiry tile via WhatsApp or email. For a new requirement, please contact the support desk.',
+        hi: 'सक्रिय टिकट के लिए आपका Customer Relations संपर्क Business enquiry टाइल में WhatsApp या ईमेल से उपलब्ध है। नई आवश्यकता के लिए कृपया सहायता डेस्क से संपर्क करें।'
       },
       choices: [
         [{ en: 'Open your contact', hi: 'अपना संपर्क खोलें' }, 'contact'],
@@ -2727,16 +2728,16 @@
   // letters out. The screen still says IIRA; only the voice says Aayera.
   const IIRA_SPOKEN = 'Aayera';
   const INTAKE_TYPES = [
-    { value: 'A Crash Related Support', en: 'Crash related', hi: 'दुर्घटना से जुड़ी', aliases: ['crash', 'accident', 'fell', 'dropped', 'gir', 'gira', 'दुर्घटना', 'क्रैश'] },
-    { value: 'Problems or Issues Without Crash', en: 'Problem without a crash', hi: 'बिना दुर्घटना की समस्या', aliases: ['problem', 'issue', 'error', 'not crash', 'battery', 'motor', 'gps', 'समस्या', 'खराबी'] },
-    { value: 'Any Other Assistance', en: 'Something else', hi: 'कुछ और', aliases: ['other', 'anything else', 'अन्य', 'कुछ और'] },
-    { value: 'Service/Maintenance (Under-Warranty)', en: 'Service under warranty', hi: 'वारंटी के अंदर सर्विस', aliases: ['service', 'maintenance', 'warranty', 'सर्विस', 'वारंटी'] },
-    { value: 'Service/Maintenance (Out Of Warranty)', en: 'Service out of warranty', hi: 'वारंटी के बाहर सर्विस', aliases: ['out of warranty', 'paid service', 'वारंटी के बाहर'] }
+    { value: 'A Crash Related Support', en: 'A Crash Related Support', hi: 'दुर्घटना से संबंधित सहायता', aliases: ['crash', 'accident', 'fell', 'dropped', 'gir', 'gira', 'दुर्घटना', 'क्रैश'] },
+    { value: 'Problems or Issues Without Crash', en: 'Problems or Issues Without Crash', hi: 'बिना दुर्घटना की समस्या या शिकायत', aliases: ['problem', 'issue', 'error', 'not crash', 'battery', 'motor', 'gps', 'समस्या', 'खराबी'] },
+    { value: 'Any Other Assistance', en: 'Any Other Assistance', hi: 'कोई अन्य सहायता', aliases: ['other', 'anything else', 'अन्य', 'कुछ और'] },
+    { value: 'Service/Maintenance (Under-Warranty)', en: 'Service / Maintenance (Under-Warranty)', hi: 'सर्विस / मेंटेनेंस (वारंटी के अंतर्गत)', aliases: ['service', 'maintenance', 'warranty', 'सर्विस', 'वारंटी'] },
+    { value: 'Service/Maintenance (Out Of Warranty)', en: 'Service / Maintenance (Out of Warranty)', hi: 'सर्विस / मेंटेनेंस (वारंटी के बाहर)', aliases: ['out of warranty', 'paid service', 'वारंटी के बाहर'] }
   ];
   const INTAKE_TEAMS = [
-    { value: 'QC/Testing Team', en: 'QC / Testing', hi: 'QC / टेस्टिंग' },
-    { value: 'R&D Team', en: 'R&D', hi: 'R&D' },
-    { value: 'Operations Team', en: 'Operations', hi: 'ऑपरेशंस' }
+    { value: 'QC/Testing Team', en: 'QC / Testing Team', hi: 'QC / टेस्टिंग टीम' },
+    { value: 'R&D Team', en: 'R&D Team', hi: 'R&D टीम' },
+    { value: 'Operations Team', en: 'Operations Team', hi: 'ऑपरेशंस टीम' }
   ];
 
   const IIRA = {
@@ -2907,45 +2908,45 @@
     const a = IIRA.draft || {};
     switch (step.id) {
       case 'language':
-        return iiraT('Which language would you like?', 'आप किस भाषा में बात करना चाहेंगे?');
+        return iiraT('Select your preferred language.', 'अपनी पसंदीदा भाषा चुनें।');
       case 'fleet':
-        return iiraT('Which aircraft are we looking at?', 'हम किस विमान की बात कर रहे हैं?');
+        return iiraT('Select the registered aircraft for this request.', 'इस अनुरोध के लिए पंजीकृत विमान चुनें।');
       case 'model':
-        return iiraT('Which product are you writing about?', 'आप किस उत्पाद के बारे में लिख रहे हैं?');
+        return iiraT('Select the product or UAS model.', 'उत्पाद या UAS मॉडल चुनें।');
       case 'serial':
-        if (reportIsRs2(a.model)) return iiraT('What’s the RS2 serial? It looks like RS2-001.', 'RS2 सीरियल क्या है? जैसे RS2-001।');
-        if (reportFreeSerial(a.model)) return iiraT('What’s the full serial number printed on the aircraft?', 'विमान पर लिखा पूरा सीरियल नंबर क्या है?');
-        return iiraT('What’s the serial number? Just the last digits — the model sets the prefix (' + iiraSerialPrefix(a.model) + ').', 'सीरियल नंबर क्या है? सिर्फ़ आखिरी अंक — प्रीफ़िक्स मॉडल से तय होता है (' + iiraSerialPrefix(a.model) + ')।');
+        if (reportIsRs2(a.model)) return iiraT('Enter the RS2 serial number (format: RS2-001).', 'RS2 सीरियल नंबर दर्ज करें (फ़ॉर्मैट: RS2-001)।');
+        if (reportFreeSerial(a.model)) return iiraT('Enter the full serial number as printed on the aircraft.', 'विमान पर लिखा पूरा सीरियल नंबर दर्ज करें।');
+        return iiraT('Enter the last three digits of the UAS serial number. The model determines the prefix (' + iiraSerialPrefix(a.model) + ').', 'UAS सीरियल नंबर के अंतिम तीन अंक दर्ज करें। प्रीफ़िक्स मॉडल से तय होता है (' + iiraSerialPrefix(a.model) + ')।');
       case 'accessory':
-        return iiraT('Which accessory is it — a battery, charger, bag or propeller?', 'कौन सी एक्सेसरी है — बैटरी, चार्जर, बैग या प्रोपेलर?');
+        return iiraT('Enter the accessory or product name.', 'एक्सेसरी या उत्पाद का नाम दर्ज करें।');
       case 'date':
-        return iiraT('When did it happen? You can say “yesterday” or “3 days ago”, or skip.', 'यह कब हुआ? आप “कल” या “3 दिन पहले” कह सकते हैं, या छोड़ सकते हैं।');
+        return iiraT('Enter the incident date (YYYY-MM-DD). You may also say “yesterday” or “3 days ago”.', 'घटना की तारीख दर्ज करें (YYYY-MM-DD)। आप “कल” या “3 दिन पहले” भी कह सकते हैं।');
       case 'time':
-        return iiraT('About what time? You can skip this.', 'करीब कितने बजे? इसे छोड़ सकते हैं।');
+        return iiraT('Enter the incident time (for example 16:30).', 'घटना का समय दर्ज करें (जैसे 16:30)।');
       case 'desc':
-        return iiraT('Tell me what happened — in your own words. Type or tap the mic.', 'क्या हुआ, अपने शब्दों में बताइए। लिखिए या माइक दबाइए।');
+        return iiraT('Describe the problem or incident.', 'समस्या या घटना का विवरण दें।');
       case 'type': {
         const suggestion = iiraSuggestType(a.desc);
         return suggestion
-          ? iiraT('How would you describe this? From what you’ve said, “' + iiraTypeLabel(suggestion) + '” sounds closest.', 'आप इसे कैसे बताएँगे? आपकी बात से “' + iiraTypeLabel(suggestion) + '” सबसे करीब लगता है।')
-          : iiraT('How would you describe this?', 'आप इसे कैसे बताएँगे?');
+          ? iiraT('Select the support required. Based on the description, “' + iiraTypeLabel(suggestion) + '” may apply.', 'आवश्यक सहायता चुनें। विवरण के आधार पर “' + iiraTypeLabel(suggestion) + '” लागू हो सकता है।')
+          : iiraT('Select the support required.', 'आवश्यक सहायता चुनें।');
       }
       case 'team':
-        return iiraT('Which team are you in?', 'आप किस टीम में हैं?');
+        return iiraT('Select your team.', 'अपनी टीम चुनें।');
       case 'company':
-        return iiraT('Which customer company is this report for?', 'यह रिपोर्ट किस ग्राहक कंपनी के लिए है?');
+        return iiraT('Enter the customer company name.', 'ग्राहक कंपनी का नाम दर्ज करें।');
       case 'loc':
-        return iiraT('Where were you, and what was the weather like? Optional.', 'आप कहाँ थे, और मौसम कैसा था? वैकल्पिक।');
+        return iiraT('Enter the incident location and weather conditions.', 'घटना का स्थान और मौसम की स्थिति दर्ज करें।');
       case 'phone':
-        return iiraT('Best number to reach you? Optional.', 'आपसे संपर्क का सबसे अच्छा नंबर? वैकल्पिक।');
+        return iiraT('Enter the contact phone number.', 'संपर्क फ़ोन नंबर दर्ज करें।');
       case 'spoc':
-        return iiraT('Who should we ask for? Optional.', 'हम किसका नाम लें? वैकल्पिक।');
+        return iiraT('Enter the contact person’s name (SPOC).', 'संपर्क व्यक्ति का नाम (SPOC) दर्ज करें।');
       case 'courier':
-        return iiraT('Any courier tracking number? Optional.', 'कोई कूरियर ट्रैकिंग नंबर? वैकल्पिक।');
+        return iiraT('Enter the courier tracking ID or courier contact.', 'कूरियर ट्रैकिंग आईडी या कूरियर संपर्क दर्ज करें।');
       case 'evidence':
-        return iiraT('Any photos, logs or PDFs? Add a few, or skip.', 'कोई फ़ोटो, लॉग या PDF? कुछ जोड़िए, या छोड़ दीजिए।');
+        return iiraT('Attach evidence files: photos, PDFs or logs.', 'सबूत फ़ाइलें संलग्न करें: फ़ोटो, PDF या लॉग।');
       case 'review':
-        return iiraT('Here’s what I have. Have a quick look — you can change anything.', 'यह रहा जो मैंने भरा है। एक नज़र डालिए — कुछ भी बदल सकते हैं।');
+        return iiraT('Review the report before submission. Use Edit to change any field.', 'भेजने से पहले रिपोर्ट की समीक्षा करें। कोई भी फ़ील्ड बदलने के लिए Edit का उपयोग करें।');
       default:
         return '';
     }
@@ -2980,7 +2981,7 @@
         label: f.sn + (f.model ? ' · ' + f.model : '') + (f.uin ? ' · UIN ' + f.uin : ''),
         aliases: [f.sn, f.model, f.uin].filter(Boolean)
       }));
-      items.push({ value: '-1', label: iiraT('Not listed — choose the model', 'सूची में नहीं — मॉडल चुनें') });
+      items.push({ value: '-1', label: iiraT('Not listed — enter the model', 'सूची में नहीं — मॉडल दर्ज करें') });
       return items;
     }
     if (step.id === 'model') {
@@ -3004,7 +3005,7 @@
       const suggestion = iiraSuggestType(a.desc);
       const items = INTAKE_TYPES.map(t => ({
         value: t.value,
-        label: iiraPick(t) + (t.value === suggestion ? iiraT('  ·  suggested', '  ·  सुझाव') : ''),
+        label: iiraPick(t) + (t.value === suggestion ? iiraT('  (Suggested)', '  (सुझाव)') : ''),
         aliases: t.aliases
       }));
       if (suggestion) {
@@ -3182,7 +3183,7 @@
     if (step.id === 'phone') {
       if (!value) return { ok: true, value: '' };
       const digits = value.replace(/[^\d]/g, '');
-      if (digits.length < 7 || digits.length > 15) return { ok: false, error: iiraT('Enter a phone number with 7 to 15 digits, or skip this.', '7 से 15 अंकों का फ़ोन नंबर दर्ज करें, या इसे छोड़ें।') };
+      if (digits.length < 7 || digits.length > 15) return { ok: false, error: iiraT('Enter a phone number with 7 to 15 digits.', '7 से 15 अंकों का फ़ोन नंबर दर्ज करें।') };
       return { ok: true, value: digits };
     }
     if (step.id === 'serial') {
@@ -3204,7 +3205,7 @@
       return { ok: true, value: value };
     }
     if (step.required && !value) {
-      return { ok: false, error: iiraT('This one is needed. Please answer it.', 'यह ज़रूरी है। कृपया इसका उत्तर दें।') };
+      return { ok: false, error: iiraT('This question is required. Please provide an answer.', 'यह ज़रूरी है। कृपया इसका उत्तर दें।') };
     }
     return { ok: true, value: value };
   }
@@ -3290,8 +3291,8 @@
     const total = steps.filter(s => s.id !== 'review').length;
     const n = Math.min(total, i + 1);
     el.hidden = false;
-    $('chat-progress-text').textContent = iiraT('Question ' + n + ' of ' + total + ' · ' + iiraStepLabel(step),
-      'सवाल ' + n + ' / ' + total + ' · ' + iiraStepLabel(step));
+    $('chat-progress-text').textContent = iiraT('Step ' + n + ' of ' + total + ' · ' + iiraStepLabel(step),
+      'चरण ' + n + ' / ' + total + ' · ' + iiraStepLabel(step));
     $('chat-progress-bar').style.width = Math.round((n / total) * 100) + '%';
   }
 
@@ -3426,20 +3427,22 @@
     const hint = $('chat-compose-hint');
     input.value = choiceMode ? '' : iiraFill(step);
     input.placeholder = step.kind === 'date'
-      ? iiraT('YYYY-MM-DD, or say “yesterday”', 'YYYY-MM-DD, या “कल” कहें')
+      ? iiraT('YYYY-MM-DD', 'YYYY-MM-DD')
       : step.kind === 'time'
-        ? iiraT('e.g. 4:30 pm — or skip', 'जैसे 4:30 pm — या छोड़ें')
+        ? iiraT('e.g. 16:30', 'जैसे 16:30')
         : step.kind === 'tel'
-          ? iiraT('Phone number — or skip', 'फ़ोन नंबर — या छोड़ें')
+          ? iiraT('Phone number', 'फ़ोन नंबर')
           : iiraT('Type your answer, or tap the mic', 'अपना उत्तर लिखें, या माइक दबाएँ');
     if (hint) {
       hint.textContent = choiceMode
-        ? iiraT('Tap a choice above, or tap the mic and say it.', 'ऊपर कोई विकल्प चुनें, या माइक दबाकर बोलिए।')
+        ? iiraT('Select an option above, or use the microphone.', 'ऊपर से एक विकल्प चुनें, या माइक का उपयोग करें।')
         : step.kind === 'date'
-          ? iiraT('You can say “yesterday”, “3 days ago”, or type a date.', 'आप “कल”, “3 दिन पहले” कह सकते हैं, या तारीख लिख सकते हैं।')
+          ? iiraT('Format: YYYY-MM-DD. Voice also accepts “yesterday” or “3 days ago”.', 'फ़ॉर्मैट: YYYY-MM-DD। वॉइस में “कल” या “3 दिन पहले” भी कह सकते हैं।')
           : step.kind === 'time'
-            ? iiraT('You can say “4:30 pm”, or skip this.', 'आप “4:30 pm” कह सकते हैं, या इसे छोड़ सकते हैं।')
-            : iiraT('Type or tap the mic · English / हिंदी', 'लिखें या माइक दबाएँ · English / हिंदी');
+            ? iiraT('Example: 16:30 or 4:30 pm.', 'उदाहरण: 16:30 या 4:30 pm।')
+            : step.kind === 'tel'
+              ? iiraT('Enter digits only.', 'केवल अंक दर्ज करें।')
+              : iiraT('Type or use the microphone · English / हिंदी', 'लिखें या माइक का उपयोग करें · English / हिंदी');
     }
     send.hidden = choiceMode;
     iiraAutosize();
@@ -3495,7 +3498,7 @@
     const choicesBox = $('chat-choices');
     if (choicesBox) {
       choicesBox.innerHTML = '';
-      choicesBox.classList.remove('chat-review-bar');
+      choicesBox.classList.remove('chat-review-bar', 'form-choices');
     }
 
     if (step.kind === 'review') {
@@ -3521,7 +3524,7 @@
       const items = iiraChoices(step).map(item => Object.assign({}, item, {
         current: String(item.value) === String(current)
       }));
-      chatChoices(items, item => iiraAnswer(step, item));
+      chatChoices(items, item => iiraAnswer(step, item), true);
       iiraAux(step, steps);
       iiraShowComposer(step);
       iiraScrollLog();
@@ -3554,8 +3557,8 @@
     const card = document.createElement('div');
     card.className = 'chat-review';
     card.innerHTML =
-      '<b>' + iiraT('Check your report', 'अपनी रिपोर्ट जाँचें') + '</b>' +
-      '<p class="chat-review-sub">' + iiraT('Have a quick look — you can change anything.', 'एक नज़र डालिए — कुछ भी बदल सकते हैं।') + '</p>' +
+      '<b>' + iiraT('Review the report', 'रिपोर्ट की समीक्षा करें') + '</b>' +
+      '<p class="chat-review-sub">' + iiraT('Use Edit to change any field.', 'कोई भी फ़ील्ड बदलने के लिए Edit का उपयोग करें।') + '</p>' +
       '<div class="chat-review-rows">' + rows + '</div>';
     log.appendChild(card);
     log.scrollTop = Math.max(0, card.offsetTop - log.offsetTop - 6);
@@ -3764,7 +3767,7 @@
     if (command === 'skip') {
       if (state.mode === 'text' && input) { input.value = state.base; iiraAutosize(); iiraUpdateSend(); }
       if (state.step.optional) { iiraStopVoice(true); iiraSkip(state.step); }
-      else iiraNote(iiraT('This question is needed. Please answer it.', 'यह सवाल ज़रूरी है। कृपया इसका उत्तर दें।'));
+      else iiraNote(iiraT('This question is required. Please provide an answer.', 'यह सवाल ज़रूरी है। कृपया इसका उत्तर दें।'));
       return;
     }
     if (state.mode === 'text') {
@@ -3784,7 +3787,7 @@
       iiraStopVoice(true);
       iiraAnswer(state.step, hit);
     } else {
-      iiraNote(iiraT('I heard “' + transcript + '”. I could not match a choice — please tap one.', 'मैंने सुना “' + transcript + '”। कोई विकल्प नहीं मिला — कृपया एक चुनें।'));
+      iiraNote(iiraT('I heard “' + transcript + '”. Please select an option above.', 'मैंने सुना “' + transcript + '”। कृपया ऊपर से एक विकल्प चुनें।'));
     }
   }
 
@@ -3829,7 +3832,11 @@
 
   function iiraUpdateLangButton() {
     const b = $('chat-lang');
-    if (b) { b.textContent = IIRA.lang === 'hi' ? 'हिं' : 'EN'; b.setAttribute('aria-label', iiraT('Switch chat language to Hindi', 'चैट की भाषा अंग्रेज़ी करें')); }
+    if (!b) return;
+    const hi = IIRA.lang === 'hi';
+    b.innerHTML = '<span class="chat-lang-full">' + (hi ? 'हिंदी' : 'English') + '</span>' +
+      '<span class="chat-lang-short">' + (hi ? 'हिं' : 'EN') + '</span>';
+    b.setAttribute('aria-label', iiraT('Switch chat language to Hindi', 'चैट की भाषा अंग्रेज़ी करें'));
   }
 
   function iiraToggleLang() {
@@ -3864,7 +3871,7 @@
     iiraUpdateSpeakButton();
     if (IIRA.speak) {
       const step = IIRA.currentStep;
-      iiraSpeak(step ? iiraPrompt(step) : iiraT('Hi, I’m IIRA. I’ll read the questions aloud.', 'नमस्ते, मैं IIRA हूँ। मैं सवाल बोलकर पूछूँगी।'));
+      iiraSpeak(step ? iiraPrompt(step) : iiraT('Voice guidance enabled. Questions will be read aloud.', 'वॉइस मार्गदर्शन चालू है। प्रश्न बोलकर पढ़े जाएँगे।'));
     } else if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -3969,7 +3976,7 @@
       const sample = /[?&]sample=1(?:&|$)/.test(location.search);
       chatSay(sample
         ? iiraT('Sample report received. No IR was created; the sample was emailed to you.', 'नमूना रिपोर्ट मिल गई। कोई IR नहीं बना; नमूना आपको ईमेल किया गया।')
-        : iiraT('Done! Your Incident Report (No. ' + res.irNumber + ') is registered. I’ve sent the acknowledgement email.', 'हो गया! आपकी इंसिडेंट रिपोर्ट (नं. ' + res.irNumber + ') दर्ज हो गई है। पावती ईमेल भेज दिया है।'));
+        : iiraT('Your Incident Report (No. ' + res.irNumber + ') has been registered. An acknowledgement email has been sent.', 'आपकी इंसिडेंट रिपोर्ट (नं. ' + res.irNumber + ') दर्ज हो गई है। पावती ईमेल भेज दिया गया है।'));
       chatChoices([
         { value: 'close', label: iiraT('Close', 'बंद करें') },
         { value: 'again', label: iiraT('Raise another', 'एक और दर्ज करें') }
@@ -4004,12 +4011,16 @@
     IIRA.active = true;
     IIRA.files = [];
     IIRA.lastPrompt = '';
+    // A guided form is a focused task, not a continuation of the menu thread: start
+    // the window clean so the first question is visible without scrolling past chat.
+    const logEl = $('chat-log');
+    if (logEl) logEl.innerHTML = '';
     iiraSetExpanded(true);
     iiraUpdateLangButton();
     iiraUpdateSpeakButton();
     chatSay(saved
-      ? iiraT('Welcome back — let’s pick up where you left off. Evidence files aren’t saved, so attach them again if you need to.', 'वापस स्वागत है — वहीं से शुरू करते हैं जहाँ छोड़ा था। सबूत की फ़ाइलें सहेजी नहीं जातीं, ज़रूरत हो तो फिर से जोड़िए।')
-      : iiraT('Great — I’ll ask a few quick questions. Type or tap the mic, and skip anything optional.', 'बहुत अच्छा — मैं कुछ छोटे सवाल पूछूँगी। लिखिए या माइक दबाइए, और जो वैकल्पिक हो उसे छोड़ सकते हैं।'));
+      ? iiraT('Welcome back. You can continue from the previous step. Evidence files are not saved on this device; reattach them if required.', 'वापस स्वागत है। आप पिछले चरण से जारी रख सकते हैं। सबूत की फ़ाइलें इस डिवाइस पर सहेजी नहीं जाती हैं; आवश्यकता हो तो फिर से संलग्न करें।')
+      : (iiraGreeting() + ' ' + iiraT('I’ll collect this support request step by step. Questions that are not mandatory have a Skip option. You can type your answers or use the microphone.', 'मैं यह सहायता अनुरोध चरण-दर-चरण भरूँगी। जो प्रश्न अनिवार्य नहीं हैं, उनके लिए छोड़ें विकल्प है। आप उत्तर लिख सकते हैं या माइक का उपयोग कर सकते हैं।')));
     iiraRender();
   }
 
@@ -4023,10 +4034,11 @@
     log.scrollTop = log.scrollHeight;
   }
 
-  function chatChoices(items, onPick) {
+  function chatChoices(items, onPick, asForm) {
     const box = $('chat-choices');
     if (!box) return;
     box.innerHTML = '';
+    box.classList.toggle('form-choices', !!asForm);
     (items || []).forEach(item => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -4038,14 +4050,14 @@
     });
   }
 
-  // The name is IIRA — Indrones IR Assistant. The greeting is the device's own
-  // clock, because "Good morning" at 9pm is the one thing a helper must not say.
+  // The name is IIRA — Indrones Instant Response Assistant. The greeting is the device's
+  // own clock, because "Good morning" at 9pm is the one thing a helper must not say.
   function iiraGreeting() {
     const h = new Date().getHours();
     const part = (h >= 5 && h < 12) ? iiraT('Good morning', 'सुप्रभात')
                : (h >= 12 && h < 17) ? iiraT('Good afternoon', 'नमस्कार')
                : iiraT('Good evening', 'शुभ संध्या');
-    return part + '! ' + iiraT('I’m IIRA, your Indrones assistant.', 'मैं IIRA हूँ, आपकी Indrones सहायक।');
+    return part + '! ' + iiraT('I’m IIRA, the Indrones Instant Response Assistant.', 'मैं IIRA हूँ — इंड्रोन्स इंस्टेंट रिस्पॉन्स असिस्टेंट।');
   }
 
   function chatShow(key) {

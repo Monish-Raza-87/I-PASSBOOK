@@ -1030,7 +1030,27 @@
     border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
     border-radius: 20px;
     box-shadow: 0 30px 80px rgba(0, 0, 0, .34), 0 4px 14px rgba(0, 0, 0, .08);
+    transition: width .32s ease, right .32s ease, bottom .32s ease,
+                transform .32s ease, border-radius .32s ease;
   }
+  /* While the form is being filled, the panel becomes a proper window instead of a
+     narrow sidebar. The language question, the model list and the review all get the
+     room they need. The scrim is what makes it read as a window rather than a larger
+     floating card. */
+  .chat-panel.is-expanded {
+    right: 50%; bottom: 50%; transform: translate(50%, 50%);
+    width: min(820px, calc(100vw - 48px));
+    max-height: min(90vh, 900px);
+  }
+  .chat-scrim {
+    position: fixed; inset: 0; z-index: 54;
+    background: rgba(9, 12, 16, .46);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+  }
+  .chat-scrim[hidden] { display: none !important; }
+  .chat-expand svg { transition: transform .2s ease; }
+  .chat-panel.is-expanded .chat-expand svg { transform: rotate(180deg); }
 
   .chat-head {
     display: flex; align-items: center; gap: 10px;
@@ -1240,10 +1260,16 @@
     .chat-fab-label { display: none; }
     .chat-fab-dot { position: absolute; top: 9px; right: 9px; }
     .chat-panel { right: 10px; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); width: calc(100vw - 20px); max-height: 82vh; border-radius: 18px; }
+    .chat-panel.is-expanded {
+      left: 8px; right: 8px; top: max(8px, env(safe-area-inset-top, 0px));
+      bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+      width: auto; max-height: none; transform: none; border-radius: 16px;
+    }
     .chat-head { padding: 12px 12px 12px 14px; }
     .chat-avatar { width: 34px; height: 34px; }
     .chat-id b { font-size: 14px; }
     .chat-id small { font-size: 10px; }
+    .chat-status { display: none; }
     .chat-review-row { grid-template-columns: 80px 1fr auto; }
     .chat-choices { max-height: 30vh; }
   }

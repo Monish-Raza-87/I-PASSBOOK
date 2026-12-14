@@ -52,9 +52,13 @@ validation, branching, aliases, date parsing and keyword suggestions — all loc
   voice is used only if no female voice exists. Delivery is slower and slightly
   brighter than default (rate 0.96, pitch 1.03), and the speaker button names the
   voice it picked.
-- The mic shows a live listening state with animated bars, interim text and a
-  visible stop. Typing is always available; a missing recogniser is explained,
-  never a dead button.
+- **The name is spoken “AA-YE-RA”, not spelled out.** The screen says **IIRA**;
+  the voice is given the respelling **Aayera** at speech time, because
+  `speechSynthesis` has no phonetic input. The interface is unchanged.
+- **Filling the form opens a large window.** Choosing “Fill it with me” expands the
+  chat to a centred ~820px window over a scrim (full-screen on a phone), so the
+  language choice, model list and review are not squeezed into a sidebar. The
+  expand/collapse control in the header also works manually.
 - Consent is shown once: the browser may process audio on its own service.
   I-PASSBOOK never stores audio.
 - Unsupported browsers keep the **type instead** path. A mic is never a dead end.
@@ -77,6 +81,16 @@ The first use may download a language pack once. That is browser-managed, free, 
 then works offline. If the pack is unavailable or cannot be installed, the same
 recogniser falls back to the browser's normal speech service. If the browser has no
 speech recognition at all, the mic shows a message and typing continues.
+
+**The listening state is a visible object, not a subtle icon change.** Starting a
+field mic shows a fixed dark pill with animated bars, the recording time, the words
+“Audio is kept with this field”, and a **Stop** button; the textarea itself takes a
+red recording outline. The same audio is recorded with `MediaRecorder` while the
+words are transcribed, uploaded with the next section save, and stored as
+`<fieldId>_audio_links` beside the text. The field then carries an `<audio>` player
+and an “Open in Drive” link, so a manager can replay the original voice note later.
+The audio is a normal file in the IR's section folder, subject to the same Drive
+sharing as the other evidence.
 
 The dictation language follows the app's own language choice (`en-IN` / `hi-IN`), so
 there is no second language setting to keep in step.

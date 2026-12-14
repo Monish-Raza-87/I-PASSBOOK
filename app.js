@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v178';
+const APP_VERSION = 'v179';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -1642,6 +1642,12 @@ let inwardOptions = JSON.parse(JSON.stringify(INWARD_OPTIONS_DEFAULTS));
 // hold the local File + object URL for files not yet uploaded to Drive. `type`
 // is 'image' | 'pdf' (controls preview); `name` is the original filename.
 let evidenceState = {};
+// Voice notes attached to descriptive fields:
+// audioNotes[fieldId] = { file, url, link, name, mime, duration }.
+// The text is the field value; the audio is uploaded to the same IR section folder on
+// the next save, and the Drive link is stored as `<fieldId>_audio_links` beside it.
+let audioNotes = Object.create(null);
+let _fieldAudio = null;
 // Dispatch-checklist state for the open IR: { [fieldId]: { [particular]: status } }.
 // Section H (retired — now part of G) verifies dispatched goods against the items
 // received in Section A.
@@ -1858,6 +1864,8 @@ window.addEventListener('load', () => {
   // because they are properties of the screen rather than of any one sign-in — and
   // because a signed-in device that signs out must find them already alive.
   wireLanding();
+  const dictationStop = document.getElementById('dictation-stop');
+  if (dictationStop) dictationStop.addEventListener('click', stopFieldDictation);
   setInterval(paintAllSavedAges, 15000);
 
   // The customer door's REPORT modal — a different thing from the door, and it needs
@@ -13789,8 +13797,12 @@ async function openPassbook(irNumber) {
   // the slower first one finish and paint over it.
   const seq = ++_openSeq;
 
+  // Stop any dictation (and close its audio) while currentIR still points at the IR
+  // it belongs to, so its autosave lands on the right ticket.
+  if (typeof stopFieldDictation === 'function') stopFieldDictation();
   currentIR = allIRs.find(ir => ir.irNumber === irNumber) || { irNumber };
   evidenceState = {};     // clear image-evidence state from any previously-open IR
+  audioNotes = Object.create(null); // ...and voice notes
   dispatchChecklistState = {}; // clear Section H dispatch checklist from previous IR
 
   document.getElementById('ir-banner-title').textContent = irNumber;
@@ -15798,9 +15810,19 @@ function buildField(field, irNumber, sectionId) {
   // Dictation is offered on every descriptive field. It writes through the normal
   // input event, so the section's own autosave and dirty state apply unchanged.
   const fieldVoiceBtn = (field.type === 'textarea' && !locked && !field.readonly)
-    ? `<button type="button" class="field-voice-btn" data-field-id="${escJsAttr(id)}" aria-pressed="false" title="Dictate this field" onclick="toggleFieldDictation('${escJsAttr(id)}')">${iconSvg('mic')}</button>`
+    ? `<button type="button" class="field-voice-btn" data-field-id="${escJsAttr(id)}" aria-pressed="false" title="Dictate this field" onclick="toggleFieldDictation('${escJsAttr(id)}','${escJsAttr(sectionId || '')}')">${iconSvg('mic')}</button>`
     : '';
   const fieldBtns = fieldNudgeBtn + fieldHistBtn + fieldVoiceBtn;
+  // The voice note that stays with the field. It is built for every editable
+  // descriptive field; it stays hidden until there is a local recording or a saved
+  // Drive link, so an untouched section grows by no pixels.
+  const audioUi = (field.type === 'textarea' && !locked && !field.readonly)
+    ? `<div class="field-audio" id="${id}-audio" data-audio-for="${escJsAttr(id)}" hidden>
+         <audio id="${id}-audio-el" controls preload="metadata"></audio>
+         <span class="field-audio-meta" id="${id}-audio-meta"></span>
+         <a class="field-audio-open" id="${id}-audio-open" href="#" target="_blank" rel="noopener noreferrer" hidden>Open in Drive</a>
+       </div>`
+    : '';
   const labelHtml = field.label
     ? `<label class="form-label${locked ? ' field-locked-label' : ''}" for="${id}">${field.label}${lockIcon}${fieldBtns}<span class="field-inspector-badge" data-inspector-badge="${escJsAttr(id)}" hidden></span></label>`
     : (fieldBtns ? `<div class="form-label">${fieldBtns}<span class="field-inspector-badge" data-inspector-badge="${escJsAttr(id)}" hidden></span></div>` : '');
@@ -15809,16 +15831,149 @@ function buildField(field, irNumber, sectionId) {
     <div class="form-group${locked ? ' field-locked' : ''}" data-field-id="${escJsAttr(id)}">
       ${labelHtml}
       ${control}
+      ${audioUi}
     </div>
   `;
 }
 
-// ─── FIELD DICTATION ─────────────────────────────────────────────────────────
-// The same free browser speech API the customer chat uses. No key, no model, no
+// ─── FIELD DICTATION ─────────────────────────────────────────────────────────// The same free browser speech API the customer chat uses. No key, no model, no
 // token. The language follows the app's own choice: हिंदी in the app selects
 // hi-IN; everything else selects Indian English. Unsaved speech is never stored
 // outside the field, and the normal input event runs the section autosave.
 let _fieldDictation = null;
+
+function _dictationT(en, hi) {
+  try { return (window.I18N && window.I18N.lang() === 'hi') ? hi : en; }
+  catch (e) { return en; }
+}
+
+function _audioDirectUrl(link) {
+  const s = String(link || '');
+  const m = s.match(/\/file\/d\/([^/?#]+)/) || s.match(/[?&]id=([^&#]+)/);
+  return m ? 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(m[1]) : s;
+}
+
+function refreshAudioNote(fieldId) {
+  const wrap = document.getElementById(fieldId + '-audio');
+  if (!wrap) return;
+  const note = audioNotes[fieldId];
+  if (!note || (!note.url && !note.link)) { wrap.hidden = true; return; }
+  const audio = document.getElementById(fieldId + '-audio-el');
+  const open = document.getElementById(fieldId + '-audio-open');
+  const meta = document.getElementById(fieldId + '-audio-meta');
+  const src = note.url || _audioDirectUrl(note.link);
+  if (audio && src && audio.getAttribute('src') !== src) {
+    audio.setAttribute('src', src);
+    try { audio.load(); } catch (e) { /* ignore */ }
+  }
+  if (open) {
+    if (note.link) { open.href = note.link; open.hidden = false; }
+    else { open.setAttribute('href', '#'); open.hidden = true; }
+  }
+  if (meta) meta.textContent = note.file
+    ? _dictationT('Voice note · just recorded', 'आवाज़ नोट · अभी रिकॉर्ड हुआ')
+    : _dictationT('Saved voice note', 'सहेजा हुआ आवाज़ नोट');
+  wrap.hidden = false;
+}
+
+function showDictationIndicator(detail) {
+  const el = document.getElementById('dictation-indicator');
+  if (!el) return;
+  const title = document.getElementById('dictation-title');
+  if (title) title.textContent = _dictationT('Listening', 'सुन रही हूँ');
+  const d = document.getElementById('dictation-detail');
+  if (d) d.textContent = detail || _dictationT('Speak now — the audio is kept with this field.', 'अब बोलिए — ऑडियो इस फ़ील्ड के साथ सहेजा जाएगा।');
+  el.hidden = false;
+}
+
+function updateDictationIndicator() {
+  if (!_fieldAudio) return;
+  const secs = Math.max(0, Math.floor((Date.now() - _fieldAudio.startedAt) / 1000));
+  const stamp = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+  const d = document.getElementById('dictation-detail');
+  if (d) d.textContent = _dictationT(
+    'Audio is kept with this field · ' + stamp,
+    'ऑडियो इस फ़ील्ड के साथ सहेजा जा रहा है · ' + stamp
+  );
+}
+
+function hideDictationIndicator() {
+  const el = document.getElementById('dictation-indicator');
+  if (el) el.hidden = true;
+}
+
+function startFieldAudio(id, sectionId) {
+  stopFieldAudio();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    return Promise.resolve(false);
+  }
+  return navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 }
+  }).then(stream => {
+    let mime = '';
+    try {
+      if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mime = 'audio/webm;codecs=opus';
+      else if (MediaRecorder.isTypeSupported('audio/mp4')) mime = 'audio/mp4';
+      else if (MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')) mime = 'audio/ogg;codecs=opus';
+    } catch (e) { /* use the platform default */ }
+    const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    const state = {
+      id: id,
+      sectionId: sectionId || '',
+      irNumber: currentIR?.irNumber || '',
+      rec: rec,
+      stream: stream,
+      chunks: [],
+      startedAt: Date.now(),
+      timer: null,
+      mime: rec.mimeType || mime || 'audio/webm'
+    };
+    _fieldAudio = state;
+    rec.ondataavailable = e => { if (e.data && e.data.size) state.chunks.push(e.data); };
+    rec.onstop = () => {
+      clearInterval(state.timer);
+      try { state.stream.getTracks().forEach(t => t.stop()); } catch (e) { /* ignore */ }
+      if (_fieldAudio === state) _fieldAudio = null;
+      // A stop caused by opening another IR must not attach this audio to the new one
+      // (the field ids are the same across tickets) or save it against the wrong IR.
+      if (state.irNumber && currentIR && currentIR.irNumber !== state.irNumber) return;
+      if (!state.chunks.length) return;
+      const blob = new Blob(state.chunks, { type: state.mime });
+      const ext = /mp4|m4a|aac/i.test(state.mime) ? 'm4a' : (/ogg/i.test(state.mime) ? 'ogg' : 'webm');
+      const file = new File([blob], 'voice-note-' + state.id + '-' + Date.now() + '.' + ext, { type: state.mime });
+      audioNotes[state.id] = Object.assign(audioNotes[state.id] || {}, {
+        file: file,
+        url: URL.createObjectURL(blob),
+        name: file.name,
+        mime: state.mime
+      });
+      refreshAudioNote(state.id);
+      // The text input fired its own autosave while speaking; the AUDIO file only
+      // exists now, so it needs one save of its own to reach Drive. Mark the section
+      // dirty even when the words did not change, or the no-op check would skip it.
+      if (state.sectionId) {
+        if (typeof markSectionDirty === 'function') markSectionDirty(state.sectionId);
+        else if (typeof scheduleAutoSave === 'function') scheduleAutoSave(state.sectionId);
+      }
+    };
+    rec.start(1000);
+    state.timer = setInterval(updateDictationIndicator, 1000);
+    return true;
+  }).catch(() => false);
+}
+
+function stopFieldAudio() {
+  const state = _fieldAudio;
+  if (!state) return;
+  _fieldAudio = null;
+  clearInterval(state.timer);
+  try {
+    if (state.rec.state !== 'inactive') state.rec.stop();
+    else state.stream.getTracks().forEach(t => t.stop());
+  } catch (e) {
+    try { state.stream.getTracks().forEach(t => t.stop()); } catch (e2) { /* ignore */ }
+  }
+}
 
 function _dictationLang() {
   try { return (window.I18N && window.I18N.lang() === 'hi') ? 'hi-IN' : 'en-IN'; }
@@ -15834,9 +15989,12 @@ function stopFieldDictation() {
     d.btn.setAttribute('aria-pressed', 'false');
     d.btn.title = 'Dictate this field';
   }
+  if (d && d.ta) d.ta.classList.remove('is-dictating');
+  stopFieldAudio();
+  hideDictationIndicator();
 }
 
-function toggleFieldDictation(id) {
+function toggleFieldDictation(id, sectionId) {
   const ta = document.getElementById(id);
   if (!ta || ta.disabled || ta.readOnly) return;
   const btn = document.querySelector('.field-voice-btn[data-field-id="' + id + '"]');
@@ -15855,6 +16013,7 @@ function toggleFieldDictation(id) {
   const state = {
     rec: null,
     btn: btn,
+    ta: ta,
     id: id,
     before: ta.value.slice(0, start),
     after: ta.value.slice(end),
@@ -15875,6 +16034,18 @@ function toggleFieldDictation(id) {
     btn.setAttribute('aria-pressed', 'true');
     btn.title = 'Preparing voice input…';
   }
+  ta.classList.add('is-dictating');
+  showDictationIndicator();
+  startFieldAudio(id, sectionId).then(ok => {
+    if (_fieldDictation !== state) { stopFieldAudio(); return; }
+    if (!ok) {
+      const d = document.getElementById('dictation-detail');
+      if (d) d.textContent = _dictationT(
+        'Audio recording is not available here — your words are still transcribed.',
+        'यहाँ ऑडियो रिकॉर्डिंग उपलब्ध नहीं है — आपके शब्द फिर भी टाइप हो रहे हैं।'
+      );
+    }
+  });
   const write = () => {
     if (!document.body.contains(ta)) { stopFieldDictation(); return; }
     const sep = (state.before && !/\s$/.test(state.before)) ? ' ' : '';
@@ -15900,15 +16071,22 @@ function toggleFieldDictation(id) {
       btn.classList.add('is-listening');
       btn.title = 'Stop dictation';
     }
+    showDictationIndicator();
   };
   rec.onerror = e => {
     const code = (e && e.error) || '';
     state.preparing = false;
     if (btn) btn.classList.remove('is-preparing');
+    stopFieldAudio();
+    hideDictationIndicator();
+    if (ta) ta.classList.remove('is-dictating');
     if (code === 'not-allowed' || code === 'service-not-allowed') showToast('Microphone permission was refused. Allow it in the browser, or type.');
     else if (code !== 'no-speech' && code !== 'aborted') showToast('Dictation stopped. Please try again or type.');
   };
   rec.onend = () => {
+    stopFieldAudio();
+    hideDictationIndicator();
+    if (ta) ta.classList.remove('is-dictating');
     if (_fieldDictation === state) {
       _fieldDictation = null;
       if (btn) {
@@ -16597,6 +16775,17 @@ function mergeFlightReportEntries(base, extra) {
 }
 
 function populateFieldValue(sectionId, fieldId, value, isDraft = false) {
+  // A saved voice-note link rides beside the field as `<fieldId>_audio_links`. It is
+  // not a declared field; attach it to the field's player rather than dropping it.
+  if (/_audio_links$/.test(fieldId)) {
+    const base = fieldId.replace(/_audio_links$/, '');
+    const link = String(value || '').split(',')[0].trim();
+    if (link) {
+      audioNotes[base] = Object.assign(audioNotes[base] || {}, { link: link, file: null });
+      refreshAudioNote(base);
+    }
+    return;
+  }
   const section = SECTIONS[sectionId];
   const field = section?.fields.find(f => f.id === fieldId);
 
@@ -16762,6 +16951,7 @@ function populateFieldValue(sectionId, fieldId, value, isDraft = false) {
 
   if (el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
     el.value = value;
+    if (el.tagName === 'TEXTAREA' && audioNotes[fieldId]) refreshAudioNote(fieldId);
   }
 }
 
@@ -16896,6 +17086,18 @@ function collectSectionValues(sectionId) {
         });
       }
       fieldValues[field.id] = tableData;
+    } else if (field.type === 'textarea') {
+      const el = document.getElementById(field.id);
+      fieldValues[field.id] = el ? el.value : '';
+      // The audio link is a sibling key, not a declared field. A section save REPLACES
+      // the section object, so it must be carried forward or the next ordinary save
+      // would delete the voice note from the record while the audio file stayed in
+      // Drive. A newly recorded file rides the same save and the backend overwrites the
+      // link with the new one.
+      const note = audioNotes[field.id];
+      const savedLink = (note && note.link) || currentSectionData?.[sectionId]?.[field.id + '_audio_links'];
+      if (savedLink) fieldValues[field.id + '_audio_links'] = savedLink;
+      if (note && note.file) fileFields.push({ id: field.id + '_audio', files: [note.file] });
     } else {
       const el = document.getElementById(field.id);
       if (el) fieldValues[field.id] = el.value;
@@ -17135,7 +17337,8 @@ async function autoSaveUnit(unitId) {
   // would turn the audit trail into a keystroke log.
   const collected = collectSectionValues(unitId);
   const snapshot  = JSON.stringify(collected.fieldValues);
-  if (_autosaveSnapshots[unitId] === snapshot && !_autosaveFailed[unitId]) {
+  const hasPendingAudio = collected.fileFields.some(ff => ff.files && ff.files.length > 0);
+  if (_autosaveSnapshots[unitId] === snapshot && !_autosaveFailed[unitId] && !hasPendingAudio) {
     clearDraft(unitId);
     refreshDraftBanner();
     _dirtySections.delete(unitId);
@@ -18772,8 +18975,12 @@ async function refreshEvidenceLinksAfterSave(sectionId, irNumber) {
     .filter(f => f.type === 'checkpointEvidence')
     .map(f => ({ id: f.id + '_attach', type: 'checkpointEvidence' }));
   const allEvFields = evFields.concat(cpFields);
-  if (!allEvFields.length) return;
-  const hasPending = allEvFields.some(f => (evidenceState[f.id] || []).some(e => !e.link));
+  const audioFields = fields
+    .filter(f => f.type === 'textarea')
+    .map(f => ({ id: f.id, type: 'audio' }));
+  if (!allEvFields.length && !audioFields.length) return;
+  const hasPending = allEvFields.some(f => (evidenceState[f.id] || []).some(e => !e.link)) ||
+    audioFields.some(f => audioNotes[f.id] && audioNotes[f.id].file);
   if (!hasPending) return;
   try {
     const url = `${CONFIG.GAS_URL}?action=getPassbook&irNumber=${encodeURIComponent(irNumber)}`;
@@ -18783,6 +18990,12 @@ async function refreshEvidenceLinksAfterSave(sectionId, irNumber) {
       currentSectionData = data.sections; // keep the saved-state cache in sync
       const secFields = data.sections[sectionId] || {};
       allEvFields.forEach(f => mergeEvidenceLinks(f.id, secFields[f.id + '_links']));
+      audioFields.forEach(f => {
+        const link = String(secFields[f.id + '_audio_links'] || '').split(',')[0].trim();
+        if (!link) return;
+        audioNotes[f.id] = Object.assign(audioNotes[f.id] || {}, { link: link, file: null });
+        refreshAudioNote(f.id);
+      });
     }
   } catch {}
 }

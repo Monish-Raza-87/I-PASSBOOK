@@ -13,6 +13,7 @@ const portal = read('portal.js');
 const portalCss = read('portal.css');
 const app = read('app.js');
 const components = read('components.css');
+const index = read('index.html');
 const doc = read('docs/13 - Voice & Guided Intake.md');
 
 let fails = 0;
@@ -34,7 +35,9 @@ ok('the review can edit an answer', /function iiraEdit\(/.test(portal) && /chat-
 ok('English and Hindi prompts exist', /iiraT\('Which product/.test(portal) && /आप किस उत्पाद/.test(portal));
 ok('the assistant prefers a female, natural voice', /IIRA_FEMALE/.test(portal) && /IIRA_MALE/.test(portal) && /natural\|neural\|enhanced/.test(portal));
 ok('prosody is warmer than the platform default', /u\.rate = 0\.96/.test(portal) && /u\.pitch = 1\.03/.test(portal));
+ok('the name is spoken as AA-YE-RA, not as letters', /IIRA_SPOKEN = 'Aayera'/.test(portal) && /replace\(\/\\bIIRA\\b\/gi, IIRA_SPOKEN\)/.test(portal));
 ok('the chat shows a live listening state', /chat-mic-bars/.test(portal) && /is-listening/.test(portalCss) && /interimResults = true/.test(portal));
+ok('the form opens in a large window', /chat-expand/.test(portal) && /function iiraSetExpanded/.test(portal) && /is-expanded/.test(portalCss));
 ok('local spoken navigation exists', /function iiraVoiceCommand\(/.test(portal));
 ok('the chat has a composer, mic and progress', /id="chat-compose"/.test(portal) && /id="chat-mic"/.test(portal) && /id="chat-progress"/.test(portal));
 
@@ -42,6 +45,9 @@ head('the employee portal can dictate every descriptive field');
 ok('a mic is added to textareas', /field-voice-btn/.test(app) && /toggleFieldDictation/.test(app));
 ok('the field button has a stylesheet', /\.field-voice-btn/.test(components) && /is-listening/.test(components));
 ok('dictation follows the app language', /_dictationLang/.test(app) && /'hi-IN'/.test(app) && /'en-IN'/.test(app));
+ok('dictation is unmistakable while it runs', /dictation-indicator/.test(app) && /id="dictation-indicator"/.test(index) && /\.dictation-indicator/.test(components));
+ok('the dictation keeps a voice note with the field', /audioNotes/.test(app) && /_audio_links/.test(app) && /field-audio/.test(app));
+ok('the voice note is uploaded through the section save', /field\.id \+ '_audio'/.test(app) && /fileFields\.push/.test(app));
 ok('on-device recognition is preferred', /processLocally/.test(app) && /SR\.available/.test(app) && /SR\.install/.test(app));
 ok('the browser service remains the fallback', /rec\.processLocally = local/.test(app) && /rec\.start\(\)/.test(app));
 ok('a missing recogniser is explained, not a dead button', /Voice input is not available in this browser/.test(app));

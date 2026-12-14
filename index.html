@@ -1792,6 +1792,15 @@
 <script src="faq-content.js"></script>
 <script src="pwa.js"></script>
 <script src="photo.js"></script>
+<div id="dictation-indicator" class="dictation-indicator" hidden role="status" aria-live="polite">
+  <span class="dictation-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+  <span class="dictation-copy">
+    <b id="dictation-title">Listening</b>
+    <small id="dictation-detail">Speak now — the audio is kept with this field.</small>
+  </span>
+  <button type="button" id="dictation-stop">Stop</button>
+</div>
+
 <script src="app.js"></script>
 <!-- The film landing: the layer's own film and its two buttons, on top of the
      sign-in screen app.js has already wired. Loaded after app.js because it

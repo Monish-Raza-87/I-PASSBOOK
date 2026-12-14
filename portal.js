@@ -653,26 +653,39 @@
   </div>
 </div>
 
-<!-- Floating support chat: a WhatsApp-style entry point to the fixed guide and the
-     in-app report form. It is not a second login or a second intake. -->
+<!-- Floating support chat: the IIRA entry point. The pill is the label on desktop;
+     on a phone it collapses to the disc, with the same accessible name. -->
 <button type="button" class="chat-fab" id="chat-fab" aria-label="Open IIRA, the I-PASSBOOK support assistant" aria-expanded="false">
-  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path d="M3.5 5h17v11.5H9.8L3.5 20.5z"/>
-    <path d="M14.9 8.2l-1.6 4.1-4.1 1.6 1.6-4.1z" fill="currentColor" stroke="none"/>
-  </svg>
+  <span class="chat-fab-icon" aria-hidden="true">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3.5 5h17v11.5H9.8L3.5 20.5z"/>
+      <path d="M14.9 8.2l-1.6 4.1-4.1 1.6 1.6-4.1z" fill="currentColor" stroke="none"/>
+    </svg>
+  </span>
+  <span class="chat-fab-label">Ask IIRA</span>
+  <span class="chat-fab-dot" aria-hidden="true"></span>
 </button>
 <section class="chat-panel" id="chat-panel" hidden aria-label="IIRA, the I-PASSBOOK support assistant">
   <div class="chat-head">
-    <div class="chat-head-icon" aria-hidden="true">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3.5 5h17v11.5H9.8L3.5 20.5z"/>
-        <path d="M14.9 8.2l-1.6 4.1-4.1 1.6 1.6-4.1z" fill="currentColor" stroke="none"/>
+    <div class="chat-avatar" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l1.7 5.1L19 10l-5.3 1.9L12 17l-1.7-5.1L5 10l5.3-1.9L12 3z"/>
+        <path d="M18.5 15.5l.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7.7-2.1z" fill="currentColor" stroke="none"/>
       </svg>
     </div>
-    <span><b>IIRA</b><small>Indrones IR Assistant</small><small>I-PASSBOOK support</small></span>
-    <button type="button" class="chat-tool" id="chat-lang" aria-label="Switch chat language" title="Switch chat language">EN</button>
-    <button type="button" class="chat-tool" id="chat-speak" aria-pressed="false" aria-label="Speak questions" title="Speak questions">&#128266;</button>
-    <button type="button" class="chat-x" id="chat-x" aria-label="Close chat">&times;</button>
+    <div class="chat-id">
+      <b>IIRA</b>
+      <small><span class="chat-online" aria-hidden="true"></span> Indrones assistant &middot; Online</small>
+    </div>
+    <button type="button" class="chat-tool chat-lang" id="chat-lang" aria-label="Switch chat language" title="Switch chat language">EN</button>
+    <button type="button" class="chat-tool chat-speak" id="chat-speak" aria-pressed="false" aria-label="Speak questions" title="Speak questions">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 10v4h3l4 3V7L7 10H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a9 9 0 0 1 0 12"/>
+      </svg>
+    </button>
+    <button type="button" class="chat-x" id="chat-x" aria-label="Close chat">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
   </div>
   <div class="chat-progress" id="chat-progress" hidden>
     <span id="chat-progress-text"></span>
@@ -681,15 +694,21 @@
   <div class="chat-log" id="chat-log" aria-live="polite"></div>
   <div class="chat-choices" id="chat-choices"></div>
   <div class="chat-compose" id="chat-compose" hidden>
-    <button type="button" class="chat-mic" id="chat-mic" aria-label="Speak your answer" aria-pressed="false" title="Speak your answer">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/>
-      </svg>
-    </button>
-    <textarea id="chat-input" rows="1" placeholder="Type your answer" aria-label="Your answer"></textarea>
-    <button type="button" class="chat-send" id="chat-send">Send</button>
+    <div class="chat-input-row">
+      <button type="button" class="chat-mic" id="chat-mic" aria-label="Speak your answer" aria-pressed="false" title="Speak your answer">
+        <svg class="chat-mic-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/>
+        </svg>
+        <span class="chat-mic-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      </button>
+      <textarea id="chat-input" rows="1" placeholder="Type your answer, or tap the mic" aria-label="Your answer"></textarea>
+      <button type="button" class="chat-send" id="chat-send" aria-label="Send answer" title="Send">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>
+      </button>
+    </div>
+    <p class="chat-compose-hint" id="chat-compose-hint">Type or tap the mic &middot; English / हिंदी</p>
   </div>
-  <p class="chat-note" id="chat-note" hidden></p>
+  <p class="chat-note" id="chat-note" aria-live="polite" hidden></p>
   <input type="file" id="chat-files" multiple accept="image/png,image/jpeg,image/webp,application/pdf,.bin,.log,.txt" hidden />
   <input type="file" id="chat-camera" accept="image/png,image/jpeg,image/webp" capture="environment" multiple hidden />
 </section>
@@ -2642,7 +2661,7 @@
   // the SAME createIR call the form makes. No model, no API key, no token cost.
   const BOT = {
     start: {
-      say: { en: 'What can I help you with?', hi: 'मैं आपकी किस बात में मदद कर सकती हूँ?' },
+      say: { en: 'What would you like to do?', hi: 'आप क्या करना चाहेंगे?' },
       choices: [
         [{ en: 'Raise a request', hi: 'रिपोर्ट दर्ज करें' }, 'raise'],
         [{ en: 'Check one of my tickets', hi: 'मेरी टिकट देखें' }, 'status'],
@@ -2652,23 +2671,23 @@
     },
     raise: {
       say: {
-        en: 'I can fill the customer support form with you right here — one question at a time, in English or Hindi. You can skip the optional questions, and attach photos or logs as evidence. Or open the form yourself.',
-        hi: 'मैं यहीं, एक-एक सवाल पूछकर आपके साथ कस्टमर सपोर्ट फ़ॉर्म भर सकती हूँ — अंग्रेज़ी या हिंदी में। वैकल्पिक सवाल छोड़ सकते हैं, और फ़ोटो या लॉग सबूत के तौर पर जोड़ सकते हैं। या आप खुद फ़ॉर्म खोल सकते हैं।'
+        en: 'I can fill the support form with you here — one question at a time, in English or Hindi. Skip anything optional, and add photos or logs if you have them. Or open the form yourself.',
+        hi: 'मैं यहीं, एक-एक सवाल पूछकर आपके साथ सपोर्ट फ़ॉर्म भर सकती हूँ — अंग्रेज़ी या हिंदी में। जो वैकल्पिक हो उसे छोड़ सकते हैं, और फ़ोटो या लॉग जोड़ सकते हैं। या आप खुद फ़ॉर्म खोल सकते हैं।'
       },
       choices: [
         [{ en: 'Fill it with me', hi: 'मेरे साथ भरें' }, 'intake'],
         [{ en: 'Open the form', hi: 'फ़ॉर्म खोलें' }, 'form'],
-        [{ en: 'Back', hi: 'पीछे' }, 'start']
+        [{ en: 'Go back', hi: 'वापस' }, 'start']
       ]
     },
     status: {
       say: {
-        en: 'Your ticket list is one panel down — every IR carries the stage it has reached, from Open through to Delivered. Open it and press a ticket to see what the desk has recorded.',
-        hi: 'आपकी टिकट सूची नीचे एक पैनल में है — हर IR के साथ उसकी वर्तमान स्थिति दिखती है। उसे खोलिए और किसी टिकट पर दबाइए।'
+        en: 'Your tickets are just below. Open one to see its stage and what the desk has recorded.',
+        hi: 'आपकी टिकटें नीचे हैं। किसी एक को खोलिए और उसकी स्थिति और डेस्क के नोट्स देखिए।'
       },
       choices: [
         [{ en: 'Open IR History', hi: 'IR इतिहास खोलें' }, 'history'],
-        [{ en: 'Back', hi: 'पीछे' }, 'start']
+        [{ en: 'Go back', hi: 'वापस' }, 'start']
       ]
     },
     manual: {
@@ -2678,7 +2697,7 @@
       },
       choices: [
         [{ en: 'Open the product library', hi: 'प्रोडक्ट लाइब्रेरी खोलें' }, 'library'],
-        [{ en: 'Back', hi: 'पीछे' }, 'start']
+        [{ en: 'Go back', hi: 'वापस' }, 'start']
       ]
     },
     person: {
@@ -2688,7 +2707,7 @@
       },
       choices: [
         [{ en: 'Open your contact', hi: 'अपना संपर्क खोलें' }, 'contact'],
-        [{ en: 'Back', hi: 'पीछे' }, 'start']
+        [{ en: 'Go back', hi: 'वापस' }, 'start']
       ]
     }
   };
@@ -2728,6 +2747,58 @@
     if (localStorage.getItem(INTAKE_LANG_KEY) === 'hi') IIRA.lang = 'hi';
     IIRA.speak = localStorage.getItem(INTAKE_SPEAK_KEY) === '1';
   } catch (e) { /* storage blocked */ }
+
+  // ── Voice selection ────────────────────────────────────────────────────────
+  // SpeechSynthesis exposes no gender metadata, so this is a name/locale heuristic
+  // that prefers known female, natural/enhanced voices. It is deliberately generous:
+  // an unfamiliar female voice is still better than the platform default, and a male
+  // voice is only used when nothing else exists.
+  const IIRA_FEMALE = /(female|woman|swara|neerja|veena|lekha|kalpana|heera|samantha|karen|moira|tessa|fiona|serena|kate|sonia|libby|allison|susan|zoe|ava|aria|jenny|michelle|natasha|emma|olivia|sophia|priya|ananya|ishita|google uk english female|google us english)/i;
+  const IIRA_MALE = /(male|\bman\b|rishi|ravi|prabhat|hemant|david|mark|george|alex|daniel|fred|aaron|arthur|\btom\b|\bguy\b|google uk english male)/i;
+  let _iiraVoices = [];
+  let _iiraVoice = null;
+  let _iiraVoicesWired = false;
+
+  function iiraChooseVoice(lang) {
+    const all = (window.speechSynthesis && window.speechSynthesis.getVoices()) || _iiraVoices || [];
+    if (!all.length) return null;
+    const want = String(lang || 'en-IN').toLowerCase();
+    const base = want.slice(0, 2);
+    const exact = all.filter(v => String(v.lang || '').toLowerCase() === want);
+    const family = all.filter(v => String(v.lang || '').toLowerCase().indexOf(base) === 0);
+    const pool = exact.length ? exact : (family.length ? family : all);
+    const scored = pool.map(v => {
+      let score = 0;
+      if (String(v.lang || '').toLowerCase() === want) score += 60;
+      else if (String(v.lang || '').toLowerCase().indexOf(base) === 0) score += 35;
+      if (IIRA_FEMALE.test(v.name)) score += 50;
+      if (IIRA_MALE.test(v.name)) score -= 80;
+      if (/(natural|neural|enhanced|premium|online|siri)/i.test(v.name)) score += 30;
+      if (v.localService) score += 8;
+      if (/google/i.test(v.name)) score += 6;
+      return { v, score };
+    }).sort((a, b) => b.score - a.score);
+    return scored[0] ? scored[0].v : null;
+  }
+
+  function iiraPickVoice() {
+    const want = IIRA.lang === 'hi' ? 'hi-IN' : 'en-IN';
+    _iiraVoice = iiraChooseVoice(want) || iiraChooseVoice(IIRA.lang === 'hi' ? 'hi' : 'en') || null;
+    iiraUpdateSpeakButton();
+  }
+
+  function iiraLoadVoices() {
+    if (!('speechSynthesis' in window)) return;
+    const voices = window.speechSynthesis.getVoices();
+    if (voices && voices.length) { _iiraVoices = voices; iiraPickVoice(); return; }
+    if (_iiraVoicesWired) return;
+    _iiraVoicesWired = true;
+    // Safari/iOS populate the list asynchronously; voiceschanged is the only signal.
+    window.speechSynthesis.addEventListener('voiceschanged', () => {
+      _iiraVoices = window.speechSynthesis.getVoices();
+      iiraPickVoice();
+    });
+  }
 
   const iiraT = (en, hi) => IIRA.lang === 'hi' ? hi : en;
   const iiraPick = obj => (obj && (obj[IIRA.lang] || obj.en)) || '';
@@ -2826,45 +2897,45 @@
     const a = IIRA.draft || {};
     switch (step.id) {
       case 'language':
-        return iiraT('Choose your language. मैं अंग्रेज़ी या हिंदी में बात कर सकती हूँ।', 'अपनी भाषा चुनें। I can continue in English or Hindi.');
+        return iiraT('Which language would you like?', 'आप किस भाषा में बात करना चाहेंगे?');
       case 'fleet':
-        return iiraT('Which aircraft is this about? Choose your registered aircraft, or “Not listed”.', 'यह किस विमान के बारे में है? अपना पंजीकृत विमान चुनें, या “सूची में नहीं” चुनें।');
+        return iiraT('Which aircraft are we looking at?', 'हम किस विमान की बात कर रहे हैं?');
       case 'model':
-        return iiraT('Which product or UAS model are you reporting?', 'आप किस उत्पाद या UAS मॉडल की रिपोर्ट कर रहे हैं?');
+        return iiraT('Which product are you writing about?', 'आप किस उत्पाद के बारे में लिख रहे हैं?');
       case 'serial':
-        if (reportIsRs2(a.model)) return iiraT('What is the RS2 serial number? It looks like RS2-001.', 'RS2 सीरियल नंबर क्या है? जैसे RS2-001।');
-        if (reportFreeSerial(a.model)) return iiraT('What is the full serial number as printed on the aircraft?', 'विमान पर लिखा पूरा सीरियल नंबर क्या है?');
-        return iiraT('What are the last digits of the serial number? Enter 1 to 999 — the model fixes the prefix (' + iiraSerialPrefix(a.model) + ').', 'सीरियल नंबर के अंतिम अंक क्या हैं? 1 से 999 तक — प्रीफ़िक्स मॉडल से तय होता है (' + iiraSerialPrefix(a.model) + ')।');
+        if (reportIsRs2(a.model)) return iiraT('What’s the RS2 serial? It looks like RS2-001.', 'RS2 सीरियल क्या है? जैसे RS2-001।');
+        if (reportFreeSerial(a.model)) return iiraT('What’s the full serial number printed on the aircraft?', 'विमान पर लिखा पूरा सीरियल नंबर क्या है?');
+        return iiraT('What’s the serial number? Just the last digits — the model sets the prefix (' + iiraSerialPrefix(a.model) + ').', 'सीरियल नंबर क्या है? सिर्फ़ आखिरी अंक — प्रीफ़िक्स मॉडल से तय होता है (' + iiraSerialPrefix(a.model) + ')।');
       case 'accessory':
-        return iiraT('Which accessory or product is it? For example a battery, charger, bag or propeller.', 'कौन सी एक्सेसरी या उत्पाद है? जैसे बैटरी, चार्जर, बैग या प्रोपेलर।');
+        return iiraT('Which accessory is it — a battery, charger, bag or propeller?', 'कौन सी एक्सेसरी है — बैटरी, चार्जर, बैग या प्रोपेलर?');
       case 'date':
-        return iiraT('When did it happen? You can type YYYY-MM-DD, or say “today”, “yesterday” or “3 days ago”. You can skip this.', 'यह कब हुआ? आप YYYY-MM-DD लिख सकते हैं, या “आज”, “कल” या “3 दिन पहले” कह सकते हैं। इसे छोड़ सकते हैं।');
+        return iiraT('When did it happen? You can say “yesterday” or “3 days ago”, or skip.', 'यह कब हुआ? आप “कल” या “3 दिन पहले” कह सकते हैं, या छोड़ सकते हैं।');
       case 'time':
-        return iiraT('What time did it happen? You can skip this.', 'यह किस समय हुआ? इसे छोड़ सकते हैं।');
+        return iiraT('About what time? You can skip this.', 'करीब कितने बजे? इसे छोड़ सकते हैं।');
       case 'desc':
-        return iiraT('What happened? Tell me in your own words — you can type, or tap the mic and speak.', 'क्या हुआ? अपने शब्दों में बताइए — आप लिख सकते हैं, या माइक दबाकर बोल सकते हैं।');
+        return iiraT('Tell me what happened — in your own words. Type or tap the mic.', 'क्या हुआ, अपने शब्दों में बताइए। लिखिए या माइक दबाइए।');
       case 'type': {
         const suggestion = iiraSuggestType(a.desc);
         return suggestion
-          ? iiraT('What kind of support do you need? From your description, “' + iiraTypeLabel(suggestion) + '” looks likely.', 'आपको किस प्रकार की सहायता चाहिए? आपके विवरण से “' + iiraTypeLabel(suggestion) + '” संभावित लगता है।')
-          : iiraT('What kind of support do you need?', 'आपको किस प्रकार की सहायता चाहिए?');
+          ? iiraT('How would you describe this? From what you’ve said, “' + iiraTypeLabel(suggestion) + '” sounds closest.', 'आप इसे कैसे बताएँगे? आपकी बात से “' + iiraTypeLabel(suggestion) + '” सबसे करीब लगता है।')
+          : iiraT('How would you describe this?', 'आप इसे कैसे बताएँगे?');
       }
       case 'team':
         return iiraT('Which team are you in?', 'आप किस टीम में हैं?');
       case 'company':
         return iiraT('Which customer company is this report for?', 'यह रिपोर्ट किस ग्राहक कंपनी के लिए है?');
       case 'loc':
-        return iiraT('Where did it happen, and what were the conditions? You can skip this.', 'यह कहाँ हुआ, और परिस्थितियाँ कैसी थीं? इसे छोड़ सकते हैं।');
+        return iiraT('Where were you, and what was the weather like? Optional.', 'आप कहाँ थे, और मौसम कैसा था? वैकल्पिक।');
       case 'phone':
-        return iiraT('What is the best contact number? You can skip this.', 'सबसे अच्छा संपर्क नंबर क्या है? इसे छोड़ सकते हैं।');
+        return iiraT('Best number to reach you? Optional.', 'आपसे संपर्क का सबसे अच्छा नंबर? वैकल्पिक।');
       case 'spoc':
-        return iiraT('Who should we contact about this report? You can skip this.', 'इस रिपोर्ट के बारे में हम किससे संपर्क करें? इसे छोड़ सकते हैं।');
+        return iiraT('Who should we ask for? Optional.', 'हम किसका नाम लें? वैकल्पिक।');
       case 'courier':
-        return iiraT('Is there a courier tracking ID or courier contact? You can skip this.', 'कोई कूरियर ट्रैकिंग आईडी या कूरियर संपर्क है? इसे छोड़ सकते हैं।');
+        return iiraT('Any courier tracking number? Optional.', 'कोई कूरियर ट्रैकिंग नंबर? वैकल्पिक।');
       case 'evidence':
-        return iiraT('Attach photos, PDFs or logs if you have them. You can add more than one, or skip this.', 'अगर आपके पास फ़ोटो, PDF या लॉग हैं तो जोड़िए। एक से ज़्यादा जोड़ सकते हैं, या इसे छोड़ सकते हैं।');
+        return iiraT('Any photos, logs or PDFs? Add a few, or skip.', 'कोई फ़ोटो, लॉग या PDF? कुछ जोड़िए, या छोड़ दीजिए।');
       case 'review':
-        return iiraT('Check your report before submitting.', 'भेजने से पहले अपनी रिपोर्ट जाँचें।');
+        return iiraT('Here’s what I have. Have a quick look — you can change anything.', 'यह रहा जो मैंने भरा है। एक नज़र डालिए — कुछ भी बदल सकते हैं।');
       default:
         return '';
     }
@@ -3318,6 +3389,22 @@
     el.hidden = !text;
   }
 
+  function iiraAutosize() {
+    const input = $('chat-input');
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = Math.min(120, Math.max(38, input.scrollHeight)) + 'px';
+  }
+
+  function iiraUpdateSend() {
+    const send = $('chat-send');
+    const input = $('chat-input');
+    if (!send || !input) return;
+    const step = IIRA.currentStep;
+    const usable = IIRA.active && step && step.kind !== 'choice' && input.value.trim().length > 0;
+    send.disabled = !usable;
+  }
+
   function iiraShowComposer(step) {
     const box = $('chat-compose');
     if (!box) return;
@@ -3326,21 +3413,35 @@
     box.classList.toggle('choice-mode', choiceMode);
     const input = $('chat-input');
     const send = $('chat-send');
+    const hint = $('chat-compose-hint');
     input.value = choiceMode ? '' : iiraFill(step);
     input.placeholder = step.kind === 'date'
-      ? iiraT('YYYY-MM-DD, or “yesterday”', 'YYYY-MM-DD, या “कल”')
+      ? iiraT('YYYY-MM-DD, or say “yesterday”', 'YYYY-MM-DD, या “कल” कहें')
       : step.kind === 'time'
         ? iiraT('e.g. 4:30 pm — or skip', 'जैसे 4:30 pm — या छोड़ें')
         : step.kind === 'tel'
           ? iiraT('Phone number — or skip', 'फ़ोन नंबर — या छोड़ें')
-          : iiraT('Type your answer', 'अपना उत्तर लिखें');
+          : iiraT('Type your answer, or tap the mic', 'अपना उत्तर लिखें, या माइक दबाएँ');
+    if (hint) {
+      hint.textContent = choiceMode
+        ? iiraT('Tap a choice above, or tap the mic and say it.', 'ऊपर कोई विकल्प चुनें, या माइक दबाकर बोलिए।')
+        : step.kind === 'date'
+          ? iiraT('You can say “yesterday”, “3 days ago”, or type a date.', 'आप “कल”, “3 दिन पहले” कह सकते हैं, या तारीख लिख सकते हैं।')
+          : step.kind === 'time'
+            ? iiraT('You can say “4:30 pm”, or skip this.', 'आप “4:30 pm” कह सकते हैं, या इसे छोड़ सकते हैं।')
+            : iiraT('Type or tap the mic · English / हिंदी', 'लिखें या माइक दबाएँ · English / हिंदी');
+    }
     send.hidden = choiceMode;
+    iiraAutosize();
+    iiraUpdateSend();
     if (!choiceMode) setTimeout(() => { try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); } }, 30);
   }
 
   function iiraHideComposer() {
     const box = $('chat-compose');
     if (box) box.hidden = true;
+    const send = $('chat-send');
+    if (send) send.disabled = true;
   }
 
   function iiraAux(step, steps) {
@@ -3348,7 +3449,7 @@
     const i = steps.findIndex(s => s.id === step.id);
     if (i > 0) {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'chat-aux'; b.textContent = iiraT('Back', 'पीछे');
+      b.type = 'button'; b.className = 'chat-aux'; b.textContent = iiraT('Go back', 'वापस');
       b.addEventListener('click', iiraBack);
       box.appendChild(b);
     }
@@ -3373,10 +3474,20 @@
     iiraProgress(step, steps);
     iiraNote('');
     iiraHideComposer();
-    const choices = $('chat-choices');
-    if (choices) choices.innerHTML = '';
+    const logEl = $('chat-log');
+    if (logEl && step.kind !== 'review') logEl.querySelectorAll('.chat-review').forEach(el => el.remove());
+    const choicesBox = $('chat-choices');
+    if (choicesBox) {
+      choicesBox.innerHTML = '';
+      choicesBox.classList.remove('chat-review-bar');
+    }
 
     if (step.kind === 'review') {
+      const reviewKey = 'review:' + IIRA.lang;
+      if (IIRA.lastPrompt !== reviewKey) {
+        iiraSpeak(iiraPrompt(step));
+        IIRA.lastPrompt = reviewKey;
+      }
       iiraReview();
       return;
     }
@@ -3390,7 +3501,10 @@
     }
 
     if (step.kind === 'choice') {
-      const items = iiraChoices(step);
+      const current = step.id === 'language' ? IIRA.lang : iiraValue(step);
+      const items = iiraChoices(step).map(item => Object.assign({}, item, {
+        current: String(item.value) === String(current)
+      }));
       chatChoices(items, item => iiraAnswer(step, item));
       iiraAux(step, steps);
       iiraShowComposer(step);
@@ -3421,30 +3535,37 @@
     const card = document.createElement('div');
     card.className = 'chat-review';
     card.innerHTML =
-      '<b>' + iiraT('Review your report', 'अपनी रिपोर्ट जाँचें') + '</b>' +
-      '<div class="chat-review-rows">' + rows + '</div>' +
-      '<div class="chat-review-actions">' +
-        '<button type="button" class="btn btn-primary" id="chat-submit">' + iiraT('Submit report', 'रिपोर्ट भेजें') + '</button>' +
-        '<button type="button" class="chat-aux" id="chat-review-back">' + iiraT('Back', 'पीछे') + '</button>' +
-        '<button type="button" class="chat-aux" id="chat-review-reset">' + iiraT('Start over', 'फिर से शुरू') + '</button>' +
-      '</div>';
+      '<b>' + iiraT('Check your report', 'अपनी रिपोर्ट जाँचें') + '</b>' +
+      '<p class="chat-review-sub">' + iiraT('Have a quick look — you can change anything.', 'एक नज़र डालिए — कुछ भी बदल सकते हैं।') + '</p>' +
+      '<div class="chat-review-rows">' + rows + '</div>';
     log.appendChild(card);
     log.scrollTop = Math.max(0, card.offsetTop - log.offsetTop - 6);
     card.querySelectorAll('[data-edit]').forEach(b => {
       b.addEventListener('click', () => iiraEdit(b.getAttribute('data-edit')));
     });
-    const back = card.querySelector('#chat-review-back');
-    if (back) back.addEventListener('click', iiraBack);
-    const reset = card.querySelector('#chat-review-reset');
-    if (reset) reset.addEventListener('click', () => {
+    const box = $('chat-choices');
+    if (!box) return;
+    box.innerHTML = '';
+    box.classList.add('chat-review-bar');
+    const submit = document.createElement('button');
+    submit.type = 'button'; submit.className = 'btn btn-primary'; submit.id = 'chat-submit';
+    submit.textContent = iiraT('Submit report', 'रिपोर्ट भेजें');
+    submit.addEventListener('click', iiraSubmit);
+    const back = document.createElement('button');
+    back.type = 'button'; back.className = 'chat-aux'; back.id = 'chat-review-back';
+    back.textContent = iiraT('Go back', 'वापस');
+    back.addEventListener('click', iiraBack);
+    const reset = document.createElement('button');
+    reset.type = 'button'; reset.className = 'chat-aux'; reset.id = 'chat-review-reset';
+    reset.textContent = iiraT('Start over', 'फिर से शुरू');
+    reset.addEventListener('click', () => {
       iiraClearDraft();
       IIRA.draft = iiraDefaults();
       IIRA.files = [];
       IIRA.editing = false;
       iiraSetStep('language');
     });
-    const submit = card.querySelector('#chat-submit');
-    if (submit) submit.addEventListener('click', iiraSubmit);
+    box.appendChild(submit); box.appendChild(back); box.appendChild(reset);
   }
 
   function iiraEvidence(step, steps) {
@@ -3501,11 +3622,20 @@
   }
 
   function iiraToggleVoice() {
-    if (IIRA.voice) { iiraStopVoice(); return; }
+    if (IIRA.voiceState || IIRA.voice) { iiraStopVoice(false); return; }
     const step = IIRA.currentStep;
     if (!step) return;
     const mode = step.kind === 'choice' ? 'choice' : 'text';
     iiraStartVoice(mode, step);
+  }
+
+  function iiraResetMic() {
+    const mic = $('chat-mic');
+    if (mic) {
+      mic.classList.remove('is-listening', 'is-preparing');
+      mic.setAttribute('aria-pressed', 'false');
+      mic.title = 'Speak your answer';
+    }
   }
 
   function iiraStartVoice(mode, step) {
@@ -3513,6 +3643,10 @@
     if (!SR) {
       iiraNote(iiraT('Voice input is not available in this browser. Please type your answer.', 'इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है। कृपया अपना उत्तर लिखें।'));
       return;
+    }
+    iiraStopVoice(true);
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
     }
     try {
       if (!localStorage.getItem(INTAKE_VOICE_ACK)) {
@@ -3522,73 +3656,152 @@
     } catch (e) { /* storage blocked */ }
     const rec = new SR();
     rec.lang = IIRA.lang === 'hi' ? 'hi-IN' : 'en-IN';
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.continuous = false;
     rec.maxAlternatives = 1;
+    const input = $('chat-input');
+    const state = {
+      rec: rec,
+      mode: mode,
+      step: step,
+      base: (mode === 'text' && input) ? input.value : '',
+      final: '',
+      interim: '',
+      heard: false,
+      done: false,
+      ignore: false
+    };
     IIRA.voice = rec;
-    IIRA.voiceMode = mode;
+    IIRA.voiceState = state;
     IIRA.voiceHeard = false;
     const mic = $('chat-mic');
-    if (mic) { mic.classList.add('is-listening'); mic.setAttribute('aria-pressed', 'true'); }
+    if (mic) {
+      mic.classList.add('is-listening');
+      mic.setAttribute('aria-pressed', 'true');
+      mic.title = 'Stop listening';
+    }
+    iiraNote(iiraT('Listening — speak now. Tap the mic to stop.', 'सुन रही हूँ — अब बोलिए। रोकने के लिए माइक दबाएँ।'));
     rec.onresult = e => {
-      let transcript = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) transcript += e.results[i][0].transcript;
-      transcript = transcript.trim();
-      if (!transcript) return;
+      state.heard = true;
       IIRA.voiceHeard = true;
-      const words = iiraNormalize(transcript).split(' ').filter(Boolean).length;
-      const command = words <= 3 ? iiraVoiceCommand(transcript) : '';
-      if (command === 'repeat') { iiraSpeak(iiraPrompt(step), true); return; }
-      if (command === 'back') { iiraBack(); return; }
-      if (command === 'skip') {
-        if (step.optional) iiraSkip(step);
-        else iiraNote(iiraT('This question is needed. Please answer it.', 'यह सवाल ज़रूरी है। कृपया इसका उत्तर दें।'));
-        return;
+      state.interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const text = e.results[i][0].transcript;
+        if (e.results[i].isFinal) state.final += (state.final ? ' ' : '') + text.trim();
+        else state.interim += text;
       }
-      if (mode === 'text') {
-        const input = $('chat-input');
-        if (input) input.value = (input.value && !/\s$/.test(input.value) ? input.value + ' ' : input.value) + transcript;
-      } else {
-        const items = iiraMatchItems(step);
-        const hit = iiraMatchChoice(transcript, items);
-        if (hit) iiraAnswer(step, hit);
-        else iiraNote(iiraT('I heard: “' + transcript + '”. I could not match a choice — please tap one.', 'मैंने सुना: “' + transcript + '”। कोई विकल्प नहीं मिला — कृपया एक चुनें।'));
+      const heard = (state.final + ' ' + state.interim).replace(/\s+/g, ' ').trim();
+      if (mode === 'text' && input) {
+        const sep = (state.base && !/\s$/.test(state.base)) ? ' ' : '';
+        input.value = state.base + sep + heard;
+        iiraAutosize();
+        iiraUpdateSend();
+      } else if (heard) {
+        iiraNote(iiraT('Hearing “' + heard + '”…', 'सुन रही हूँ: “' + heard + '”…'));
       }
+      const last = e.results[e.results.length - 1];
+      if (last && last.isFinal && !state.done) iiraFinishVoice(state);
     };
     rec.onerror = e => {
       const code = (e && e.error) || '';
+      state.ignore = true;
+      IIRA.voice = null;
+      IIRA.voiceState = null;
+      iiraResetMic();
       const msg = code === 'not-allowed' || code === 'service-not-allowed'
         ? iiraT('Microphone permission was refused. Allow it in the browser, or type instead.', 'माइक्रोफ़ोन की अनुमति नहीं मिली। ब्राउज़र में अनुमति दें, या लिखें।')
         : code === 'no-speech'
           ? iiraT('I did not hear anything. Tap the mic and try again, or type.', 'कुछ सुनाई नहीं दिया। माइक दबाकर फिर कोशिश करें, या लिखें।')
           : iiraT('Voice input stopped. Please try again or type.', 'वॉइस इनपुट रुक गया। फिर कोशिश करें या लिखें।');
       iiraNote(msg);
-      iiraStopVoice();
     };
     rec.onend = () => {
-      const mic = $('chat-mic');
-      if (mic) { mic.classList.remove('is-listening'); mic.setAttribute('aria-pressed', 'false'); }
+      if (IIRA.voiceState !== state) return;
       IIRA.voice = null;
-      if (!IIRA.voiceHeard && mode === 'text') iiraNote(iiraT('Tap the mic and speak, or type your answer.', 'माइक दबाकर बोलें, या अपना उत्तर लिखें।'));
+      IIRA.voiceState = null;
+      iiraResetMic();
+      if (state.ignore) return;
+      if (!state.done && (state.final || state.interim)) iiraFinishVoice(state);
+      else if (mode === 'text' && !state.heard) iiraNote(iiraT('Tap the mic and speak, or type your answer.', 'माइक दबाकर बोलें, या अपना उत्तर लिखें।'));
     };
-    try { rec.start(); } catch (e) { iiraStopVoice(); }
+    try { rec.start(); } catch (e) { iiraStopVoice(true); iiraNote(iiraT('Could not start the microphone. Please type your answer.', 'माइक्रोफ़ोन शुरू नहीं हो सका। कृपया अपना उत्तर लिखें।')); }
   }
 
-  function iiraStopVoice() {
-    const rec = IIRA.voice;
+  function iiraFinishVoice(state) {
+    if (!state || state.done) return;
+    state.done = true;
+    const transcript = (state.final + ' ' + state.interim).replace(/\s+/g, ' ').trim();
+    if (!transcript) return;
+    const words = iiraNormalize(transcript).split(' ').filter(Boolean).length;
+    const command = words <= 3 ? iiraVoiceCommand(transcript) : '';
+    const input = $('chat-input');
+    if (command === 'repeat') {
+      if (state.mode === 'text' && input) { input.value = state.base; iiraAutosize(); iiraUpdateSend(); }
+      iiraSpeak(iiraPrompt(state.step), true);
+      iiraNote('');
+      return;
+    }
+    if (command === 'back') { iiraStopVoice(true); iiraBack(); return; }
+    if (command === 'skip') {
+      if (state.mode === 'text' && input) { input.value = state.base; iiraAutosize(); iiraUpdateSend(); }
+      if (state.step.optional) { iiraStopVoice(true); iiraSkip(state.step); }
+      else iiraNote(iiraT('This question is needed. Please answer it.', 'यह सवाल ज़रूरी है। कृपया इसका उत्तर दें।'));
+      return;
+    }
+    if (state.mode === 'text') {
+      if (input) {
+        const sep = (state.base && !/\s$/.test(state.base)) ? ' ' : '';
+        input.value = state.base + sep + transcript;
+        iiraAutosize();
+        iiraUpdateSend();
+        iiraNote('');
+        iiraStopVoice(true);
+        try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
+      }
+      return;
+    }
+    const hit = iiraMatchChoice(transcript, iiraChoices(state.step));
+    if (hit) {
+      iiraStopVoice(true);
+      iiraAnswer(state.step, hit);
+    } else {
+      iiraNote(iiraT('I heard “' + transcript + '”. I could not match a choice — please tap one.', 'मैंने सुना “' + transcript + '”। कोई विकल्प नहीं मिला — कृपया एक चुनें।'));
+    }
+  }
+
+  function iiraStopVoice(hard) {
+    const state = IIRA.voiceState;
     IIRA.voice = null;
-    if (rec) { try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) { /* ignore */ } } }
-    const mic = $('chat-mic');
-    if (mic) { mic.classList.remove('is-listening'); mic.setAttribute('aria-pressed', 'false'); }
+    if (state) {
+      state.ignore = !!hard;
+      if (hard) {
+        IIRA.voiceState = null;
+        try { state.rec.abort(); } catch (e) { try { state.rec.stop(); } catch (e2) { /* ignore */ } }
+      } else {
+        try { state.rec.stop(); } catch (e) { /* ignore */ }
+      }
+    }
+    if (hard) {
+      iiraResetMic();
+      iiraNote('');
+    }
   }
 
   function iiraSpeak(text, force) {
     if ((!IIRA.speak && !force) || !('speechSynthesis' in window) || !text) return;
     try {
+      const want = IIRA.lang === 'hi' ? 'hi-IN' : 'en-IN';
+      if (!_iiraVoice || String(_iiraVoice.lang || '').slice(0, 2).toLowerCase() !== want.slice(0, 2).toLowerCase()) iiraPickVoice();
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(String(text));
-      u.lang = IIRA.lang === 'hi' ? 'hi-IN' : 'en-IN';
-      u.rate = 0.95;
+      u.lang = want;
+      if (_iiraVoice) u.voice = _iiraVoice;
+      // A slightly slower, warmer delivery than the platform default. The voice
+      // choice above is what removes the "announcement system" feel; these two
+      // values are the room around it.
+      u.rate = 0.96;
+      u.pitch = 1.03;
+      u.volume = 1;
       window.speechSynthesis.speak(u);
     } catch (e) { /* ignore */ }
   }
@@ -3602,13 +3815,13 @@
     IIRA.lang = IIRA.lang === 'hi' ? 'en' : 'hi';
     try { localStorage.setItem(INTAKE_LANG_KEY, IIRA.lang); } catch (e) { /* ignore */ }
     iiraUpdateLangButton();
+    iiraPickVoice();
     if (IIRA.active) {
       IIRA.lastPrompt = '';
       iiraRender();
-    } else {
-      chatShow('start');
+      return;
     }
-    if (IIRA.speak) iiraSpeak(iiraT('Language changed to English.', 'भाषा हिंदी में बदल गई।'));
+    chatShow('start');
   }
 
   function iiraUpdateSpeakButton() {
@@ -3617,16 +3830,20 @@
     b.classList.toggle('is-on', IIRA.speak);
     b.setAttribute('aria-pressed', IIRA.speak ? 'true' : 'false');
     b.setAttribute('aria-label', IIRA.speak ? 'Stop speaking questions' : 'Speak questions');
+    b.title = IIRA.speak
+      ? 'Stop speaking' + (_iiraVoice ? ' · ' + _iiraVoice.name : '')
+      : 'Speak questions' + (_iiraVoice ? ' · ' + _iiraVoice.name : '');
     if (!('speechSynthesis' in window)) b.hidden = true;
   }
 
   function iiraToggleSpeak() {
     IIRA.speak = !IIRA.speak;
     try { localStorage.setItem(INTAKE_SPEAK_KEY, IIRA.speak ? '1' : '0'); } catch (e) { /* ignore */ }
+    iiraPickVoice();
     iiraUpdateSpeakButton();
     if (IIRA.speak) {
       const step = IIRA.currentStep;
-      iiraSpeak(step ? iiraPrompt(step) : iiraT('Questions will be spoken.', 'सवाल बोले जाएंगे।'));
+      iiraSpeak(step ? iiraPrompt(step) : iiraT('Hi, I’m IIRA. I’ll read the questions aloud.', 'नमस्ते, मैं IIRA हूँ। मैं सवाल बोलकर पूछूँगी।'));
     } else if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -3642,6 +3859,8 @@
       return;
     }
     if (input) input.value = '';
+    iiraAutosize();
+    iiraUpdateSend();
     iiraAnswer(step, { value: value, label: value || iiraT('Skipped', 'छोड़ दिया') });
   }
 
@@ -3725,11 +3944,11 @@
       if (prog) prog.hidden = true;
       iiraHideComposer();
       const choices = $('chat-choices');
-      if (choices) choices.innerHTML = '';
+      if (choices) { choices.innerHTML = ''; choices.classList.remove('chat-review-bar'); }
       const sample = /[?&]sample=1(?:&|$)/.test(location.search);
       chatSay(sample
         ? iiraT('Sample report received. No IR was created; the sample was emailed to you.', 'नमूना रिपोर्ट मिल गई। कोई IR नहीं बना; नमूना आपको ईमेल किया गया।')
-        : iiraT('Done. Your Incident Report (No. ' + res.irNumber + ') has been registered, and the acknowledgement email has been sent.', 'हो गया। आपकी इंसिडेंट रिपोर्ट (नं. ' + res.irNumber + ') दर्ज हो गई है, और पावती ईमेल भेज दिया गया है।'));
+        : iiraT('Done! Your Incident Report (No. ' + res.irNumber + ') is registered. I’ve sent the acknowledgement email.', 'हो गया! आपकी इंसिडेंट रिपोर्ट (नं. ' + res.irNumber + ') दर्ज हो गई है। पावती ईमेल भेज दिया है।'));
       chatChoices([
         { value: 'close', label: iiraT('Close', 'बंद करें') },
         { value: 'again', label: iiraT('Raise another', 'एक और दर्ज करें') }
@@ -3767,8 +3986,8 @@
     iiraUpdateLangButton();
     iiraUpdateSpeakButton();
     chatSay(saved
-      ? iiraT('Welcome back. We will continue where you left off. Evidence files are not saved — please attach them again if you need to.', 'वापस स्वागत है। हम वहीं से जारी रखेंगे। सबूत की फ़ाइलें सहेजी नहीं जातीं — ज़रूरत हो तो फिर से जोड़ें।')
-      : iiraT('Let us fill your report. I will ask one question at a time. You can type, tap the mic, or skip optional questions.', 'चलिए आपकी रिपोर्ट भरते हैं। मैं एक-एक सवाल पूछूँगी। आप लिख सकते हैं, माइक दबा सकते हैं, या वैकल्पिक सवाल छोड़ सकते हैं।'));
+      ? iiraT('Welcome back — let’s pick up where you left off. Evidence files aren’t saved, so attach them again if you need to.', 'वापस स्वागत है — वहीं से शुरू करते हैं जहाँ छोड़ा था। सबूत की फ़ाइलें सहेजी नहीं जातीं, ज़रूरत हो तो फिर से जोड़िए।')
+      : iiraT('Great — I’ll ask a few quick questions. Type or tap the mic, and skip anything optional.', 'बहुत अच्छा — मैं कुछ छोटे सवाल पूछूँगी। लिखिए या माइक दबाइए, और जो वैकल्पिक हो उसे छोड़ सकते हैं।'));
     iiraRender();
   }
 
@@ -3789,7 +4008,7 @@
     (items || []).forEach(item => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'btn';
+      b.className = 'btn' + (item.current ? ' is-current' : '');
       b.textContent = item.label;
       if (item.title) b.title = item.title;
       b.addEventListener('click', () => { if (onPick) onPick(item); });
@@ -3804,12 +4023,16 @@
     const part = (h >= 5 && h < 12) ? iiraT('Good morning', 'सुप्रभात')
                : (h >= 12 && h < 17) ? iiraT('Good afternoon', 'नमस्कार')
                : iiraT('Good evening', 'शुभ संध्या');
-    return part + '. ' + iiraT('I am IIRA, your Indrones IR Assistant.', 'मैं IIRA हूँ, आपकी Indrones IR सहायक।');
+    return part + '! ' + iiraT('I’m IIRA, your Indrones assistant.', 'मैं IIRA हूँ, आपकी Indrones सहायक।');
   }
 
   function chatShow(key) {
     const step = BOT[key] || BOT.start;
-    chatSay(iiraPick(step.say));
+    const say = iiraPick(step.say);
+    chatSay(say);
+    const spoken = (key === 'start' && !IIRA.greeted) ? (iiraGreeting() + ' ' + say) : say;
+    if (key === 'start') IIRA.greeted = true;
+    if (IIRA.speak) iiraSpeak(spoken);
     const items = step.choices.map(([label, go]) => ({ value: go, label: iiraPick(label) }));
     if (key === 'start' && iiraDraftExists()) {
       items.unshift({ value: 'resume', label: iiraT('Resume your report', 'अपनी रिपोर्ट जारी रखें') });
@@ -3831,10 +4054,13 @@
     $('chat-fab').setAttribute('aria-expanded', 'true');
     $('chat-log').innerHTML = '';
     $('chat-choices').innerHTML = '';
+    $('chat-choices').classList.remove('chat-review-bar');
     $('chat-progress').hidden = true;
+    IIRA.greeted = false;
     iiraHideComposer();
     iiraNote('');
     iiraUpdateLangButton();
+    iiraLoadVoices();
     iiraUpdateSpeakButton();
     chatSay(iiraGreeting());
     chatShow('start');
@@ -3843,7 +4069,7 @@
   function closeChat() {
     $('chat-panel').hidden = true;
     $('chat-fab').setAttribute('aria-expanded', 'false');
-    iiraStopVoice();
+    iiraStopVoice(true);
     if ('speechSynthesis' in window) {
       try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
     }
@@ -4483,6 +4709,7 @@
         iiraSendComposer();
       }
     });
+    $('chat-input').addEventListener('input', () => { iiraAutosize(); iiraUpdateSend(); });
     $('chat-mic').addEventListener('click', iiraToggleVoice);
     $('chat-files').addEventListener('change', e => { iiraAddFiles(e.target.files); e.target.value = ''; });
     $('chat-camera').addEventListener('change', e => { iiraAddFiles(e.target.files); e.target.value = ''; });

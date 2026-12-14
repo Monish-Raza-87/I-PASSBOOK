@@ -32,6 +32,9 @@ ok('it saves a resumable draft', /ipbc_iira_intake_v1/.test(portal) && /function
 ok('optional questions can be skipped', /function iiraSkip\(/.test(portal) && /step\.optional/.test(portal));
 ok('the review can edit an answer', /function iiraEdit\(/.test(portal) && /chat-review-edit/.test(portal));
 ok('English and Hindi prompts exist', /iiraT\('Which product/.test(portal) && /आप किस उत्पाद/.test(portal));
+ok('the assistant prefers a female, natural voice', /IIRA_FEMALE/.test(portal) && /IIRA_MALE/.test(portal) && /natural\|neural\|enhanced/.test(portal));
+ok('prosody is warmer than the platform default', /u\.rate = 0\.96/.test(portal) && /u\.pitch = 1\.03/.test(portal));
+ok('the chat shows a live listening state', /chat-mic-bars/.test(portal) && /is-listening/.test(portalCss) && /interimResults = true/.test(portal));
 ok('local spoken navigation exists', /function iiraVoiceCommand\(/.test(portal));
 ok('the chat has a composer, mic and progress', /id="chat-compose"/.test(portal) && /id="chat-mic"/.test(portal) && /id="chat-progress"/.test(portal));
 

@@ -44,8 +44,17 @@ validation, branching, aliases, date parsing and keyword suggestions — all loc
 
 - Input: `SpeechRecognition` / `webkitSpeechRecognition`, `en-IN` / `hi-IN`.
 - Choices can be spoken ("crash related", "sigma 100", "हिंदी").
-- Free-text answers are inserted into the chat composer.
+- Free-text answers appear live in the composer while the person speaks.
 - Output: `speechSynthesis`, with a speaker toggle remembered on the device.
+- **The voice is chosen for her, not left on the platform default.** A
+  female-first, locale-matching, natural/enhanced heuristic picks the best
+  available voice (Swara/Neerja/Veena/Lekha/Kalpana/Samantha/Karen…); a male
+  voice is used only if no female voice exists. Delivery is slower and slightly
+  brighter than default (rate 0.96, pitch 1.03), and the speaker button names the
+  voice it picked.
+- The mic shows a live listening state with animated bars, interim text and a
+  visible stop. Typing is always available; a missing recogniser is explained,
+  never a dead button.
 - Consent is shown once: the browser may process audio on its own service.
   I-PASSBOOK never stores audio.
 - Unsupported browsers keep the **type instead** path. A mic is never a dead end.

@@ -1026,11 +1026,12 @@
     position: fixed; right: 20px; bottom: calc(88px + env(safe-area-inset-bottom, 0px));
     z-index: 55; width: min(420px, calc(100vw - 24px)); max-height: min(82vh, 700px);
     display: flex; flex-direction: column; overflow: hidden;
+    padding: 0; /* the portal's generic `section` rule adds 40px top/bottom: not inside a chat panel */
     background: var(--surface);
     border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
     border-radius: 20px;
     box-shadow: 0 30px 80px rgba(0, 0, 0, .34), 0 4px 14px rgba(0, 0, 0, .08);
-    transition: width .32s ease, right .32s ease, bottom .32s ease,
+    transition: width .32s ease, right .32s ease, top .32s ease, bottom .32s ease,
                 transform .32s ease, border-radius .32s ease;
   }
   /* While the form is being filled, the panel becomes a proper window instead of a
@@ -1038,15 +1039,15 @@
      room they need. The scrim is what makes it read as a window rather than a larger
      floating card. */
   .chat-panel.is-expanded {
-    right: 50%; bottom: 50%; transform: translate(50%, 50%);
-    width: min(820px, calc(100vw - 48px));
-    max-height: min(90vh, 900px);
+    top: 10px; bottom: 10px; right: 50%; transform: translateX(50%);
+    width: min(900px, calc(100vw - 32px));
+    max-height: none;
   }
   .chat-scrim {
     position: fixed; inset: 0; z-index: 54;
-    background: rgba(9, 12, 16, .46);
-    -webkit-backdrop-filter: blur(3px);
-    backdrop-filter: blur(3px);
+    background: rgba(9, 12, 16, .38);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
   }
   .chat-scrim[hidden] { display: none !important; }
   .chat-expand svg { transition: transform .2s ease; }
@@ -1071,6 +1072,10 @@
     font-size: 11px; color: rgba(255, 255, 255, .64);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  .chat-full { display: none; }
+  .chat-short { display: inline; }
+  .chat-panel.is-expanded .chat-full { display: inline; }
+  .chat-panel.is-expanded .chat-short { display: none; }
   .chat-online { width: 6px; height: 6px; flex: none; border-radius: 50%; background: #59d48c; box-shadow: 0 0 0 3px rgba(89, 212, 140, .14); }
   .chat-tool {
     flex: none; min-width: 32px; height: 32px; padding: 0 9px;
@@ -1083,6 +1088,10 @@
   .chat-tool.is-on { color: var(--yellow); border-color: color-mix(in srgb, var(--yellow) 55%, transparent); background: color-mix(in srgb, var(--yellow) 12%, transparent); }
   .chat-tool svg { display: block; }
   .chat-lang { padding: 0 8px; letter-spacing: .04em; }
+  .chat-lang-full { display: none; }
+  .chat-panel.is-expanded .chat-lang { font-size: 11px; letter-spacing: .02em; }
+  .chat-panel.is-expanded .chat-lang-full { display: inline; }
+  .chat-panel.is-expanded .chat-lang-short { display: none; }
   .chat-x {
     flex: none; width: 32px; height: 32px; border: 0; border-radius: 50%;
     background: transparent; color: rgba(255, 255, 255, .72);
@@ -1104,7 +1113,15 @@
     flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px;
     padding: 16px; overflow-y: auto; overscroll-behavior: contain;
     background: var(--surface); scrollbar-width: thin;
+    /* The log scrolls under the progress strip; a short fade keeps the cut-off line
+       from looking like a clipped card. The 16px padding leaves the first message clear. */
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 10px);
   }
+  /* Keep the current question next to its answers instead of floating in the middle of
+     a tall window. `margin-top: auto` collapses to zero as soon as the log overflows, so
+     unlike `justify-content: flex-end` it never makes old messages unreachable. */
+  .chat-log > :first-child { margin-top: auto; }
   .chat-say {
     align-self: flex-start; margin: 0; padding: 11px 13px; max-width: 88%;
     background: var(--surface-2); border: 1px solid var(--line);
@@ -1115,16 +1132,18 @@
   }
   .chat-user {
     align-self: flex-end; margin: 0 0 0 auto; padding: 10px 13px; max-width: 86%;
-    background: var(--yellow); border: 1px solid var(--yellow);
+    background: color-mix(in srgb, var(--yellow) 20%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--yellow) 55%, var(--line));
     border-radius: 16px 16px 5px 16px;
-    color: #14171f; font-size: 14px; line-height: 1.5; font-weight: 500;
+    color: var(--fg); font-size: 14px; line-height: 1.5; font-weight: 500;
     animation: chatIn .2s ease both;
   }
   @keyframes chatIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 
   .chat-choices {
     display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px;
-    max-height: 32vh; overflow-y: auto;
+    flex: none; /* never let the composer squeeze the answers: the log shrinks instead */
+    max-height: 32vh; overflow-y: auto; overscroll-behavior: contain;
   }
   .chat-choices:empty { display: none; }
   .chat-choices .btn {
@@ -1141,6 +1160,19 @@
     color: var(--fg);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--yellow) 35%, transparent);
   }
+  /* Intake choices are a form list, not chat chips: one clear option per row (two
+     columns when the window is wide), full label, no abbreviation-only pills. */
+  .chat-choices.form-choices {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    align-content: start; align-items: stretch; gap: 8px;
+    max-height: 36vh; overflow-y: auto;
+  }
+  .chat-choices.form-choices .btn {
+    width: 100%; min-height: 42px; padding: 10px 13px;
+    border-radius: 10px; text-align: left; justify-content: flex-start;
+    font-size: 12px; line-height: 1.35; white-space: normal;
+  }
+  .chat-choices.form-choices .chat-aux { justify-self: start; align-self: center; }
   .chat-aux {
     min-height: 36px; padding: 7px 12px; border: 1px solid var(--line);
     background: var(--surface); color: var(--fg-muted);
@@ -1220,12 +1252,13 @@
   .chat-review-actions .btn { width: 100%; min-height: 42px; border-radius: 12px; }
   .chat-review-actions .chat-aux { justify-self: center; background: none; border: 0; box-shadow: none; text-decoration: underline; }
   .chat-choices.chat-review-bar {
-    flex-direction: column; align-items: stretch; gap: 8px;
+    display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 6px 8px;
     padding: 10px 16px 12px; max-height: none; overflow: visible;
     background: var(--surface);
     border-top: 1px solid var(--line);
     box-shadow: 0 -8px 16px rgba(0, 0, 0, .04);
   }
+  .chat-review-bar #chat-submit { grid-column: 1 / -1; }
   .chat-review-bar .btn { width: 100%; min-height: 44px; border-radius: 12px; justify-content: center; }
   .chat-review-bar #chat-submit { background: var(--yellow); border-color: var(--yellow); color: #14171f; font-weight: 700; }
   .chat-review-bar #chat-submit:hover { background: var(--yellow-hi); border-color: var(--yellow-hi); }
@@ -1270,6 +1303,13 @@
     .chat-id b { font-size: 14px; }
     .chat-id small { font-size: 10px; }
     .chat-status { display: none; }
+    .chat-panel.is-expanded .chat-full { display: none; }
+    .chat-panel.is-expanded .chat-short { display: inline; }
+    .chat-panel.is-expanded .chat-lang-full { display: none; }
+    .chat-panel.is-expanded .chat-lang-short { display: inline; }
+    /* The sheet is already full-screen; collapsing it mid-form is not a useful action
+       on a phone and the freed space lets the full assistant name fit. */
+    .chat-panel.is-expanded .chat-expand { display: none; }
     .chat-review-row { grid-template-columns: 80px 1fr auto; }
     .chat-choices { max-height: 30vh; }
   }

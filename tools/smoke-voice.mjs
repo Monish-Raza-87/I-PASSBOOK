@@ -32,7 +32,8 @@ ok('it reuses the form evidence reader', /readFileBase64\(item\.file\)/.test(por
 ok('it saves a resumable draft', /ipbc_iira_intake_v1/.test(portal) && /function iiraSave\(/.test(portal));
 ok('optional questions can be skipped', /function iiraSkip\(/.test(portal) && /step\.optional/.test(portal));
 ok('the review can edit an answer', /function iiraEdit\(/.test(portal) && /chat-review-edit/.test(portal));
-ok('English and Hindi prompts exist', /iiraT\('Which product/.test(portal) && /आप किस उत्पाद/.test(portal));
+ok('English and Hindi prompts exist', /iiraT\('Select the product or UAS model\.'/.test(portal) && /उत्पाद या UAS मॉडल चुनें।/.test(portal));
+ok('the full assistant name is stated in both languages', /Indrones Instant Response Assistant/.test(portal) && /इंड्रोन्स इंस्टेंट रिस्पॉन्स असिस्टेंट/.test(portal));
 ok('the assistant prefers a female, natural voice', /IIRA_FEMALE/.test(portal) && /IIRA_MALE/.test(portal) && /natural\|neural\|enhanced/.test(portal));
 ok('prosody is warmer than the platform default', /u\.rate = 0\.96/.test(portal) && /u\.pitch = 1\.03/.test(portal));
 ok('the name is spoken as AA-YE-RA, not as letters', /IIRA_SPOKEN = 'Aayera'/.test(portal) && /replace\(\/\\bIIRA\\b\/gi, IIRA_SPOKEN\)/.test(portal));

@@ -13,10 +13,15 @@ If that ever changes, it is a product and budget decision, not a hidden dependen
 ## 1. Customer portal — IIRA fills the report in the chat
 
 `portal.js` keeps the quick-answer tree and adds a **guided intake** beside it
-("Fill it with me"). It is a deterministic state machine, not an LLM:
+("Start guided form"). It is a deterministic state machine, not an LLM:
 
 - one question at a time, English or हिंदी, switchable mid-flow;
-- required fields mirror the in-app form; optional fields have **Skip**;
+- the assistant's full name — **Indrones Instant Response Assistant** — is stated
+  in the header and in the greeting, in English and Hindi;
+- required fields mirror the in-app form; non-mandatory fields have **Skip**. The
+  skip rule is stated once at the start, not repeated on every prompt;
+- answers are presented as a plain form list, not a cloud of chips: one full label
+  per row, two or three columns only when the window is wide enough;
 - **Back** and **Edit** on the review card;
 - date/time accept natural phrases (`yesterday`, `3 days ago`, `कल`, `4:30 pm`);
 - product/serial rules reuse `REPORT_MODELS`, `reportPrefixFor`, `reportFreeSerial`,
@@ -55,9 +60,11 @@ validation, branching, aliases, date parsing and keyword suggestions — all loc
 - **The name is spoken “AA-YE-RA”, not spelled out.** The screen says **IIRA**;
   the voice is given the respelling **Aayera** at speech time, because
   `speechSynthesis` has no phonetic input. The interface is unchanged.
-- **Filling the form opens a large window.** Choosing “Fill it with me” expands the
-  chat to a centred ~820px window over a scrim (full-screen on a phone), so the
-  language choice, model list and review are not squeezed into a sidebar. The
+- **Filling the form opens a large window.** Choosing “Start guided form” expands
+  the chat to a ~900px window inset 10px from the viewport edges (full-screen on a
+  phone), so the language choice, model list and review are not squeezed into a
+  sidebar. The chat panel opts out of the portal's generic `section` padding, so
+  there are no dead bands above the header or below the composer. The
   expand/collapse control in the header also works manually.
 - Consent is shown once: the browser may process audio on its own service.
   I-PASSBOOK never stores audio.

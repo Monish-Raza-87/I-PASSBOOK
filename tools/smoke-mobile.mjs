@@ -48,10 +48,11 @@ r.ok('the icons stay the two the app already ships',
 r.head('the launch screen is synchronised on a phone');
 r.ok('the installed splash and status bar are the dark landing colour, not white',
   manifest.background_color === '#0b0d0c' && manifest.theme_color === '#0b0d0c');
-r.ok('the launch film plays on phones too, with the poster as the first frame',
-  /if \(video && !reduce && !saveData\)/.test(landingJs) && !/var wide\b/.test(landingJs) &&
-  /_phone gets the same opening frame|The film plays on phones too/.test(landingJs) &&
-  /plays the same SIGMA 100 cut centre-cover/.test(landingCss));
+r.ok('the launch film plays in its landscape frame at the top of a phone screen',
+  /if \(video && !reduce && !saveData\)/.test(landingJs) &&
+  /aspect-ratio:\s*16 \/ 9/.test(landingCss) &&
+  /mask-image:\s*linear-gradient\(to bottom, #000/.test(landingCss) &&
+  /The film plays on phones too/.test(landingJs));
 r.ok('the poster stays centre/cover at every size, and the safe areas are respected',
   /background-size:\s*cover/.test(landingCss) && /background-position:\s*center/.test(landingCss) &&
   /env\(safe-area-inset-top/.test(landingCss) && /env\(safe-area-inset-bottom/.test(landingCss));

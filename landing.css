@@ -44,11 +44,12 @@
    covers the logo bug's lower half. If a text-free export of the cut ever
    exists, delete `.lf-mask` and its element together.
 
-   THE FILM PLAYS AT EVERY WIDTH. A phone is shown the same poster frame first and
-   then plays the same SIGMA 100 cut centre-cover, muted and inline so it may autoplay.
+   THE FILM PLAYS AT EVERY WIDTH, in its own frame. On desktop it fills the screen.
+   On a phone (below 1024px) the SIGMA 100 cut keeps its landscape 16:9 frame at full
+   width across the top of the screen, uncropped, with its bottom edge dissolving into
+   the background so the copy and footer below sit on one continuous dark surface.
    The 12 MB fetch still waits for idle and is skipped for an explicit reduced-motion
-   setting or Save-Data, where the poster stands on its own. The phone copy is allowed
-   to scroll rather than be clipped. See the two media blocks at the bottom.
+   setting or Save-Data, where the poster stands on its own.
    ============================================================ */
 
 body.landing-film { background: #0b0d0c; }
@@ -352,36 +353,95 @@ body.login-open #lf-back { display: inline-flex; }
 :root[data-theme="dark"] #lf-back { background: rgba(20, 23, 28, 0.66); color: #e9edf2; border-color: rgba(233, 237, 242, 0.22); }
 :root[data-theme="dark"] #lf-back:hover { background: rgba(20, 23, 28, 0.9); }
 
-/* ── Below 1024px: the same screen, without the film ─────────────────────── */
+/* ── Below 1024px: the film in its landscape frame above the copy ─────────── */
 
 @media (max-width: 1023px) {
   #landing-film {
-    /* The poster is the phone's first frame, set inline by landing.js. These gradients
-       are the no-JS / no-poster fallback; the centre/cover longhands from the base rule
-       stay in force so neither the poster nor the video is ever natural-size. */
-    background-color: #11161b;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background-color: #0b0d0c;
     background-image:
-      radial-gradient(900px 700px at 20% 0%, rgba(255, 196, 0, 0.16), transparent 60%),
-      linear-gradient(180deg, #0b0d0c, #11161b);
+      radial-gradient(700px 460px at 50% 0%, rgba(255, 196, 0, 0.10), transparent 62%),
+      linear-gradient(180deg, #0b0d0c 0%, #0b0d0c 30%, #0d1115 72%, #11161b 100%);
   }
-  .lf-overlay { background: linear-gradient(180deg, rgba(4, 6, 8, 0.45), rgba(4, 6, 8, 0.15) 40%, rgba(4, 6, 8, 0.7)); }
+  /* The film keeps its own landscape shape: full width, 16:9 height, pinned to the top.
+     The mask takes the bottom edge into the page so no hard seam appears under it. */
+  .lf-video {
+    position: relative;
+    inset: auto;
+    order: 0;
+    display: block;
+    flex: none;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+    opacity: 1;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 50%, rgba(0, 0, 0, .55) 66%, transparent 84%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 50%, rgba(0, 0, 0, .55) 66%, transparent 84%);
+  }
+  /* Darken the head strip for the brand/version, then dissolve the film's lower edge
+     (and its burned-in caption band) into the page background. */
+  .lf-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 56.25vw;
+    background: linear-gradient(180deg,
+      rgba(4, 6, 8, .58) 0%,
+      rgba(4, 6, 8, .18) 26%,
+      rgba(4, 6, 8, 0) 46%,
+      rgba(11, 13, 12, 0) 52%,
+      rgba(11, 13, 12, .72) 72%,
+      #0b0d0c 82%,
+      #0b0d0c 100%);
+  }
+  .lf-mask { display: none; }
 
   .lf-top { height: calc(58px + env(safe-area-inset-top, 0px)); }
   .lf-brand { font-size: 13px; letter-spacing: 3.6px; }
+  .lf-version { color: rgba(233, 237, 242, .72); text-shadow: 0 1px 6px rgba(0, 0, 0, .55); }
   .lf-help { display: none; }
 
+  .lf-copy {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: clamp(14px, 2.6vh, 26px) 20px;
+  }
   .lf-title { font-size: clamp(26px, 6.4vw, 34px); max-width: 30ch; }
   .lf-eyebrow { font-size: 9.5px; letter-spacing: 1.8px; margin-bottom: 16px; }
   .lf-trio { white-space: normal; letter-spacing: 1.2px; line-height: 1.9; font-size: 9.5px; }
 
-  .lf-actions { flex-direction: column; gap: 10px; }
+  .lf-actions { flex-direction: column; gap: 10px; margin-top: 22px; }
   .lf-btn { width: min(100%, 320px); }
 
   .lf-bottom {
-    flex-direction: column; align-items: flex-start; gap: 8px;
+    position: relative;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin-top: auto;
+    padding-top: 12px;
     padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    text-align: center;
   }
-  .lf-legal { text-align: left; white-space: normal; }
+  .lf-foot-left { align-items: center; gap: 5px; }
+  .lf-portal, .lf-legal, .lf-credit { text-align: center; }
+  .lf-legal { text-align: center; white-space: normal; }
   .lf-portal, .lf-legal { font-size: 9px; letter-spacing: 1px; }
 }
 
@@ -394,7 +454,6 @@ body.login-open #lf-back { display: inline-flex; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lf-video { display: none; }
   #landing-film {
     background-color: #0b0d0c;
     background-image:
@@ -402,6 +461,11 @@ body.login-open #lf-back { display: inline-flex; }
       linear-gradient(180deg, #0b0d0c, #11161b);
   }
   #landing-film, .lf-video, .lf-btn { transition: none !important; }
+}
+/* On desktop the still poster is the layer's background, so the video element can go.
+   On a phone the poster lives in the video element's own 16:9 frame and must stay. */
+@media (prefers-reduced-motion: reduce) and (min-width: 1024px) {
+  .lf-video { display: none; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════

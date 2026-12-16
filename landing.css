@@ -366,15 +366,49 @@ body.login-open #lf-back { display: inline-flex; }
     overscroll-behavior: contain;
     background-color: #0b0d0c;
     background-image:
-      radial-gradient(700px 460px at 50% 0%, rgba(255, 196, 0, 0.10), transparent 62%),
-      linear-gradient(180deg, #0b0d0c 0%, #0b0d0c 30%, #0d1115 72%, #11161b 100%);
+      radial-gradient(125% 42% at 50% 104%, rgba(255, 196, 0, .13), transparent 64%),
+      radial-gradient(70% 30% at 8% 62%, rgba(255, 196, 0, .045), transparent 70%),
+      linear-gradient(180deg, #0b0d0c 0%, #0b0d0c 30%, #0c1117 70%, #10171f 100%);
+  }
+  /* Depth, not decoration: a faint telemetry grid and the Indrones mark sit behind the
+     copy as low-opacity artefacts, so the lower screen reads as a surface rather than
+     a flat black rectangle. Both are pure CSS over the shell-cached mark. */
+  #landing-film::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgba(233, 237, 242, .06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(233, 237, 242, .06) 1px, transparent 1px);
+    background-size: 44px 44px;
+    background-position: center top;
+    -webkit-mask-image: radial-gradient(100% 55% at 50% 64%, #000 0%, transparent 80%);
+    mask-image: radial-gradient(100% 55% at 50% 64%, #000 0%, transparent 80%);
+  }
+  #landing-film::after {
+    content: "";
+    position: absolute;
+    right: -16vw;
+    bottom: 5vh;
+    z-index: 0;
+    width: min(112vw, 480px);
+    aspect-ratio: 1;
+    pointer-events: none;
+    background: url("assets/icon-mark.png") center / contain no-repeat;
+    opacity: .065;
+    mix-blend-mode: screen;
+    -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent 84%);
+    mask-image: radial-gradient(closest-side, #000 30%, transparent 84%);
   }
   /* The film keeps its own landscape shape: full width, 16:9 height, pinned to the top.
-     The mask takes the bottom edge into the page so no hard seam appears under it. */
+     Only the last sliver is taken into the page — the picture itself stays visible. */
   .lf-video {
     position: relative;
     inset: auto;
     order: 0;
+    z-index: 1;
     display: block;
     flex: none;
     width: 100%;
@@ -382,24 +416,24 @@ body.login-open #lf-back { display: inline-flex; }
     aspect-ratio: 16 / 9;
     object-fit: contain;
     opacity: 1;
-    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 50%, rgba(0, 0, 0, .55) 66%, transparent 84%);
-    mask-image: linear-gradient(to bottom, #000 0%, #000 50%, rgba(0, 0, 0, .55) 66%, transparent 84%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 86%, rgba(0, 0, 0, .6) 95%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 86%, rgba(0, 0, 0, .6) 95%, transparent 100%);
   }
-  /* Darken the head strip for the brand/version, then dissolve the film's lower edge
-     (and its burned-in caption band) into the page background. */
+  /* Darken the head strip for the brand/version; the lower fade is a short edge blend,
+     not a black band over the film. */
   .lf-overlay {
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
+    z-index: 2;
     height: 56.25vw;
     background: linear-gradient(180deg,
       rgba(4, 6, 8, .58) 0%,
       rgba(4, 6, 8, .18) 26%,
       rgba(4, 6, 8, 0) 46%,
-      rgba(11, 13, 12, 0) 52%,
-      rgba(11, 13, 12, .72) 72%,
-      #0b0d0c 82%,
+      rgba(11, 13, 12, 0) 86%,
+      rgba(11, 13, 12, .55) 95%,
       #0b0d0c 100%);
   }
   .lf-mask { display: none; }

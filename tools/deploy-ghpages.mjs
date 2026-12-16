@@ -118,6 +118,17 @@ const SERVED = [
   // index.html, so it cannot drift from the screen it is asking about.
   'preview/video.html',
   'preview/preview.css',
+  // The launch-wall idea cards: eight standalone review mocks the owner opens one by one
+  // on desktop or phone. Not part of the app and not in sw.js's SHELL.
+  'preview/wall-ideas/index.html',
+  'preview/wall-ideas/01-staggered-tiles.html',
+  'preview/wall-ideas/02-visible-only-tiles.html',
+  'preview/wall-ideas/03-soft-tile-seams.html',
+  'preview/wall-ideas/04-network-aware-lite-wall.html',
+  'preview/wall-ideas/05-indrones-glass-accents.html',
+  'preview/wall-ideas/06-pause-films-control.html',
+  'preview/wall-ideas/07-install-prompt-placement.html',
+  'preview/wall-ideas/08-caption-free-cuts.html',
   'assets/apple-touch-icon.png',
   // The brand panel's two grounds. BOTH ARE DEPLOYED, because the choice between them is
   // still open — `data-ground` on the panel is one word, and the loser's PNG goes from

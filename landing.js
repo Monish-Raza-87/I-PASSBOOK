@@ -23,13 +23,36 @@
   var openedBy = null;
 
   // ── The film ─────────────────────────────────────────────────────────────
-  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var saveData = navigator.connection && navigator.connection.saveData;
+  var reduceMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var reduce = !!(reduceMq && reduceMq.matches);
+  var net = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
   // Desktop plays one full-bleed SIGMA 100 film; a phone shows a wall of four 16:9 landscape
   // tiles (SIGMA 100, SIGMA 25G, SIGMA 25 PRO, SIGMA 100) filling the screen top to bottom.
   // Every element is muted, inline and looped so mobile browsers can autoplay them, and
-  // only the elements for the current width get a src — never both sets. An explicit
-  // reduced-motion setting or Save-Data leaves the poster frames standing instead.
+  // only the elements for the current width get a src — never both sets.
+  //
+  // The phone wall is network-aware (Network Information API):
+  //   good 4G / 5G  → all four films play
+  //   poor 4G / 3G  → first film only, the other tiles stay on their poster frames
+  //   2G / slow-2g / Save-Data / reduced-motion → posters only, no film bytes
+  // "Good" 4G means downlink >= 1.5 Mbps and rtt <= 300 ms; 5G reports as effectiveType
+  // '4g' in Chrome, so its higher downlink clears the same gate. Browsers without the
+  // API (iOS Safari) keep the previous full-wall behaviour.
+  function networkMode() {
+    if (reduce) return 'posters';
+    if (net && net.saveData) return 'posters';
+    if (!net) return 'full';
+    var et = String(net.effectiveType || '').toLowerCase();
+    if (et === 'slow-2g' || et === '2g') return 'posters';
+    if (et === '3g') return 'lite';
+    if (et === '4g' || et === '5g') {
+      var down = Number(net.downlink);
+      var rtt = Number(net.rtt);
+      var poor = (isFinite(down) && down > 0 && down < 1.5) || (isFinite(rtt) && rtt > 300);
+      return poor ? 'lite' : 'full';
+    }
+    return 'full';
+  }
   var wideMq = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : { matches: true };
   var poster = hero.getAttribute('data-poster');
   function paintPoster() {
@@ -37,6 +60,7 @@
     else hero.style.backgroundImage = '';
   }
   paintPoster();
+  hero.dataset.filmMode = networkMode();
 
   function loadedFilms() {
     var list = [];
@@ -57,9 +81,8 @@
   }
 
   var desktopStarted = false;
-  var wallStarted = false;
   function startDesktopFilm() {
-    if (!video || desktopStarted || reduce || saveData || !wideMq.matches) return;
+    if (!video || desktopStarted || !wideMq.matches || networkMode() === 'posters') return;
     desktopStarted = true;
     var reveal = function () { video.classList.add('is-ready'); };
     var start = function () {
@@ -77,17 +100,46 @@
     if (window.requestIdleCallback) requestIdleCallback(start, { timeout: 1200 });
     else setTimeout(start, 200);
   }
-  function startPhoneWall() {
-    if (!wall || wallStarted || reduce || saveData || wideMq.matches) return;
-    wallStarted = true;
-    tiles.forEach(function (t) {
-      if (t.getAttribute('src')) return;
-      t.setAttribute('src', t.getAttribute('data-src-mobile'));
-      var p = t.play();
-      if (p && p.catch) p.catch(function () { /* poster stands */ });
-    });
+  function setTileActive(t, active) {
+    if (active) {
+      if (!t.getAttribute('src')) t.setAttribute('src', t.getAttribute('data-src-mobile'));
+      if (!document.body.classList.contains('login-open') && t.paused) {
+        var p = t.play();
+        if (p && p.catch) p.catch(function () { /* poster stands */ });
+      }
+    } else if (t.getAttribute('src')) {
+      t.pause();
+      t.removeAttribute('src');
+      t.load();
+    }
   }
-  function startFilms() { startDesktopFilm(); startPhoneWall(); }
+  function applyPhoneWall() {
+    if (!wall || wideMq.matches) return;
+    var mode = networkMode();
+    hero.dataset.filmMode = mode;
+    var allowed = mode === 'full' ? tiles.length : mode === 'lite' ? 1 : 0;
+    tiles.forEach(function (t, i) { setTileActive(t, i < allowed); });
+  }
+  function startFilms() {
+    var mode = networkMode();
+    hero.dataset.filmMode = mode;
+    if (wideMq.matches) {
+      if (mode === 'posters') {
+        if (video && video.getAttribute('src')) {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+          video.classList.remove('is-ready');
+          desktopStarted = false;
+        }
+      } else {
+        startDesktopFilm();
+      }
+      tiles.forEach(function (t) { if (t.getAttribute('src')) t.pause(); });
+    } else {
+      applyPhoneWall();
+    }
+  }
 
   if (wideMq.addEventListener) {
     wideMq.addEventListener('change', function () {
@@ -97,17 +149,17 @@
         if (video && video.getAttribute('src') && !document.body.classList.contains('login-open')) {
           try { var p = video.play(); if (p && p.catch) p.catch(function () {}); } catch (e) { /* poster stands */ }
         }
-      } else {
-        if (video && video.getAttribute('src')) video.pause();
-        if (!reduce && !saveData && !document.body.classList.contains('login-open')) {
-          tiles.forEach(function (t) {
-            if (!t.getAttribute('src') || !t.paused) return;
-            try { var p = t.play(); if (p && p.catch) p.catch(function () {}); } catch (e) { /* poster stands */ }
-          });
-        }
+      } else if (video && video.getAttribute('src')) {
+        video.pause();
       }
       startFilms();
     });
+  }
+  if (net && typeof net.addEventListener === 'function') {
+    net.addEventListener('change', startFilms);
+  }
+  if (reduceMq && reduceMq.addEventListener) {
+    reduceMq.addEventListener('change', function () { reduce = reduceMq.matches; startFilms(); });
   }
   if (window.requestIdleCallback) requestIdleCallback(startFilms, { timeout: 1200 });
   else setTimeout(startFilms, 200);

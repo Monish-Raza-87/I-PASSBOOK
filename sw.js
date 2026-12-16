@@ -21,7 +21,7 @@
 // name from being filled with bodies the browser's HTTP cache had already gone
 // stale on. That combination — a new name AND fresh bodies inside it — is what
 // makes the app's "update available" check honest.
-const CACHE_NAME = 'ipassbook-v184';
+const CACHE_NAME = 'ipassbook-v185';
 
 // The landing film gets its OWN cache, and that is not tidiness: CACHE_NAME is
 // deleted on every activate, so a 12 MB product film stored in the shell would be
@@ -65,6 +65,8 @@ const SHELL = [
   './assets/icon-mark.png',   // the borderless mark the app itself shows
   './assets/films/sigma100-poster.jpg', // frame 0 of the landing film, 125 KB: the
                                         // first picture, cached so it survives offline
+  './assets/films/sigma25g-poster.jpg', // the phone film wall's other two opening frames
+  './assets/films/sigma25pro-poster.jpg',
 ];
 const isBackend = url => url.indexOf('https://script.google.com/') === 0;
 // `url` and `self.location.href` both carry no query in practice, but stripping

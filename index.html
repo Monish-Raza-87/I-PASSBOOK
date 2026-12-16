@@ -214,6 +214,25 @@
     <video id="landing-film-video" class="lf-video" muted loop playsinline preload="none"
            poster="assets/films/sigma100-poster.jpg"
            data-src="assets/films/sigma100.mp4"></video>
+    <!-- Phones: a wall of landscape 16:9 product films (SIGMA 100, SIGMA 25G, SIGMA 25 PRO,
+         then SIGMA 100 again) stacked down the screen, so the launch screen is filled
+         edge to edge without rotating or heavily cropping any film. Each tile shows its
+         poster until landing.js starts the muted, inline loop on idle. Desktop hides
+         this wall and plays the single full-screen film above. -->
+    <div class="lf-wall" id="landing-film-wall" aria-hidden="true">
+      <video class="lf-tile" muted loop playsinline preload="none"
+             poster="assets/films/sigma100-poster.jpg"
+             data-src-mobile="assets/films/sigma100-mobile.mp4"></video>
+      <video class="lf-tile" muted loop playsinline preload="none"
+             poster="assets/films/sigma25g-poster.jpg"
+             data-src-mobile="assets/films/sigma25g-mobile.mp4"></video>
+      <video class="lf-tile" muted loop playsinline preload="none"
+             poster="assets/films/sigma25pro-poster.jpg"
+             data-src-mobile="assets/films/sigma25pro-mobile.mp4"></video>
+      <video class="lf-tile" muted loop playsinline preload="none"
+             poster="assets/films/sigma100-poster.jpg"
+             data-src-mobile="assets/films/sigma100-mobile.mp4"></video>
+    </div>
     <div class="lf-overlay" aria-hidden="true"></div>
     <div class="lf-mask" aria-hidden="true"></div>
 
@@ -228,15 +247,17 @@
     </div>
 
     <div class="lf-copy">
-      <p class="lf-eyebrow">I-PASSBOOK <i>&mdash;</i> Indrones product after sales service book</p>
-      <h1 class="lf-title">Everything Related To Your After Sales Journey With <span class="lf-accent">Indrones</span>, All In One Place.</h1>
-      <p class="lf-trio"><span>Support</span> <strong>Simplified</strong><em>&middot;</em><span>Support</span> <strong>Centralised</strong><em>&middot;</em><span>Support</span> <strong>Intelligentised</strong></p>
+      <div class="lf-copy-inner">
+        <p class="lf-eyebrow">I-PASSBOOK <i>&mdash;</i> Indrones product after sales service book</p>
+        <h1 class="lf-title">Everything Related To Your After Sales Journey With <span class="lf-accent">Indrones</span>, All In One Place.</h1>
+        <p class="lf-trio"><span>Support</span> <strong>Simplified</strong><em>&middot;</em><span>Support</span> <strong>Centralised</strong><em>&middot;</em><span>Support</span> <strong>Intelligentised</strong></p>
 
-      <div class="lf-actions">
-        <!-- A real button each: pressing one opens the spotlight card on that space.
-             The role tabs inside the card are the same choice, one tap later. -->
-        <button type="button" class="lf-btn" id="lf-employee">Employee space <span class="arr" aria-hidden="true">&rarr;</span></button>
-        <button type="button" class="lf-btn" id="lf-customer">Customer space <span class="arr" aria-hidden="true">&rarr;</span></button>
+        <div class="lf-actions">
+          <!-- A real button each: pressing one opens the spotlight card on that space.
+               The role tabs inside the card are the same choice, one tap later. -->
+          <button type="button" class="lf-btn" id="lf-employee">Employee space <span class="arr" aria-hidden="true">&rarr;</span></button>
+          <button type="button" class="lf-btn" id="lf-customer">Customer space <span class="arr" aria-hidden="true">&rarr;</span></button>
+        </div>
       </div>
     </div>
 

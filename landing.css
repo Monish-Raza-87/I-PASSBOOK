@@ -44,11 +44,12 @@
    covers the logo bug's lower half. If a text-free export of the cut ever
    exists, delete `.lf-mask` and its element together.
 
-   DESKTOP FIRST, AND SAID OUT LOUD. This screen was asked for as a desktop
-   screen. A phone gets the same words and the same two buttons, but no video
-   (a 12 MB background on cellular is not a background), and the copy is
-   allowed to scroll rather than be clipped. See the two media blocks at the
-   bottom.
+   DESKTOP FIRST, AND SAID OUT LOUD. The film plays at 1024px and wider. A phone
+   gets the poster still (frame 0 of the same cut, 125 KB, already in the shell
+   cache) and the same words and two buttons, but never the 12 MB video: landing.js
+   does not attach the source below 1024px, so the hidden element costs no bytes
+   and no decode. The copy is allowed to scroll rather than be clipped. See the two
+   media blocks at the bottom.
    ============================================================ */
 
 body.landing-film { background: #0b0d0c; }
@@ -68,7 +69,13 @@ body.landing-film:not(.login-open) { overflow: hidden; }
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: #0b0d0c center / cover no-repeat;
+  /* Longhands, not the `background:` shorthand: the mobile/reduced-motion blocks below
+     only swap background-image, and a shorthand there would reset the poster to
+     natural size at 0 0 and tile it. Centre/cover belongs to every size. */
+  background-color: #0b0d0c;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
   color: #e9edf2;
   font-family: var(--font-sans);
   transition: opacity 0.5s ease, visibility 0.5s;
@@ -119,11 +126,23 @@ body.landing-film:not(.login-open) { overflow: hidden; }
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 0 max(5.99vw, 32px);
+  padding: 0;
+  padding-left: max(5.99vw, 32px, env(safe-area-inset-left, 0px));
+  padding-right: max(5.99vw, 32px, env(safe-area-inset-right, 0px));
 }
 
-.lf-top { top: 0; height: 66px; }
-.lf-bottom { bottom: 0; padding-bottom: 26px; padding-top: 26px; align-items: flex-end; }
+.lf-top {
+  top: 0;
+  height: calc(66px + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+  box-sizing: border-box;
+}
+.lf-bottom {
+  bottom: 0;
+  padding-bottom: calc(26px + env(safe-area-inset-bottom, 0px));
+  padding-top: 26px;
+  align-items: flex-end;
+}
 
 .lf-brand {
   font-size: 15px;
@@ -338,8 +357,11 @@ body.login-open #lf-back { display: inline-flex; }
 
 @media (max-width: 1023px) {
   #landing-film {
-    background-image: none;
-    background:
+    /* The inline poster from landing.js is the phone's launch still — the same frame
+       as the desktop film. These gradients are the no-JS fallback; the poster replaces
+       them there, and the centre/cover longhands from the base rule stay in force. */
+    background-color: #11161b;
+    background-image:
       radial-gradient(900px 700px at 20% 0%, rgba(255, 196, 0, 0.16), transparent 60%),
       linear-gradient(180deg, #0b0d0c, #11161b);
   }
@@ -347,7 +369,7 @@ body.login-open #lf-back { display: inline-flex; }
   .lf-mask { display: none; }
   .lf-overlay { background: linear-gradient(180deg, rgba(4, 6, 8, 0.45), rgba(4, 6, 8, 0.15) 40%, rgba(4, 6, 8, 0.7)); }
 
-  .lf-top { height: 58px; }
+  .lf-top { height: calc(58px + env(safe-area-inset-top, 0px)); }
   .lf-brand { font-size: 13px; letter-spacing: 3.6px; }
   .lf-help { display: none; }
 
@@ -358,7 +380,10 @@ body.login-open #lf-back { display: inline-flex; }
   .lf-actions { flex-direction: column; gap: 10px; }
   .lf-btn { width: min(100%, 320px); }
 
-  .lf-bottom { flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 18px; }
+  .lf-bottom {
+    flex-direction: column; align-items: flex-start; gap: 8px;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  }
   .lf-legal { text-align: left; white-space: normal; }
   .lf-portal, .lf-legal { font-size: 9px; letter-spacing: 1px; }
 }
@@ -373,7 +398,12 @@ body.login-open #lf-back { display: inline-flex; }
 
 @media (prefers-reduced-motion: reduce) {
   .lf-video { display: none; }
-  #landing-film { background-image: none; background: radial-gradient(900px 700px at 20% 0%, rgba(255, 196, 0, 0.16), transparent 60%), #0b0d0c; }
+  #landing-film {
+    background-color: #0b0d0c;
+    background-image:
+      radial-gradient(900px 700px at 20% 0%, rgba(255, 196, 0, 0.16), transparent 60%),
+      linear-gradient(180deg, #0b0d0c, #11161b);
+  }
   #landing-film, .lf-video, .lf-btn { transition: none !important; }
 }
 
@@ -394,7 +424,7 @@ body.landing-film #auth-container {
   align-items: center;
   justify-content: center;
   min-height: 100dvh;
-  padding: 16px;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   overflow: hidden;
   background: transparent;
   pointer-events: none;
@@ -603,7 +633,9 @@ body.landing-film #code-view .spotlight-close {
 }
 
 @media (max-width: 1023px) {
-  body.landing-film #auth-container { padding: 10px; }
+  body.landing-film #auth-container {
+    padding: max(10px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+  }
   /* The old phone layout turned an open door into a full-screen sheet and let the
      `auth-main` be a bare content column. Both are industrial.css rules with an ID in
      them, so the spotlight has to restate the card with the ID too, not just a class. */
@@ -618,6 +650,7 @@ body.landing-film #code-view .spotlight-close {
     width: 100%;
     min-height: 0;
     max-height: 92vh;
+    max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 20px));
     padding: 0;
     overflow-y: auto;
     background: color-mix(in srgb, var(--surface-elevation-1) 88%, transparent);

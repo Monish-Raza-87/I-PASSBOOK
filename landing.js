@@ -23,12 +23,18 @@
   // ── The film ─────────────────────────────────────────────────────────────
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var saveData = navigator.connection && navigator.connection.saveData;
-  // The poster is already the layer's background, so by the time this is read
-  // there is a finished picture on screen either way.
+  // Phones get the poster still and NEVER the 12 MB film. The CSS hides .lf-video
+  // below 1024px; attaching the source anyway would stream and decode the whole cut
+  // behind a display:none box for a frame nobody sees, which is the opposite of the
+  // "no video on cellular" rule this screen was designed around.
+  var wide = !!(window.matchMedia && window.matchMedia('(min-width: 1024px)').matches);
+  // The poster is the layer's background at every width (the CSS keeps it centre/cover),
+  // so by the time this is read there is a finished picture on screen either way —
+  // and a phone gets the same opening frame as the desktop film without the download.
   var poster = hero.getAttribute('data-poster');
   if (poster) hero.style.backgroundImage = 'url("' + poster + '")';
 
-  if (video && !reduce && !saveData) {
+  if (video && wide && !reduce && !saveData) {
     var reveal = function () { video.classList.add('is-ready'); };
     var start = function () {
       if (video.getAttribute('src')) return;

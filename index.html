@@ -48,8 +48,11 @@
   <link rel="icon" type="image/png" sizes="512x588" href="assets/icon-mark-silver.png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#171717" media="(prefers-color-scheme: dark)" />
+  <!-- The landing is always dark, and it is the default screen. These two media-keyed
+       metas carry the no-JS first paint; the script below appends one last meta whose
+       colour follows the stored session (landing dark, or the account's app chrome). -->
+  <meta name="theme-color" content="#0b0d0c" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0b0d0c" media="(prefers-color-scheme: dark)" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -62,6 +65,18 @@
        stale localStorage value can never leave the accent undefined. -->
   <script>
     (function () {
+      // THE FILM IS A SIBLING of #auth-container now, so a signed-in reload must hide it
+      // before the first paint; otherwise the landing paints for the moment between parse
+      // and showApp(). The test is the same pair app.js's hasStoredSession() uses. app.js
+      // removes the class when it reaches either real screen. The same one answer also
+      // picks the first browser-chrome colour below, so the session is read once here.
+      var bootsApp = false;
+      try {
+        if (localStorage.getItem('ipb_user') && localStorage.getItem('ipb_session')) {
+          document.documentElement.classList.add('boot-app');
+          bootsApp = true;
+        }
+      } catch (e) { /* storage blocked — the signed-out path is the safe default */ }
       // Three modes, not two. Cream is an explicit choice exactly like light and
       // dark; only 'system' — or a stale value — consults the operating system.
       // This list must stay in step with THEME_VALUES in app.js: a value known to
@@ -83,7 +98,11 @@
         // whose operating system is set the other way.
         var m = document.createElement('meta');
         m.setAttribute('name', 'theme-color');
-        m.setAttribute('content', CHROME[t] || CHROME.light);
+        // The landing is dark (#0b0d0c) at every size, so the browser/status bar must
+        // match it on the sign-in screen; only a device that boots straight into the
+        // app gets the account's chrome colour. app.js's paintThemeChrome() keeps
+        // this true when the screen changes later.
+        m.setAttribute('content', bootsApp ? (CHROME[t] || CHROME.light) : '#0b0d0c');
         document.head.appendChild(m);
       } catch (e) { /* storage blocked — fall back to light */ }
       try {
@@ -94,16 +113,6 @@
         if (PALETTES.indexOf(pal) < 0) pal = 'yellow';
         document.documentElement.setAttribute('data-palette', pal);
       } catch (e) { /* storage blocked — palette.css's :root default applies */ }
-
-      // THE FILM IS A SIBLING of #auth-container now, so a signed-in reload must hide it
-      // before the first paint; otherwise the landing paints for the moment between parse
-      // and showApp(). The test is the same pair app.js's hasStoredSession() uses. app.js
-      // removes the class when it reaches either real screen.
-      try {
-        if (localStorage.getItem('ipb_user') && localStorage.getItem('ipb_session')) {
-          document.documentElement.classList.add('boot-app');
-        }
-      } catch (e) { /* storage blocked — the signed-out path is the safe default */ }
 
       // NOTE: THE SPLASH'S OWN PRE-PAINT ATTRIBUTE USED TO BE SET HERE, and it is gone
       // rather than merely unset. `data-splash="skip"` existed because the splash

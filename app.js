@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v180';
+const APP_VERSION = 'v181';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -2458,6 +2458,7 @@ function showAuth() {
     // the root switches every one of those rules off at once; showApp()'s applyTheme()
     // restores the account's own choice on the way into the app.
     document.documentElement.setAttribute('data-theme', 'dark');
+    paintThemeChrome('dark');
     if (returningToCard) document.body.classList.add('login-open');
     else document.body.classList.remove('login-open');
     const lfVideo = document.getElementById('landing-film-video');
@@ -4754,6 +4755,9 @@ function setTheme(value) {
 // the two media-keyed metas in <head>; that is what lets an explicit cream or
 // dark choice reach the browser chrome on a device whose OS is set the other way.
 const THEME_CHROME = { light: '#fdfdfd', cream: '#fdf9ef', dark: '#1a1713' };
+// On the landing the screen is the dark film/card, not the app's theme, so the
+// status bar belongs to the landing even when the account's theme is light.
+const LANDING_CHROME = '#0b0d0c';
 
 function applyTheme(animate) {
   const t = resolvedTheme();
@@ -4773,7 +4777,11 @@ function applyTheme(animate) {
 }
 function paintThemeChrome(t) {
   const meta = document.querySelector('meta[name="theme-color"]:not([media])');
-  if (meta) meta.setAttribute('content', THEME_CHROME[t] || THEME_CHROME.light);
+  if (!meta) return;
+  const landing = document.getElementById('landing-film');
+  const onLanding = !!landing && landing.style.display !== 'none' &&
+    !document.documentElement.classList.contains('boot-app');
+  meta.setAttribute('content', onLanding ? LANDING_CHROME : (THEME_CHROME[t] || THEME_CHROME.light));
 }
 
 // ─── PALETTE ─────────────────────────────────────────────────────────────────

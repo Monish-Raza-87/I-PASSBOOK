@@ -20,6 +20,8 @@ const customerHtml = read('../customer.html');
 const swJs = read('../sw.js');
 const pwaJs = read('../pwa.js');
 const portalJs = read('../portal.js');
+const landingJs = read('../landing.js');
+const landingCss = read('../landing.css');
 const deploy = read('./deploy-ghpages.mjs');
 
 r.head('the installed app has one identity and a scope');
@@ -42,6 +44,15 @@ r.ok('the installed web app is declared, so a browser tab can tell it is install
 
 r.ok('the icons stay the two the app already ships',
   manifest.icons.map(i => i.src).join(',') === 'assets/icon-192.png,assets/icon-512.png');
+
+r.head('the launch screen is synchronised on a phone');
+r.ok('the installed splash and status bar are the dark landing colour, not white',
+  manifest.background_color === '#0b0d0c' && manifest.theme_color === '#0b0d0c');
+r.ok('a phone gets the poster still and never fetches the 12 MB film',
+  /min-width: 1024px/.test(landingJs) && /video && wide && !reduce && !saveData/.test(landingJs));
+r.ok('the poster stays centre/cover at every size, and the safe areas are respected',
+  /background-size:\s*cover/.test(landingCss) && /background-position:\s*center/.test(landingCss) &&
+  /env\(safe-area-inset-top/.test(landingCss) && /env\(safe-area-inset-bottom/.test(landingCss));
 
 r.head('both pages that mount the app can install and resume it');
 

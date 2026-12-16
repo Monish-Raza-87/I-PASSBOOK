@@ -44,12 +44,11 @@
    covers the logo bug's lower half. If a text-free export of the cut ever
    exists, delete `.lf-mask` and its element together.
 
-   DESKTOP FIRST, AND SAID OUT LOUD. The film plays at 1024px and wider. A phone
-   gets the poster still (frame 0 of the same cut, 125 KB, already in the shell
-   cache) and the same words and two buttons, but never the 12 MB video: landing.js
-   does not attach the source below 1024px, so the hidden element costs no bytes
-   and no decode. The copy is allowed to scroll rather than be clipped. See the two
-   media blocks at the bottom.
+   THE FILM PLAYS AT EVERY WIDTH. A phone is shown the same poster frame first and
+   then plays the same SIGMA 100 cut centre-cover, muted and inline so it may autoplay.
+   The 12 MB fetch still waits for idle and is skipped for an explicit reduced-motion
+   setting or Save-Data, where the poster stands on its own. The phone copy is allowed
+   to scroll rather than be clipped. See the two media blocks at the bottom.
    ============================================================ */
 
 body.landing-film { background: #0b0d0c; }
@@ -357,16 +356,14 @@ body.login-open #lf-back { display: inline-flex; }
 
 @media (max-width: 1023px) {
   #landing-film {
-    /* The inline poster from landing.js is the phone's launch still — the same frame
-       as the desktop film. These gradients are the no-JS fallback; the poster replaces
-       them there, and the centre/cover longhands from the base rule stay in force. */
+    /* The poster is the phone's first frame, set inline by landing.js. These gradients
+       are the no-JS / no-poster fallback; the centre/cover longhands from the base rule
+       stay in force so neither the poster nor the video is ever natural-size. */
     background-color: #11161b;
     background-image:
       radial-gradient(900px 700px at 20% 0%, rgba(255, 196, 0, 0.16), transparent 60%),
       linear-gradient(180deg, #0b0d0c, #11161b);
   }
-  .lf-video { display: none; }
-  .lf-mask { display: none; }
   .lf-overlay { background: linear-gradient(180deg, rgba(4, 6, 8, 0.45), rgba(4, 6, 8, 0.15) 40%, rgba(4, 6, 8, 0.7)); }
 
   .lf-top { height: calc(58px + env(safe-area-inset-top, 0px)); }

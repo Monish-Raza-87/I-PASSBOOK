@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idea 05 · Give the glass panel a quiet Indrones signature — mobile launch wall</title>
+<style>
+:root { color-scheme: dark; --yellow: #ffc400; --ink: #e9edf2; --muted: rgba(233,237,242,.62); --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif; }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: #07090a;
+  background-image: radial-gradient(900px 520px at 12% -10%, rgba(255,196,0,.10), transparent 62%), radial-gradient(800px 600px at 100% 10%, rgba(40,64,82,.28), transparent 65%);
+  color: var(--ink);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--yellow); }
+.pg { max-width: 1180px; margin: 0 auto; padding: 30px 26px 64px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 44px; align-items: start; }
+.pg-intro { min-width: 0; padding-top: 6px; }
+.pg-back { display: inline-block; font: 600 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; text-decoration: none; color: var(--muted); margin-bottom: 26px; }
+.pg-back:hover { color: var(--yellow); }
+.pg-kicker { margin: 0 0 10px; font: 600 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--yellow); }
+.pg-intro h1 { margin: 0 0 14px; font-size: clamp(28px, 3.6vw, 46px); line-height: 1.08; letter-spacing: -.03em; font-weight: 650; max-width: 15ch; }
+.pg-lead { margin: 0; max-width: 54ch; font-size: 15px; line-height: 1.65; color: rgba(233,237,242,.8); }
+.pg-lead strong { color: var(--ink); font-weight: 600; }
+.pg-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 18px; }
+.pg-chips span { font: 600 9px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: rgba(233,237,242,.66); border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 6px 10px; background: rgba(255,255,255,.03); }
+.pg-panel { margin-top: 24px; padding: 16px 17px; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(255,255,255,.035); box-shadow: 0 18px 50px rgba(0,0,0,.2); }
+.pg-panel h2 { margin: 0 0 10px; font: 600 9.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.pg-controls { display: flex; flex-wrap: wrap; gap: 7px; }
+.ctl { border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.05); color: var(--ink); border-radius: 999px; padding: 9px 13px; font: 600 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; font-family: var(--mono); }
+.ctl:hover { border-color: rgba(255,196,0,.5); }
+.ctl.is-on { background: var(--yellow); border-color: var(--yellow); color: #111; }
+.status { margin-top: 12px; font: 11px/1.75 var(--mono); color: #b8c2cb; white-space: pre-line; }
+.status b { color: var(--ink); font-weight: 600; }
+.ok { color: #7fe0a6; }
+.warn { color: #ffc400; }
+.pg-notes { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 12.5px; line-height: 1.55; color: rgba(233,237,242,.72); }
+.pg-notes li { padding-left: 15px; position: relative; }
+.pg-notes li::before { content: ""; position: absolute; left: 0; top: .58em; width: 5px; height: 5px; border-radius: 50%; background: var(--yellow); opacity: .75; }
+.pg-footnote { margin: 18px 0 0; max-width: 54ch; font-size: 11px; line-height: 1.6; color: rgba(233,237,242,.42); }
+.pg-phone-col { padding-top: 22px; }
+.pg-stage { width: 390px; height: 844px; position: relative; }
+
+/* ── The phone mock ─────────────────────────────────────────────────────── */
+.phone {
+  width: 390px; height: 844px; position: relative; overflow: hidden;
+  border: 7px solid #171b20; border-radius: 42px; background: #0b0d0c;
+  transform-origin: top left;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.09), 0 44px 100px rgba(0,0,0,.7), 0 8px 24px rgba(0,0,0,.45);
+  font-family: var(--sans); color: var(--ink); text-align: left;
+}
+.phone-screen { position: absolute; inset: 0; overflow: hidden; isolation: isolate; background: #0b0d0c; }
+.wall { position: absolute; inset: 0; z-index: 0; display: flex; flex-direction: column; overflow: hidden; background: #0b0d0c; }
+.tile { position: relative; display: block; flex: none; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #0b0d0c; }
+.tile video { display: block; width: 100%; height: 100%; object-fit: cover; background: #0b0d0c; }
+.tile-tag { position: absolute; right: 8px; bottom: 7px; z-index: 2; display: none; font: 600 7.5px var(--mono); letter-spacing: .09em; text-transform: uppercase; padding: 4px 7px; border-radius: 999px; color: rgba(233,237,242,.88); background: rgba(5,7,9,.72); border: 1px solid rgba(255,255,255,.16); }
+.tile-tag.on { display: block; }
+.scrim { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(180deg, rgba(4,6,8,.6) 0%, rgba(4,6,8,.18) 18%, rgba(4,6,8,.1) 50%, rgba(4,6,8,.4) 70%, rgba(4,6,8,.88) 87%, rgba(5,7,9,.97) 100%); }
+.s-head { position: absolute; top: 0; left: 0; right: 0; z-index: 5; height: 58px; padding: 0 22px 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.s-brand { display: flex; align-items: center; gap: 9px; font: 600 13px var(--sans); letter-spacing: 3.6px; color: #e9edf2; text-shadow: 0 1px 6px rgba(0,0,0,.55); white-space: nowrap; }
+.s-brand::before { content: ""; width: 7px; height: 7px; flex: none; background: var(--yellow); }
+.s-right { display: flex; align-items: center; gap: 8px; }
+.s-ver { font: 500 9px var(--mono); letter-spacing: .14em; color: rgba(233,237,242,.72); text-shadow: 0 1px 6px rgba(0,0,0,.55); }
+.glass {
+  position: absolute; left: 14px; right: 14px; top: 50%; transform: translateY(-50%); z-index: 3;
+  padding: 22px 14px; border: 1px solid rgba(233,237,242,.16); border-radius: 18px;
+  background: rgba(7,10,13,.46);
+  -webkit-backdrop-filter: blur(12px) saturate(1.15); backdrop-filter: blur(12px) saturate(1.15);
+  box-shadow: 0 22px 60px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.06);
+  text-align: center;
+}
+.s-eyebrow { margin: 0 auto 16px; max-width: 300px; font: 500 9.5px/1.7 var(--mono); letter-spacing: 1.8px; text-transform: uppercase; color: #b8c0c8; }
+.s-eyebrow i { font-style: normal; color: rgba(233,237,242,.5); }
+.s-title { margin: 0 auto; max-width: 330px; font-size: 30px; line-height: 1.14; letter-spacing: -.025em; font-weight: 600; color: #f4f6f8; text-shadow: 0 2px 30px rgba(0,0,0,.32); }
+.s-accent { color: var(--yellow); }
+.s-trio { margin: 14px auto 0; max-width: 330px; font: 500 9.5px/1.9 var(--mono); letter-spacing: 1.2px; text-transform: uppercase; color: rgba(233,237,242,.72); }
+.s-trio strong { color: var(--yellow); font-weight: 600; }
+.s-trio em { font-style: normal; color: rgba(233,237,242,.42); margin: 0 .35em; }
+.s-actions { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 20px; }
+.s-btn { width: min(100%, 300px); height: 44px; border: 1px solid #fff; border-radius: 4px; background: #fff; color: #111; font: 500 10.5px var(--mono); letter-spacing: 1.1px; text-transform: uppercase; display: inline-flex; align-items: center; justify-content: center; gap: 10px; cursor: default; }
+.s-arr { font-family: var(--sans); font-size: 15px; line-height: 1; transform: translateY(-1px); }
+.s-foot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; padding: 0 24px 18px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font: 500 9px var(--mono); letter-spacing: 1px; text-transform: uppercase; color: rgba(233,237,242,.62); text-shadow: 0 1px 6px rgba(0,0,0,.65); }
+.s-portal b { color: #e9edf2; font-weight: 600; }
+.s-credit { font-size: 8.5px; letter-spacing: .1em; text-transform: none; color: rgba(233,237,242,.4); }
+.s-legal { line-height: 1.55; }
+.check { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; font: 11px/1.4 var(--mono); color: #b8c2cb; cursor: pointer; }
+.check input { accent-color: var(--yellow); }
+@media (max-width: 980px) {
+  .pg { grid-template-columns: 1fr; padding: 20px 14px 48px; gap: 18px; }
+  .pg-intro h1 { max-width: none; }
+  .pg-phone-col { padding-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none !important; } }
+
+.glass { position: absolute; }
+.glass::before { content: none; }
+.glass .live-row { display: none; }
+.glass .telemetry { display: none; }
+.glass.accented { border-color: rgba(255,196,0,.2); }
+.glass.accented::before { content: ""; position: absolute; top: -1px; left: 20px; right: 20px; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,196,0,.8) 22%, #ffc400 50%, rgba(255,196,0,.8) 78%, transparent); box-shadow: 0 0 18px rgba(255,196,0,.35); }
+.glass.accented .live-row { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin: -2px auto 13px; font: 600 8px/1.4 var(--mono); letter-spacing: 1.35px; text-transform: uppercase; color: rgba(233,237,242,.64); }
+.live-row .sep { color: rgba(233,237,242,.3); }
+.live-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 3px rgba(255,196,0,.16); animation: livePulse 2.4s ease-in-out infinite; }
+@keyframes livePulse { 0%,100% { opacity: .55; box-shadow: 0 0 0 2px rgba(255,196,0,.12); } 50% { opacity: 1; box-shadow: 0 0 0 4px rgba(255,196,0,.2); } }
+.glass.accented .telemetry { display: block; position: absolute; inset: 8px; pointer-events: none; }
+.telemetry i { position: absolute; width: 10px; height: 10px; border: 0 solid rgba(255,196,0,.42); }
+.telemetry i:nth-child(1) { left: 0; top: 0; border-left-width: 1px; border-top-width: 1px; }
+.telemetry i:nth-child(2) { right: 0; top: 0; border-right-width: 1px; border-top-width: 1px; }
+.telemetry i:nth-child(3) { left: 0; bottom: 0; border-left-width: 1px; border-bottom-width: 1px; }
+.telemetry i:nth-child(4) { right: 0; bottom: 0; border-right-width: 1px; border-bottom-width: 1px; }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+</style>
+</head>
+<body>
+<main class="pg">
+  <section class="pg-intro">
+    <a class="pg-back" href="index.html">&larr; All ideas</a>
+    <p class="pg-kicker">Mobile launch wall · Idea 05 of 8</p>
+    <h1>Give the glass panel a quiet Indrones signature</h1>
+    <p class="pg-lead">The frosted copy panel works, but on its own it is generic. A <strong>yellow hairline, telemetry corner ticks and a tiny live film-wall caption</strong> make it feel part of the Indrones system.</p>
+    <div class="pg-chips"><span>pure CSS</span><span>brand language</span><span>no new assets</span></div>
+    <div class="pg-panel">
+      <h2>Compare the panel</h2>
+      <div class="pg-controls">
+        <button type="button" class="ctl" id="a-off">Current · plain glass</button>
+        <button type="button" class="ctl is-on" id="a-on">Suggested · Indrones accents</button>
+      </div>
+      <div class="status" id="status"></div>
+      <ul class="pg-notes">
+        <li>A 1px yellow hairline on the top edge, four faint telemetry corner ticks, and a small live caption: <code>LIVE FILM WALL · SIGMA 100 / 25G / 25 PRO</code>.</li>
+        <li>It ties the frosted panel into the same telemetry-grid language as the brand artwork without adding weight or hiding more video.</li>
+        <li>The pulsing dot is stopped under reduced-motion.</li>
+      </ul></div>
+    <p class="pg-footnote">Standalone mock of the phone launch screen (390×844 handset, the real mobile film cuts). Open on desktop to use the toggles; on a phone the handset scales to fit. The live app is not changed by this page.</p>
+  </section>
+  <section class="pg-phone-col">
+    <div class="pg-stage" id="stage">
+      <div class="phone" id="phone">
+        <div class="phone-screen" id="screen">
+          
+          <div class="wall" id="wall">
+          <div class="tile" data-name="SIGMA 100"><video muted loop playsinline preload="none" poster="../../assets/films/sigma100-poster.jpg" data-src="../../assets/films/sigma100-mobile.mp4"></video><span class="tile-tag"></span></div>
+          <div class="tile" data-name="SIGMA 25G"><video muted loop playsinline preload="none" poster="../../assets/films/sigma25g-poster.jpg" data-src="../../assets/films/sigma25g-mobile.mp4"></video><span class="tile-tag"></span></div>
+          <div class="tile" data-name="SIGMA 25 PRO"><video muted loop playsinline preload="none" poster="../../assets/films/sigma25pro-poster.jpg" data-src="../../assets/films/sigma25pro-mobile.mp4"></video><span class="tile-tag"></span></div>
+          <div class="tile" data-name="SIGMA 100 · repeat"><video muted loop playsinline preload="none" poster="../../assets/films/sigma100-poster.jpg" data-src="../../assets/films/sigma100-mobile.mp4"></video><span class="tile-tag"></span></div>
+          </div>
+          <div class="scrim" aria-hidden="true"></div>
+          <header class="s-head">
+            <div class="s-brand">I-PASSBOOK</div>
+            <div class="s-right"><span class="s-ver">v185</span></div>
+          </header>
+          <div class="glass" id="glass">
+            <div class="telemetry" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <div class="live-row"><span class="live-dot"></span> LIVE FILM WALL <span class="sep">&middot;</span> SIGMA 100 / 25G / 25 PRO</div>
+            <p class="s-eyebrow">I-PASSBOOK <i>&mdash;</i> Indrones product after sales service book</p>
+            <h1 class="s-title">Everything Related To Your After Sales Journey With <span class="s-accent">Indrones</span>, All In One Place.</h1>
+            <p class="s-trio"><span>Support</span> <strong>Simplified</strong><em>&middot;</em><span>Support</span> <strong>Centralised</strong><em>&middot;</em><span>Support</span> <strong>Intelligentised</strong></p>
+            <div class="s-actions">
+              <button type="button" class="s-btn">Employee space <span class="s-arr">&rarr;</span></button>
+              <button type="button" class="s-btn">Customer space <span class="s-arr">&rarr;</span></button>
+            </div>
+          </div>
+          <footer class="s-foot">
+            <div class="s-portal"><b>INDRONES</b> AFTER SALES PORTAL</div>
+            <div class="s-credit">Made with <span class="s-heart">&hearts;</span> by Mr. Raza For Indrones</div>
+            <div class="s-legal">&copy; 2026 INDRONES SOLUTIONS PVT LTD. ALL RIGHTS RESERVED.</div>
+          </footer>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  var phone = document.getElementById('phone');
+  if (!stage || !phone) return;
+  function fit() {
+    var w = phone.offsetWidth || 390;
+    var h = phone.offsetHeight || 844;
+    var avail = Math.max(200, window.innerWidth - 24);
+    var scale = Math.min(1, avail / w);
+    stage.style.width = Math.round(w * scale) + 'px';
+    stage.style.height = Math.round(h * scale) + 'px';
+    phone.style.transform = 'scale(' + scale + ')';
+  }
+  window.fitPhone = fit;
+  window.allVideos = function () { return Array.prototype.slice.call(phone.querySelectorAll('video')); };
+  window.phoneReady = function () {
+    window.allVideos().forEach(function (v) {
+      if (!v.getAttribute('src')) v.setAttribute('src', v.getAttribute('data-src'));
+      var p = v.play(); if (p && p.catch) p.catch(function () {});
+    });
+  };
+  fit();
+  window.addEventListener('resize', fit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+})();
+</script>
+<script>
+(function () {
+  if (window.phoneReady) window.phoneReady();
+  var glass = document.getElementById('glass');
+  var status = document.getElementById('status');
+  var on = document.getElementById('a-on'), off = document.getElementById('a-off');
+  function set(accented) {
+    glass.classList.toggle('accented', accented);
+    on.classList.toggle('is-on', accented);
+    off.classList.toggle('is-on', !accented);
+    status.innerHTML = accented
+      ? '<b>Brand accents (suggested)</b>\nYellow hairline · telemetry corner ticks · live film-wall caption with pulsing dot.\nAll pure CSS, no new downloads.'
+      : '<b>Current panel</b>\nPlain frosted glass, no brand furniture.\nVideo wall and copy are otherwise identical.';
+  }
+  on.addEventListener('click', function () { set(true); });
+  off.addEventListener('click', function () { set(false); });
+  set(true);
+})();
+</script>
+</body>
+</html>

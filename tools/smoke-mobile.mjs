@@ -49,10 +49,14 @@ r.head('the launch screen is synchronised on a phone');
 r.ok('the installed splash and status bar are the dark landing colour, not white',
   manifest.background_color === '#0b0d0c' && manifest.theme_color === '#0b0d0c');
 r.ok('the launch film fills a phone with a wall of landscape product tiles',
-  /startPhoneWall/.test(landingJs) && /\.lf-tile\s*\{[\s\S]*?height:\s*56\.25vw/.test(landingCss) &&
+  /applyPhoneWall/.test(landingJs) && /\.lf-tile\s*\{[\s\S]*?height:\s*56\.25vw/.test(landingCss) &&
   /id="landing-film-wall"/.test(indexHtml) &&
   /sigma25g-mobile\.mp4/.test(indexHtml) && /sigma25pro-mobile\.mp4/.test(indexHtml) &&
   /a phone shows a wall of four 16:9 landscape/.test(landingJs));
+r.ok('the phone wall follows the connection: good 4G/5G all, poor 4G/3G first film, 2G/Save-Data posters',
+  /effectiveType/.test(landingJs) && /slow-2g/.test(landingJs) && /downlink/.test(landingJs) &&
+  /down < 1\.5/.test(landingJs) && /rtt > 300/.test(landingJs) && /saveData/.test(landingJs) &&
+  /var allowed = mode === 'full' \? tiles\.length : mode === 'lite' \? 1 : 0/.test(landingJs));
 r.ok('the poster stays centre/cover at every size, and the safe areas are respected',
   /background-size:\s*cover/.test(landingCss) && /background-position:\s*center/.test(landingCss) &&
   /env\(safe-area-inset-top/.test(landingCss) && /env\(safe-area-inset-bottom/.test(landingCss));

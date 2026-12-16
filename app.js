@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v184';
+const APP_VERSION = 'v185';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -2436,6 +2436,33 @@ function paintBrandPanel() {
   playBrandFilm(panel, video);
 }
 
+// Pause/resume every landing film element together — the desktop single film and the
+// phone wall of four landscape tiles — so no clip keeps decoding behind a card, the
+// code step or the signed-in app.
+function landingFilmEls() {
+  const list = [];
+  const single = document.getElementById('landing-film-video');
+  if (single) list.push(single);
+  const wall = document.getElementById('landing-film-wall');
+  if (wall && typeof wall.querySelectorAll === 'function') {
+    wall.querySelectorAll('video').forEach(v => list.push(v));
+  }
+  return list;
+}
+function pauseLandingVideos() {
+  landingFilmEls().forEach(v => { if (typeof v.pause === 'function') v.pause(); });
+}
+function playLandingVideos() {
+  landingFilmEls().forEach(v => {
+    if (!v.getAttribute || !v.getAttribute('src')) return;
+    if (typeof v.play !== 'function') return;
+    try {
+      const p = v.play();
+      if (p && p.catch) p.catch(() => { /* poster stands */ });
+    } catch (e) { /* poster stands */ }
+  });
+}
+
 function showAuth() {
   endSsoWait();
   warmBackend();
@@ -2461,10 +2488,7 @@ function showAuth() {
     paintThemeChrome('dark');
     if (returningToCard) document.body.classList.add('login-open');
     else document.body.classList.remove('login-open');
-    const lfVideo = document.getElementById('landing-film-video');
-    if (returningToCard && lfVideo && typeof lfVideo.play === 'function') {
-      try { lfVideo.play().catch(() => { /* poster stands */ }); } catch (e) { /* poster stands */ }
-    }
+    if (returningToCard) playLandingVideos();
   }
   // The code step is a SCREEN OF ITS OWN, a sibling of this one, so every route back
   // to the landing has to take it down — and this is the one function every route
@@ -3795,8 +3819,7 @@ function showPasswordChange(email, forced, tempPassword) {
   const landingFilm = document.getElementById('landing-film');
   if (landingFilm) landingFilm.style.display = 'none';
   document.documentElement.classList.remove('boot-app');
-  const landingVideo = document.getElementById('landing-film-video');
-  if (landingVideo && typeof landingVideo.pause === 'function') landingVideo.pause();
+  pauseLandingVideos();
   document.body.classList.remove('login-open');
   if (typeof applyTheme === 'function') applyTheme();
   document.body.classList.remove('view-detail');
@@ -4467,8 +4490,7 @@ function openCodeView(door, email, password) {
   // would otherwise keep typing into a screen that is not on screen.
   authCont.style.display = 'none';
   appCont.style.display  = 'none';
-  const lfVideo = document.getElementById('landing-film-video');
-  if (lfVideo && typeof lfVideo.pause === 'function') lfVideo.pause();
+  pauseLandingVideos();
   stopBrandTyping();
   const pc = document.getElementById('password-change');
   if (pc) pc.style.display = 'none';
@@ -5879,8 +5901,7 @@ function showApp() {
   const landingFilm = document.getElementById('landing-film');
   if (landingFilm) landingFilm.style.display = 'none';
   document.documentElement.classList.remove('boot-app');
-  const landingVideo = document.getElementById('landing-film-video');
-  if (landingVideo && typeof landingVideo.pause === 'function') landingVideo.pause();
+  pauseLandingVideos();
   document.body.classList.remove('login-open');
   const pc = document.getElementById('password-change');
   if (pc) pc.style.display = 'none';

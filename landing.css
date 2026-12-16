@@ -44,12 +44,13 @@
    covers the logo bug's lower half. If a text-free export of the cut ever
    exists, delete `.lf-mask` and its element together.
 
-   THE FILM PLAYS AT EVERY WIDTH, in its own frame. On desktop it fills the screen.
-   On a phone (below 1024px) the SIGMA 100 cut keeps its landscape 16:9 frame at full
-   width across the top of the screen, uncropped, with its bottom edge dissolving into
-   the background so the copy and footer below sit on one continuous dark surface.
-   The 12 MB fetch still waits for idle and is skipped for an explicit reduced-motion
-   setting or Save-Data, where the poster stands on its own.
+   THE FILM PLAYS AT EVERY WIDTH, in its own frame. On desktop the SIGMA 100 cut fills
+   the screen behind the sign-in card. On a phone (below 1024px) four landscape 16:9
+   tiles — SIGMA 100, SIGMA 25G, SIGMA 25 PRO, then SIGMA 100 again — are stacked down
+   the viewport so the launch screen is filled with films while every tile keeps its
+   landscape orientation at full width with almost no cropping. The 12 MB desktop cut
+   and the lighter mobile cuts wait for idle and are skipped for reduced-motion or
+   Save-Data, where the tiles' poster frames stand in.
    ============================================================ */
 
 body.landing-film { background: #0b0d0c; }
@@ -95,6 +96,8 @@ body.landing-film:not(.login-open) { overflow: hidden; }
   transition: opacity 1s ease;
 }
 .lf-video.is-ready { opacity: 1; }
+/* The phone film wall: hidden on desktop, where the single full-bleed film plays. */
+.lf-wall { display: none; }
 
 .lf-overlay {
   position: absolute;
@@ -353,7 +356,7 @@ body.login-open #lf-back { display: inline-flex; }
 :root[data-theme="dark"] #lf-back { background: rgba(20, 23, 28, 0.66); color: #e9edf2; border-color: rgba(233, 237, 242, 0.22); }
 :root[data-theme="dark"] #lf-back:hover { background: rgba(20, 23, 28, 0.9); }
 
-/* ── Below 1024px: the film in its landscape frame above the copy ─────────── */
+/* ── Below 1024px: a wall of landscape product films fills the screen ─────── */
 
 @media (max-width: 1023px) {
   #landing-film {
@@ -361,80 +364,45 @@ body.login-open #lf-back { display: inline-flex; }
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    overflow: hidden;
     background-color: #0b0d0c;
-    background-image:
-      radial-gradient(125% 42% at 50% 104%, rgba(255, 196, 0, .13), transparent 64%),
-      radial-gradient(70% 30% at 8% 62%, rgba(255, 196, 0, .045), transparent 70%),
-      linear-gradient(180deg, #0b0d0c 0%, #0b0d0c 30%, #0c1117 70%, #10171f 100%);
   }
-  /* Depth, not decoration: a faint telemetry grid and the Indrones mark sit behind the
-     copy as low-opacity artefacts, so the lower screen reads as a surface rather than
-     a flat black rectangle. Both are pure CSS over the shell-cached mark. */
-  #landing-film::before {
-    content: "";
+  .lf-video { display: none; }
+  .lf-wall {
     position: absolute;
     inset: 0;
     z-index: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     pointer-events: none;
-    background-image:
-      linear-gradient(rgba(233, 237, 242, .06) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(233, 237, 242, .06) 1px, transparent 1px);
-    background-size: 44px 44px;
-    background-position: center top;
-    -webkit-mask-image: radial-gradient(100% 55% at 50% 64%, #000 0%, transparent 80%);
-    mask-image: radial-gradient(100% 55% at 50% 64%, #000 0%, transparent 80%);
+    background: #0b0d0c;
   }
-  #landing-film::after {
-    content: "";
-    position: absolute;
-    right: -16vw;
-    bottom: 5vh;
-    z-index: 0;
-    width: min(112vw, 480px);
-    aspect-ratio: 1;
-    pointer-events: none;
-    background: url("assets/icon-mark.png") center / contain no-repeat;
-    opacity: .065;
-    mix-blend-mode: screen;
-    -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent 84%);
-    mask-image: radial-gradient(closest-side, #000 30%, transparent 84%);
-  }
-  /* The film keeps its own landscape shape: full width, 16:9 height, pinned to the top.
-     Only the last sliver is taken into the page — the picture itself stays visible. */
-  .lf-video {
-    position: relative;
-    inset: auto;
-    order: 0;
-    z-index: 1;
+  /* Each tile holds its native landscape width and 16:9 height; the stack runs past
+     the viewport so the whole screen is covered without rotating or stretching a film. */
+  .lf-tile {
     display: block;
     flex: none;
     width: 100%;
-    height: auto;
-    aspect-ratio: 16 / 9;
-    object-fit: contain;
-    opacity: 1;
-    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 86%, rgba(0, 0, 0, .6) 95%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 0%, #000 86%, rgba(0, 0, 0, .6) 95%, transparent 100%);
+    height: 56.25vw;
+    object-fit: cover;
+    background: #0b0d0c;
   }
-  /* Darken the head strip for the brand/version; the lower fade is a short edge blend,
-     not a black band over the film. */
+  /* A light reading scrim over the wall: darker behind the head and footer, clear
+     enough between the tiles that the product films stay visible. The copy itself
+     sits on a frosted panel (below) so the films' burned-in captions cannot fight it. */
   .lf-overlay {
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
+    inset: 0;
     z-index: 2;
-    height: 56.25vw;
+    height: auto;
     background: linear-gradient(180deg,
-      rgba(4, 6, 8, .58) 0%,
-      rgba(4, 6, 8, .18) 26%,
-      rgba(4, 6, 8, 0) 46%,
-      rgba(11, 13, 12, 0) 86%,
-      rgba(11, 13, 12, .55) 95%,
-      #0b0d0c 100%);
+      rgba(4, 6, 8, .6) 0%,
+      rgba(4, 6, 8, .18) 18%,
+      rgba(4, 6, 8, .1) 50%,
+      rgba(4, 6, 8, .4) 70%,
+      rgba(4, 6, 8, .88) 87%,
+      rgba(5, 7, 9, .97) 100%);
   }
   .lf-mask { display: none; }
 
@@ -446,18 +414,29 @@ body.login-open #lf-back { display: inline-flex; }
   .lf-copy {
     flex: 1 1 auto;
     display: flex;
-    flex-direction: column;
+    align-items: center;
     justify-content: center;
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: clamp(14px, 2.6vh, 26px) 20px;
+    padding: clamp(8px, 1.8vh, 16px) 14px;
+  }
+  .lf-copy-inner {
+    width: 100%;
+    padding: clamp(18px, 3vh, 26px) 14px;
+    border: 1px solid rgba(233, 237, 242, .16);
+    border-radius: 18px;
+    background: rgba(7, 10, 13, .46);
+    -webkit-backdrop-filter: blur(12px) saturate(1.15);
+    backdrop-filter: blur(12px) saturate(1.15);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .06);
+    text-align: center;
   }
   .lf-title { font-size: clamp(26px, 6.4vw, 34px); max-width: 30ch; }
   .lf-eyebrow { font-size: 9.5px; letter-spacing: 1.8px; margin-bottom: 16px; }
   .lf-trio { white-space: normal; letter-spacing: 1.2px; line-height: 1.9; font-size: 9.5px; }
 
-  .lf-actions { flex-direction: column; gap: 10px; margin-top: 22px; }
+  .lf-actions { flex-direction: column; align-items: center; gap: 10px; margin-top: 22px; }
   .lf-btn { width: min(100%, 320px); }
 
   .lf-bottom {
@@ -472,6 +451,7 @@ body.login-open #lf-back { display: inline-flex; }
     padding-top: 12px;
     padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
     text-align: center;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, .65);
   }
   .lf-foot-left { align-items: center; gap: 5px; }
   .lf-portal, .lf-legal, .lf-credit { text-align: center; }

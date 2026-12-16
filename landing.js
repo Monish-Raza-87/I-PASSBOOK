@@ -17,17 +17,19 @@
   if (!hero) return;
 
   var video = document.getElementById('landing-film-video');
+  var wall = document.getElementById('landing-film-wall');
+  var tiles = wall ? Array.prototype.slice.call(wall.querySelectorAll('video[data-src-mobile]')) : [];
   var back = document.getElementById('lf-back');
   var openedBy = null;
 
   // ── The film ─────────────────────────────────────────────────────────────
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var saveData = navigator.connection && navigator.connection.saveData;
-  // The film plays on phones too. The poster is the video's own poster attribute on
-  // small screens (a full 16:9 block at the top, shown until / unless the video plays),
-  // and the dark layer's full-bleed background on desktop. The SIGMA 100 cut is muted,
-  // inline and looped, so mobile browsers can autoplay it. Only an explicit
-  // reduced-motion setting or Save-Data leaves the poster standing.
+  // Desktop plays one full-bleed SIGMA 100 film; a phone shows a wall of four 16:9 landscape
+  // tiles (SIGMA 100, SIGMA 25G, SIGMA 25 PRO, SIGMA 100) filling the screen top to bottom.
+  // Every element is muted, inline and looped so mobile browsers can autoplay them, and
+  // only the elements for the current width get a src — never both sets. An explicit
+  // reduced-motion setting or Save-Data leaves the poster frames standing instead.
   var wideMq = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : { matches: true };
   var poster = hero.getAttribute('data-poster');
   function paintPoster() {
@@ -35,14 +37,36 @@
     else hero.style.backgroundImage = '';
   }
   paintPoster();
-  if (wideMq.addEventListener) wideMq.addEventListener('change', paintPoster);
 
-  if (video && !reduce && !saveData) {
+  function loadedFilms() {
+    var list = [];
+    if (video && video.getAttribute('src')) list.push(video);
+    tiles.forEach(function (t) { if (t.getAttribute('src')) list.push(t); });
+    return list;
+  }
+  function pauseFilms() {
+    loadedFilms().forEach(function (v) { if (!v.paused) v.pause(); });
+  }
+  function playFilms() {
+    loadedFilms().forEach(function (v) {
+      try {
+        var p = v.play();
+        if (p && p.catch) p.catch(function () { /* poster stands */ });
+      } catch (e) { /* poster stands */ }
+    });
+  }
+
+  var desktopStarted = false;
+  var wallStarted = false;
+  function startDesktopFilm() {
+    if (!video || desktopStarted || reduce || saveData || !wideMq.matches) return;
+    desktopStarted = true;
     var reveal = function () { video.classList.add('is-ready'); };
     var start = function () {
       if (video.getAttribute('src')) return;
       video.setAttribute('src', video.getAttribute('data-src'));
-      video.play().catch(function () { /* autoplay refused: the poster stands */ });
+      var p = video.play();
+      if (p && p.catch) p.catch(function () { /* autoplay refused: the poster stands */ });
     };
     // The first frame is what gets shown; the opacity only moves after it exists.
     if (video.requestVideoFrameCallback) {
@@ -53,6 +77,40 @@
     if (window.requestIdleCallback) requestIdleCallback(start, { timeout: 1200 });
     else setTimeout(start, 200);
   }
+  function startPhoneWall() {
+    if (!wall || wallStarted || reduce || saveData || wideMq.matches) return;
+    wallStarted = true;
+    tiles.forEach(function (t) {
+      if (t.getAttribute('src')) return;
+      t.setAttribute('src', t.getAttribute('data-src-mobile'));
+      var p = t.play();
+      if (p && p.catch) p.catch(function () { /* poster stands */ });
+    });
+  }
+  function startFilms() { startDesktopFilm(); startPhoneWall(); }
+
+  if (wideMq.addEventListener) {
+    wideMq.addEventListener('change', function () {
+      paintPoster();
+      if (wideMq.matches) {
+        tiles.forEach(function (t) { if (t.getAttribute('src')) t.pause(); });
+        if (video && video.getAttribute('src') && !document.body.classList.contains('login-open')) {
+          try { var p = video.play(); if (p && p.catch) p.catch(function () {}); } catch (e) { /* poster stands */ }
+        }
+      } else {
+        if (video && video.getAttribute('src')) video.pause();
+        if (!reduce && !saveData && !document.body.classList.contains('login-open')) {
+          tiles.forEach(function (t) {
+            if (!t.getAttribute('src') || !t.paused) return;
+            try { var p = t.play(); if (p && p.catch) p.catch(function () {}); } catch (e) { /* poster stands */ }
+          });
+        }
+      }
+      startFilms();
+    });
+  }
+  if (window.requestIdleCallback) requestIdleCallback(startFilms, { timeout: 1200 });
+  else setTimeout(startFilms, 200);
 
   // ── The doors ────────────────────────────────────────────────────────────
   // Not a second sign-in: the chosen space is opened on the spotlight card, which
@@ -74,15 +132,15 @@
     // move the caret into the column so a keyboard lands in the right place.
     var field = document.getElementById(role === 'customer' ? 'cust-email' : 'auth-email');
     if (field) setTimeout(function () { try { field.focus({ preventScroll: true }); } catch (e) { field.focus(); } }, 60);
-    // A playing film behind a blurred scrim is 12 MB of decode for a picture nobody
-    // is reading; it holds its frame while the card is up.
-    if (video && !video.paused) video.pause();
+    // A playing film behind a blurred scrim is decode for a picture nobody is reading;
+    // every tile holds its frame while the card is up.
+    pauseFilms();
   }
 
   function closeDoor() {
     document.body.classList.remove('login-open');
     if (typeof closeCodeView === 'function') closeCodeView(false);
-    if (video) video.play().catch(function () { /* the poster stands */ });
+    playFilms();
     // After the layer is visible again, not during the same style recalc: a
     // control inside a still-hidden box cannot take focus.
     if (openedBy && openedBy.focus) setTimeout(function () { openedBy.focus(); }, 30);

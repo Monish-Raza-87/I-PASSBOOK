@@ -74,11 +74,18 @@ const SERVED = [
   'index.html',
   'industrial.css',
   'inspector.html',
-  // The film landing: its layer, its two buttons, and the film itself.
+  // The film landing: its layer, its two buttons, and the films. Desktop plays
+  // sigma100.mp4 full-bleed; phones fill the screen with a wall of landscape 16:9
+  // tiles using the lighter mobile cuts and each film's poster frame.
   'landing.css',
   'landing.js',
   'assets/films/sigma100.mp4',
   'assets/films/sigma100-poster.jpg',
+  'assets/films/sigma100-mobile.mp4',
+  'assets/films/sigma25g-mobile.mp4',
+  'assets/films/sigma25g-poster.jpg',
+  'assets/films/sigma25pro-mobile.mp4',
+  'assets/films/sigma25pro-poster.jpg',
   'manifest.json',
   'palette.css',
   'plan.html',

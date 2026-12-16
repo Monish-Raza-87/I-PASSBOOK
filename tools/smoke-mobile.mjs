@@ -48,11 +48,11 @@ r.ok('the icons stay the two the app already ships',
 r.head('the launch screen is synchronised on a phone');
 r.ok('the installed splash and status bar are the dark landing colour, not white',
   manifest.background_color === '#0b0d0c' && manifest.theme_color === '#0b0d0c');
-r.ok('the launch film plays in its landscape frame at the top of a phone screen',
-  /if \(video && !reduce && !saveData\)/.test(landingJs) &&
-  /aspect-ratio:\s*16 \/ 9/.test(landingCss) &&
-  /mask-image:\s*linear-gradient\(to bottom, #000/.test(landingCss) &&
-  /The film plays on phones too/.test(landingJs));
+r.ok('the launch film fills a phone with a wall of landscape product tiles',
+  /startPhoneWall/.test(landingJs) && /\.lf-tile\s*\{[\s\S]*?height:\s*56\.25vw/.test(landingCss) &&
+  /id="landing-film-wall"/.test(indexHtml) &&
+  /sigma25g-mobile\.mp4/.test(indexHtml) && /sigma25pro-mobile\.mp4/.test(indexHtml) &&
+  /a phone shows a wall of four 16:9 landscape/.test(landingJs));
 r.ok('the poster stays centre/cover at every size, and the safe areas are respected',
   /background-size:\s*cover/.test(landingCss) && /background-position:\s*center/.test(landingCss) &&
   /env\(safe-area-inset-top/.test(landingCss) && /env\(safe-area-inset-bottom/.test(landingCss));

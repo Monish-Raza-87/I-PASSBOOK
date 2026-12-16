@@ -23,12 +23,19 @@
   // ── The film ─────────────────────────────────────────────────────────────
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var saveData = navigator.connection && navigator.connection.saveData;
-  // The film plays on phones too. The poster is set first at every width so the screen
-  // is complete before any video byte arrives; the SIGMA 100 cut is muted, inline and
-  // looped, so mobile browsers can autoplay it. Only an explicit reduced-motion setting
-  // or Save-Data leaves the poster standing.
+  // The film plays on phones too. The poster is the video's own poster attribute on
+  // small screens (a full 16:9 block at the top, shown until / unless the video plays),
+  // and the dark layer's full-bleed background on desktop. The SIGMA 100 cut is muted,
+  // inline and looped, so mobile browsers can autoplay it. Only an explicit
+  // reduced-motion setting or Save-Data leaves the poster standing.
+  var wideMq = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : { matches: true };
   var poster = hero.getAttribute('data-poster');
-  if (poster) hero.style.backgroundImage = 'url("' + poster + '")';
+  function paintPoster() {
+    if (poster && wideMq.matches) hero.style.backgroundImage = 'url("' + poster + '")';
+    else hero.style.backgroundImage = '';
+  }
+  paintPoster();
+  if (wideMq.addEventListener) wideMq.addEventListener('change', paintPoster);
 
   if (video && !reduce && !saveData) {
     var reveal = function () { video.classList.add('is-ready'); };

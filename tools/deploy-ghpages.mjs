@@ -136,6 +136,11 @@ const SERVED = [
   'preview/customer-portal/option-2-full-cool-dark.html',
   'preview/customer-portal/option-3-cool-paper.html',
   'preview/customer-portal/portal-theme-preview.css',
+  'preview/customer-portal/landing-1-split-focus.html',
+  'preview/customer-portal/landing-2-centered-monument.html',
+  'preview/customer-portal/landing-3-index-rail.html',
+  'preview/customer-portal/landing-4-staggered-ledger.html',
+  'preview/customer-portal/portal-landing-variants.css',
   'assets/apple-touch-icon.png',
   // The brand panel's two grounds. BOTH ARE DEPLOYED, because the choice between them is
   // still open — `data-ground` on the panel is one word, and the loser's PNG goes from

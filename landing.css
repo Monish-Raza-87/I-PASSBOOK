@@ -1388,3 +1388,32 @@ html:not([data-theme="cream"]) body.app-mode .badge {
 html:not([data-theme="cream"]) body.app-mode .badge::before {
   border-radius: 1px;
 }
+
+/* Workspace depth: a quiet drafting grid and soft cool/yellow light lobes behind
+   the panes, matching the launch and customer-portal surfaces. */
+html:not([data-theme="dark"]) body.app-mode #workspace {
+  background:
+    linear-gradient(to right, rgba(17, 48, 78, .035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 48, 78, .035) 1px, transparent 1px),
+    radial-gradient(50rem 34rem at 100% 0%, rgba(255, 196, 0, .08), transparent 55%),
+    radial-gradient(48rem 36rem at 0% 100%, rgba(65, 125, 184, .13), transparent 58%),
+    linear-gradient(180deg, #f2f6fa 0%, #e7edf4 100%);
+  background-size: 64px 64px, 64px 64px, auto, auto, auto;
+}
+html[data-theme="dark"] body.app-mode #workspace {
+  background:
+    linear-gradient(to right, rgba(233, 237, 242, .035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(233, 237, 242, .035) 1px, transparent 1px),
+    radial-gradient(50rem 34rem at 100% 0%, rgba(255, 196, 0, .055), transparent 55%),
+    radial-gradient(48rem 36rem at 0% 100%, rgba(65, 125, 200, .11), transparent 58%),
+    linear-gradient(180deg, #090d11 0%, #06090c 100%);
+  background-size: 64px 64px, 64px 64px, auto, auto, auto;
+}
+html:not([data-theme="cream"]) body.app-mode #index-view,
+html:not([data-theme="cream"]) body.app-mode #detail-view,
+html:not([data-theme="cream"]) body.app-mode #insights-view,
+html:not([data-theme="cream"]) body.app-mode #log-view,
+html:not([data-theme="cream"]) body.app-mode #setup-view,
+html:not([data-theme="cream"]) body.app-mode #faq-view {
+  background: transparent;
+}

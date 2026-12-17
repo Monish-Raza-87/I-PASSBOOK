@@ -1301,20 +1301,25 @@ code, pre, kbd { font-family: var(--font-mono); }
   justify-content: center;
   padding: 24px;
   text-align: center;
-  background: var(--ind-ground);
-  color: var(--ink-gray-9);
+  background:
+    radial-gradient(60rem 40rem at 50% 18%, rgba(255, 196, 0, .07), transparent 60%),
+    linear-gradient(180deg, #0b0d0c 0%, #070a0d 100%);
+  color: #f4f6f8;
 }
 html[data-sso="wait"] #sso-wait { display: flex; }
 
 /* NOT a square, and the mark keeps its own colours. The mark is taller than it is
    wide (512x563 for the 2026 Option A artwork; 512x384 for the disc it replaced), so
-   forcing 56x56 SQUASHES it — the mark is drawn at `width: auto` from a height for
+   forcing 56x56 SQUASHES it - the mark is drawn at `width: auto` from a height for
    exactly this reason, the same rule `.auth-logo` and `.brand-mark` have followed
-   from the start. */
+   from the start. On the cool dark launch ground it takes the same flat-white
+   silhouette the other in-app marks take in dark mode. */
 .sso-wait-mark {
   height: 56px;
   width: auto;
   display: block;
+  filter: brightness(0) invert(1);
+  opacity: .95;
 }
 /* THE TYPE IS THE APP'S TYPE. The shell says everything in the mono face, uppercase,
    letterspaced — the filter labels, the panel heads, the status chips. A wait screen
@@ -1327,13 +1332,14 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   font-weight: var(--weight-semibold);
   letter-spacing: 0.16em;
   text-transform: uppercase;
+  color: #f4f6f8;
 }
 .sso-wait-note {
   margin: 8px 0 0;
   max-width: 34ch;
   font-size: var(--text-sm);
   line-height: var(--leading-body);
-  color: var(--ink-gray-7);
+  color: rgba(233, 237, 242, .55);
 }
 
 /* SQUARE, AND A HAIRLINE. Every other corner in this app is `--radius-*: 0px` (see the
@@ -1344,9 +1350,11 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   width: 200px;
   height: 4px;
   margin-top: 26px;
-  border: 1px solid var(--ind-rule);
-  background: var(--ind-inset);
+  border: 1px solid rgba(233, 237, 242, .16);
+  border-radius: 4px;
+  background: rgba(4, 6, 8, .5);
   overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03);
 }
 /* INDETERMINATE on purpose, and that is the honest choice rather than a lazy one:
    the wait is one Apps Script round trip, under a second warm and a few seconds
@@ -1366,7 +1374,8 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   width: 45%;
   height: 100%;
   margin-left: 50%;
-  background: var(--ind-yellow);
+  border-radius: 2px;
+  background: #ffc400;
   transform: translateX(-50%);
   animation: ssoSweep 1.4s var(--ease) infinite;
 }

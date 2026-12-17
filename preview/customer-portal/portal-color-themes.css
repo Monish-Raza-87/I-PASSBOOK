@@ -1,0 +1,273 @@
+/* Colour-theme overlays on the CURRENT customer portal landing layout.
+   Linked after portal.css so placement stays exactly as shipped; only colours,
+   backgrounds and the review bar change here. */
+
+.review-bar {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 18px;
+  background: #070a0d;
+  border-bottom: 1px solid rgba(233, 237, 242, .12);
+  color: #e9edf2;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.review-bar b { color: #ffc400; font-weight: 600; }
+.review-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.review-links a {
+  padding: 6px 10px;
+  border: 1px solid rgba(233, 237, 242, .16);
+  border-radius: 4px;
+  color: rgba(233, 237, 242, .7);
+  text-decoration: none;
+}
+.review-links a:hover { color: #fff; border-color: rgba(233, 237, 242, .34); }
+.review-links a.active { background: #ffc400; border-color: #ffc400; color: #111; font-weight: 600; }
+
+/* The signed-in portal eyebrow requested for the landing hero. */
+.home-context {
+  margin: 0 0 18px;
+  color: var(--fg-muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+/* ── OPTION 1 · HYBRID (cool dark shell + cool-light canvas) ────────────── */
+body.theme-hybrid {
+  --bg: #edf1f5;
+  --surface: #ffffff;
+  --surface-2: #e4eaf0;
+  --fg: #0e1720;
+  --fg-muted: #566574;
+  --line: #d3dce5;
+  --line-strong: #b8c5d2;
+  --accent: #101820;
+  --accent-fg: #ffffff;
+  --accent-soft: #fff3c4;
+  --yellow: #ffc400;
+  --yellow-hi: #ffe066;
+  --yellow-lo: #d9a600;
+  color-scheme: light;
+  background: #edf1f5;
+}
+body.theme-hybrid .bar {
+  background: rgba(7, 10, 13, .96);
+  border-bottom-color: rgba(233, 237, 242, .12);
+  color: #f4f6f8;
+}
+body.theme-hybrid .brand img { filter: brightness(0) invert(1); }
+body.theme-hybrid .brand b { color: #f4f6f8; }
+body.theme-hybrid .brand span { color: rgba(233, 237, 242, .56); }
+body.theme-hybrid .portal-nav button { color: rgba(233, 237, 242, .68); }
+body.theme-hybrid .portal-nav button:hover,
+body.theme-hybrid .portal-nav button.is-active,
+body.theme-hybrid .portal-nav-drop.is-active > button { color: #fff; }
+body.theme-hybrid .portal-nav-drop > button { border-left-color: rgba(233, 237, 242, .16); }
+body.theme-hybrid .company-menu-wrap { --who-ink: #ffc400; }
+body.theme-hybrid .who { color: #f4f6f8; }
+body.theme-hybrid .who::after { color: rgba(233, 237, 242, .56); }
+body.theme-hybrid .who-avatar.is-initials { background: #ffc400; color: #111; }
+body.theme-hybrid .home-hero-band {
+  background:
+    radial-gradient(54rem 38rem at 92% -8%, rgba(255, 196, 0, .12), transparent 58%),
+    radial-gradient(48rem 36rem at -4% 106%, rgba(70, 135, 200, .16), transparent 60%),
+    linear-gradient(180deg, #f2f6fa 0%, #e7edf4 100%);
+  color: #0e1720;
+  border-bottom-color: #ffc400;
+}
+body.theme-hybrid .home-hero-band::before {
+  background-image:
+    linear-gradient(to right, rgba(16, 40, 64, .075) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(16, 40, 64, .075) 1px, transparent 1px);
+}
+body.theme-hybrid .home-hero-band::after {
+  background: radial-gradient(circle at 50% 50%, rgba(255, 196, 0, .13), transparent 68%);
+}
+body.theme-hybrid .home-hero-band .home-title { color: #0e1720; }
+body.theme-hybrid .home-title-accent {
+  display: inline-block;
+  padding: 0 .08em .04em;
+  border-radius: 5px;
+  background: #ffc400;
+  color: #111111;
+}
+body.theme-hybrid .home-statement-dynamic {
+  color: #0e1720;
+  background: none;
+  -webkit-text-fill-color: #0e1720;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  animation: none;
+  border-left-color: #ffc400;
+}
+body.theme-hybrid .home-capabilities li { color: #1c2b3a; }
+body.theme-hybrid .home-capabilities li::before { background: #ffc400; }
+body.theme-hybrid .home-coda { color: #566574; }
+body.theme-hybrid .home-coda::before { background: #ffc400; }
+body.theme-hybrid .home-coda b { color: #0e1720; }
+body.theme-hybrid .home-coda mark { background: #ffc400; color: #111111; }
+body.theme-hybrid .home-scroll { color: #566574; }
+body.theme-hybrid .home-scroll:hover { color: #b88600; }
+
+/* ── OPTION 2 · FULL COOL DARK ──────────────────────────────────────────── */
+body.theme-dark {
+  --bg: #070a0d;
+  --surface: #0c1116;
+  --surface-2: #10161d;
+  --fg: #f1f5f8;
+  --fg-muted: #9aabbb;
+  --line: #1c2732;
+  --line-strong: #2a3948;
+  --accent: #ffc400;
+  --accent-fg: #111111;
+  --accent-soft: #3a2e00;
+  --yellow: #ffc400;
+  --yellow-hi: #ffe066;
+  --yellow-lo: #d9a600;
+  color-scheme: dark;
+  background: #070a0d;
+}
+body.theme-dark .bar {
+  background: rgba(7, 10, 13, .96);
+  border-bottom-color: rgba(233, 237, 242, .12);
+  color: #f4f6f8;
+}
+body.theme-dark .brand img { filter: brightness(0) invert(1); }
+body.theme-dark .brand b { color: #f4f6f8; }
+body.theme-dark .brand span { color: rgba(233, 237, 242, .56); }
+body.theme-dark .portal-nav button { color: rgba(233, 237, 242, .68); }
+body.theme-dark .portal-nav button:hover,
+body.theme-dark .portal-nav button.is-active,
+body.theme-dark .portal-nav-drop.is-active > button { color: #fff; }
+body.theme-dark .portal-nav-drop > button { border-left-color: rgba(233, 237, 242, .16); }
+body.theme-dark .company-menu-wrap { --who-ink: #ffc400; }
+body.theme-dark .who { color: #ffc400; }
+body.theme-dark .who::after { color: rgba(233, 237, 242, .56); }
+body.theme-dark .who-avatar.is-initials { background: #ffc400; color: #111; }
+body.theme-dark .home-hero-band {
+  background:
+    radial-gradient(54rem 38rem at 92% -8%, rgba(255, 196, 0, .10), transparent 58%),
+    radial-gradient(48rem 36rem at -4% 106%, rgba(70, 135, 200, .13), transparent 60%),
+    linear-gradient(180deg, #090d11 0%, #06090c 100%);
+  color: #f1f5f8;
+  border-bottom-color: #ffc400;
+}
+body.theme-dark .home-hero-band::before {
+  background-image:
+    linear-gradient(to right, rgba(233, 237, 242, .065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(233, 237, 242, .065) 1px, transparent 1px);
+}
+body.theme-dark .home-hero-band::after {
+  background: radial-gradient(circle at 50% 50%, rgba(255, 196, 0, .15), transparent 68%);
+}
+body.theme-dark .home-context { color: #8a9bb0; }
+body.theme-dark .home-hero-band .home-title { color: #f1f5f8; }
+body.theme-dark .home-title-accent { color: #ffd75c; }
+body.theme-dark .home-statement-dynamic {
+  color: #d7e0e9;
+  background: none;
+  -webkit-text-fill-color: #d7e0e9;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  animation: none;
+  border-left-color: #ffc400;
+}
+body.theme-dark .home-capabilities li { color: #d2dce6; }
+body.theme-dark .home-capabilities li::before { background: #ffc400; }
+body.theme-dark .home-coda { color: #8fa1b3; }
+body.theme-dark .home-coda::before { background: #ffc400; }
+body.theme-dark .home-coda b { color: #f1f5f8; }
+body.theme-dark .home-coda mark { background: #ffc400; color: #111111; }
+body.theme-dark .home-scroll { color: #7d8fa2; }
+body.theme-dark .home-scroll:hover { color: #ffc400; }
+
+/* ── OPTION 3 · COOL PAPER (light header + cool-light canvas) ───────────── */
+body.theme-paper {
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --surface-2: #eef3f8;
+  --fg: #101820;
+  --fg-muted: #5c6b7b;
+  --line: #d9e2eb;
+  --line-strong: #b8c7d6;
+  --accent: #101820;
+  --accent-fg: #ffffff;
+  --accent-soft: #fff3c4;
+  --yellow: #ffc400;
+  --yellow-hi: #ffe066;
+  --yellow-lo: #d9a600;
+  color-scheme: light;
+  background: #f6f8fb;
+}
+body.theme-paper .bar {
+  background: rgba(255, 255, 255, .94);
+  border-bottom-color: #d9e2eb;
+  color: #101820;
+}
+body.theme-paper .brand b { color: #101820; }
+body.theme-paper .brand span { color: #5c6b7b; }
+body.theme-paper .portal-nav button { color: #566574; }
+body.theme-paper .portal-nav button:hover,
+body.theme-paper .portal-nav button.is-active,
+body.theme-paper .portal-nav-drop.is-active > button { color: #101820; }
+body.theme-paper .portal-nav-drop > button { border-left-color: #d9e2eb; }
+body.theme-paper .company-menu-wrap { --who-ink: #101820; }
+body.theme-paper .who { color: #6b5300; }
+body.theme-paper .who::after { color: #5c6b7b; }
+body.theme-paper .who-avatar.is-initials { background: #ffc400; color: #111; }
+body.theme-paper .home-hero-band {
+  background:
+    radial-gradient(54rem 38rem at 92% -8%, rgba(255, 196, 0, .12), transparent 58%),
+    radial-gradient(48rem 36rem at -4% 106%, rgba(70, 135, 200, .14), transparent 60%),
+    linear-gradient(180deg, #f9fbfd 0%, #eef3f8 100%);
+  color: #101820;
+  border-bottom-color: #ffc400;
+}
+body.theme-paper .home-hero-band::before {
+  background-image:
+    linear-gradient(to right, rgba(16, 40, 64, .06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(16, 40, 64, .06) 1px, transparent 1px);
+}
+body.theme-paper .home-hero-band::after {
+  background: radial-gradient(circle at 50% 50%, rgba(255, 196, 0, .12), transparent 68%);
+}
+body.theme-paper .home-context { color: #5c6b7b; }
+body.theme-paper .home-hero-band .home-title { color: #101820; }
+body.theme-paper .home-title-accent {
+  display: inline-block;
+  padding: 0 .08em .04em;
+  border-radius: 5px;
+  background: #ffc400;
+  color: #111111;
+}
+body.theme-paper .home-statement-dynamic {
+  color: #101820;
+  background: none;
+  -webkit-text-fill-color: #101820;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  animation: none;
+  border-left-color: #ffc400;
+}
+body.theme-paper .home-capabilities li { color: #1c2b3a; }
+body.theme-paper .home-capabilities li::before { background: #ffc400; }
+body.theme-paper .home-coda { color: #5c6b7b; }
+body.theme-paper .home-coda::before { background: #ffc400; }
+body.theme-paper .home-coda b { color: #101820; }
+body.theme-paper .home-coda mark { background: #ffc400; color: #111111; }
+body.theme-paper .home-scroll { color: #5c6b7b; }
+body.theme-paper .home-scroll:hover { color: #b88600; }
+
+@media (max-width: 768px) {
+  .review-bar { padding: 9px 12px; }
+  .review-links a { padding: 5px 8px; font-size: 8px; }
+}

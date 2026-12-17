@@ -1137,3 +1137,254 @@ body.landing-film #auth-container .update-banner-x:hover {
   background: rgba(233, 237, 242, .1);
   color: #fff;
 }
+
+/* ── HYBRID INSIDE-APP THEME ──────────────────────────────────────────────
+   After sign-in: the cool dark shell (sidebar, top bar, update strip) in both
+   themes; a readable cool-light workspace in Light, and a full cool-dark
+   workspace in Dark. Cream deliberately stays on its warm palette. */
+
+/* Light workspace: cool neutrals, readable ink and small-radius controls. */
+html:not([data-theme="cream"]):not([data-theme="dark"]) body.app-mode {
+  color-scheme: light;
+  --surface-base: #ffffff;
+  --surface-gray-1: #edf1f5;
+  --surface-gray-2: #e4eaf0;
+  --surface-gray-3: #d8e0e8;
+  --surface-gray-4: #cbd5df;
+  --surface-gray-5: #a7b4c1;
+  --surface-gray-6: #7b8897;
+  --surface-gray-7: #5f6c7a;
+  --surface-gray-8: #46525f;
+  --surface-gray-9: #303b46;
+  --surface-gray-10: #111922;
+  --surface-elevation-1: #ffffff;
+  --surface-elevation-2: #ffffff;
+  --surface-elevation-3: #ffffff;
+  --outline-gray-1: #d3dce5;
+  --outline-gray-2: #c1ccd7;
+  --outline-gray-3: #aebbc8;
+  --outline-gray-4: #93a1af;
+  --outline-elevation-1: #d8e1e9;
+  --outline-elevation-2: #d8e1e9;
+  --ink-base: #ffffff;
+  --ink-gray-1: #e7edf3;
+  --ink-gray-2: #d5dee7;
+  --ink-gray-3: #b8c4d0;
+  --ink-gray-4: #8a98a7;
+  --ink-gray-5: #6b7988;
+  --ink-gray-6: #566574;
+  --ink-gray-7: #3d4a58;
+  --ink-gray-8: #202a35;
+  --ink-gray-9: #0e1720;
+  --ind-ground: #edf1f5;
+  --ind-panel: #ffffff;
+  --ind-inset: #e4eaf0;
+  --ind-line: #c8d3de;
+  --ind-rule: #d3dce5;
+  --ind-muted: #566574;
+  --ind-dim: #8a98a7;
+  --radius-1: 2px;
+  --radius-2: 3px;
+  --radius-3: 4px;
+  --radius-4: 5px;
+  --radius-5: 6px;
+  --radius-6: 8px;
+  --radius-7: 10px;
+  --radius-8: 12px;
+}
+
+/* Dark workspace: the full cool-dark surface from the theme review. */
+html[data-theme="dark"] body.app-mode {
+  color-scheme: dark;
+  --surface-base: #0c1116;
+  --surface-gray-1: #070a0d;
+  --surface-gray-2: #10161d;
+  --surface-gray-3: #151d26;
+  --surface-gray-4: #1c2733;
+  --surface-gray-5: #2a3948;
+  --surface-gray-6: #435468;
+  --surface-gray-7: #64768a;
+  --surface-gray-8: #8c9daf;
+  --surface-gray-9: #becbd8;
+  --surface-gray-10: #f4f6f8;
+  --surface-elevation-1: #0c1116;
+  --surface-elevation-2: #10161d;
+  --surface-elevation-3: #151d26;
+  --outline-gray-1: #1c2732;
+  --outline-gray-2: #263442;
+  --outline-gray-3: #334556;
+  --outline-gray-4: #4a5f73;
+  --outline-elevation-1: #1c2732;
+  --outline-elevation-2: #263442;
+  --ink-base: #111111;
+  --ink-gray-1: #161e27;
+  --ink-gray-2: #1d2833;
+  --ink-gray-3: #2a3846;
+  --ink-gray-4: #617386;
+  --ink-gray-5: #7a8c9f;
+  --ink-gray-6: #9aabbb;
+  --ink-gray-7: #b8c6d3;
+  --ink-gray-8: #d7e0e9;
+  --ink-gray-9: #f1f5f8;
+  --ind-ground: #070a0d;
+  --ind-panel: #0c1116;
+  --ind-inset: #10161d;
+  --ind-line: #22303d;
+  --ind-rule: #1a2632;
+  --ind-muted: #9aabbb;
+  --ind-dim: #617386;
+  --radius-1: 2px;
+  --radius-2: 3px;
+  --radius-3: 4px;
+  --radius-4: 5px;
+  --radius-5: 6px;
+  --radius-6: 8px;
+  --radius-7: 10px;
+  --radius-8: 12px;
+}
+
+html:not([data-theme="cream"]) body.app-mode {
+  background: var(--ind-ground);
+  color: var(--ink-gray-9);
+}
+
+/* Shell tokens: sidebar and top bar stay cool-dark in both themes. */
+html:not([data-theme="cream"]):not([data-theme="dark"]) body.app-mode #sidebar,
+html:not([data-theme="cream"]):not([data-theme="dark"]) body.app-mode #workspace > header,
+html[data-theme="dark"] body.app-mode #sidebar,
+html[data-theme="dark"] body.app-mode #workspace > header {
+  color-scheme: dark;
+  --surface-base: #0c1116;
+  --surface-gray-1: #070a0d;
+  --surface-gray-2: #10161d;
+  --surface-gray-3: #151d26;
+  --surface-gray-4: #1c2733;
+  --surface-gray-5: #2a3948;
+  --surface-gray-6: #435468;
+  --surface-gray-7: #64768a;
+  --surface-gray-8: #8c9daf;
+  --surface-gray-9: #becbd8;
+  --surface-gray-10: #f4f6f8;
+  --outline-gray-1: #1c2732;
+  --outline-gray-2: #263442;
+  --outline-gray-3: #334556;
+  --outline-gray-4: #4a5f73;
+  --ink-base: #111111;
+  --ink-gray-1: #161e27;
+  --ink-gray-2: #1d2833;
+  --ink-gray-3: #2a3846;
+  --ink-gray-4: #617386;
+  --ink-gray-5: #7a8c9f;
+  --ink-gray-6: #9aabbb;
+  --ink-gray-7: #b8c6d3;
+  --ink-gray-8: #d7e0e9;
+  --ink-gray-9: #f1f5f8;
+  --surface-alpha-gray-1: rgba(233, 237, 242, .05);
+  --surface-alpha-gray-2: rgba(233, 237, 242, .08);
+  --surface-alpha-gray-3: rgba(233, 237, 242, .14);
+  --ind-ground: #080b0e;
+  --ind-panel: #0b1015;
+  --ind-inset: #10161d;
+  --ind-line: #22303d;
+  --ind-rule: #1a2632;
+  --ind-muted: #9aabbb;
+  --ind-dim: #617386;
+  --accent: #ffc400;
+  --accent-soft: rgba(255, 196, 0, .14);
+  --accent-soft-line: rgba(255, 196, 0, .32);
+  --accent-bar: #ffc400;
+  --accent-tint: rgba(255, 196, 0, .07);
+  --accent-tint-strong: rgba(255, 196, 0, .13);
+}
+
+html:not([data-theme="cream"]) body.app-mode #sidebar {
+  background:
+    radial-gradient(30rem 20rem at 0% 0%, rgba(255, 196, 0, .055), transparent 55%),
+    linear-gradient(180deg, #0a0e12 0%, #070a0d 100%);
+  border-right: 1px solid rgba(233, 237, 242, .12);
+}
+html:not([data-theme="cream"]) body.app-mode #sidebar .brand-mark img {
+  filter: brightness(0) invert(1);
+  opacity: .95;
+}
+html:not([data-theme="cream"]) body.app-mode #sidebar .sidebar-brand {
+  border-bottom-color: rgba(233, 237, 242, .12);
+}
+html:not([data-theme="cream"]) body.app-mode #sidebar .brand-text {
+  color: #f4f6f8;
+}
+html:not([data-theme="cream"]) body.app-mode #sidebar .nav-item {
+  border-radius: 5px;
+  color: rgba(233, 237, 242, .62);
+}
+html:not([data-theme="cream"]) body.app-mode #sidebar .nav-item:hover {
+  background: rgba(233, 237, 242, .07);
+  color: #f4f6f8;
+}
+html:not([data-theme="cream"]) body.app-mode #sidebar .nav-item.active {
+  background: rgba(233, 237, 242, .075);
+  color: #ffffff;
+  box-shadow: inset 2px 0 0 0 #ffc400;
+}
+html:not([data-theme="cream"]) body.app-mode #sidebar .nav-item.active .nav-count {
+  background: transparent;
+  color: #ffc400;
+}
+html:not([data-theme="cream"]) body.app-mode #sidebar .nav-count {
+  background: transparent;
+  color: rgba(233, 237, 242, .62);
+}
+html:not([data-theme="cream"]) body.app-mode #sidebar .sidebar-section-label {
+  color: rgba(233, 237, 242, .36);
+}
+html:not([data-theme="cream"]) body.app-mode #workspace > header {
+  background: rgba(7, 10, 13, .96);
+  border-bottom: 1px solid rgba(233, 237, 242, .12);
+}
+html:not([data-theme="cream"]) body.app-mode #workspace > header #user-avatar {
+  border: 0;
+  border-radius: 50%;
+  background: #ffc400;
+  color: #111111;
+}
+
+/* Update strip inside the app matches the dark cool notice. */
+html:not([data-theme="cream"]) body.app-mode #app-container .update-banner {
+  background: rgba(4, 6, 8, .78);
+  border-bottom: 1px solid rgba(233, 237, 242, .12);
+  color: rgba(233, 237, 242, .86);
+}
+html:not([data-theme="cream"]) body.app-mode #app-container .update-banner .update-banner-btn {
+  min-height: 30px;
+  border: 1px solid #fff;
+  border-radius: 4px;
+  background: #fff;
+  color: #111;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+html:not([data-theme="cream"]) body.app-mode #app-container .update-banner .update-banner-btn:hover {
+  background: #ffc400;
+  border-color: #ffc400;
+  color: #111;
+}
+html:not([data-theme="cream"]) body.app-mode #app-container .update-banner-x {
+  border-radius: 4px;
+  color: rgba(233, 237, 242, .58);
+}
+html:not([data-theme="cream"]) body.app-mode #app-container .update-banner-x:hover {
+  background: rgba(233, 237, 242, .1);
+  color: #fff;
+}
+
+/* Rounded small components inside the workspace. */
+html:not([data-theme="cream"]) body.app-mode #index-view .ir-card,
+html:not([data-theme="cream"]) body.app-mode #detail-view .overview-panel,
+html:not([data-theme="cream"]) body.app-mode .badge {
+  border-radius: 4px;
+}
+html:not([data-theme="cream"]) body.app-mode .badge::before {
+  border-radius: 1px;
+}

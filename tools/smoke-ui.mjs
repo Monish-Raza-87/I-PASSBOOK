@@ -2155,7 +2155,8 @@ r.head('the IIRA header billboard greets by time and name, then welcomes');
     /<span class="iira-billboard-label"[^>]*>IIRA:<\/span>/.test(indexSrc) &&
     /id="iira-standby-btn"/.test(indexSrc) &&
     /\.iira-billboard\.is-standby \.iira-standby-btn \{ display: inline-flex; \}/.test(baseCode) &&
-    /enterStandby/.test(appCode) && /standbyBtn\.addEventListener\('click'/.test(appCode));
+    /enterStandby/.test(appCode) && /standbyBtn\.addEventListener\('click'/.test(appCode) &&
+    /IIRA_STANDBY_SLIDE_MS/.test(appCode) && /requestAnimationFrame/.test(appCode));
   r.ok('the billboard sits between the workspace title and the profile actions',
     indexSrc.indexOf('id="iira-billboard"') > indexSrc.indexOf('id="header-title"') &&
     indexSrc.indexOf('id="iira-billboard"') < indexSrc.indexOf('class="header-actions"') &&

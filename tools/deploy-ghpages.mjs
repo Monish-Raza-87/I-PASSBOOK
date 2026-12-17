@@ -130,6 +130,12 @@ const SERVED = [
   'preview/wall-ideas/06-pause-films-control.html',
   'preview/wall-ideas/07-install-prompt-placement.html',
   'preview/wall-ideas/08-caption-free-cuts.html',
+  // Customer-portal theme review: three standalone options + chooser.
+  'preview/customer-portal/index.html',
+  'preview/customer-portal/option-1-hybrid.html',
+  'preview/customer-portal/option-2-full-cool-dark.html',
+  'preview/customer-portal/option-3-cool-paper.html',
+  'preview/customer-portal/portal-theme-preview.css',
   'assets/apple-touch-icon.png',
   // The brand panel's two grounds. BOTH ARE DEPLOYED, because the choice between them is
   // still open — `data-ground` on the panel is one word, and the loser's PNG goes from

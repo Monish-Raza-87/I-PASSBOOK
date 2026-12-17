@@ -535,10 +535,11 @@ ok('the common head shows the mark',
 // light background it was drawn on, which is the "it comes in a shape of square" the
 // owner reported; the transparent mark in a manifest tile loses its navy half on a
 // white home screen. Neither must be swapped for the other.
-ok('the sidebar brand mark is the borderless mark, not the square icon',
-  /class="brand-mark"[^>]*>\s*<img[^>]*assets\/icon-mark\.png/.test(html) &&
-  !/class="brand-mark"[^>]*>\s*[A-Za-z]/.test(html),
-  (html.match(/class="brand-mark"[\s\S]{0,140}/) || [''])[0]);
+ok('the sidebar brand mark is the borderless silver-yellow mark, not the square icon',
+  /class="brand-mark"[^>]*>\s*<img[^>]*assets\/icon-mark-silver\.png/.test(html) &&
+  !/class="brand-mark"[^>]*>\s*[A-Za-z]/.test(html) &&
+  /<span class="brand-text"><span class="brand-i">I-<\/span><span class="brand-passbook">PASSBOOK<\/span><\/span>/.test(html),
+  (html.match(/class="brand-mark"[\s\S]{0,220}/) || [''])[0]);
 ok('...and neither in-app mark falls back to the square icon',
   !/class="landing-mark"[^>]*icon-192/.test(html) &&
   !/class="brand-mark"[^>]*icon-192/.test(html));

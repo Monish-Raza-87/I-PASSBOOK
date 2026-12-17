@@ -4563,24 +4563,17 @@
         setTimeout(tickResend, 1000);
         if (res.codeSent === false) {
           // TWO different situations answer with codeSent:false, and this screen cannot
-          // tell them apart — so it names both rather than guessing. One: a code sent
+          // tell them apart - so it names both rather than guessing. One: a code sent
           // earlier today is still live (it is reused, never reissued). Two: the address
-          // has no usable account, which is also what an account still on its
-          // first-time password looks like. The old wording assumed the second and sent
-          // a person with a perfectly good code in their inbox off to reset a password
-          // they did not need.
+          // has no account. The old wording assumed the second and sent a person with a
+          // perfectly good code in their inbox off to reset something they did not need.
           setMsg('No new code was sent to ' + email + '. Either one from earlier today is ' +
-                 'still valid — check your inbox and spam folder — or this address is not ' +
+                 'still valid - check your inbox and spam folder - or this address is not ' +
                  'registered with us. If you were never set up, write to ' + crEmail() + '.', 'err');
         } else {
           setMsg('We emailed a 6-digit code to ' + email + '.', 'ok');
         }
         $('signin-code').focus();
-        return;
-      }
-      if (res && res.status === 'ok' && res.mustChangePassword) {
-        setMsg('This account is not ready for code sign-in yet. Write to ' + crEmail() +
-               ' and they will finish setting it up.', 'err');
         return;
       }
       setMsg(msgOf(res), 'err');

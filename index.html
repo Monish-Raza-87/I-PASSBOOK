@@ -283,7 +283,7 @@
          IT IS A CHILD OF #auth-container, and that is structural rather than tidy.
          #auth-container is the token tools/smoke-industrial.mjs scopes the app's look
          on, and tools/render-fixture.mjs cuts the sign-in page out of this file between
-         that container's opening tag and the password-change container's. A panel placed
+         that container's opening tag and the app shell's. A panel placed
          as the parent or the sibling of either would fall outside both — and, worse, the
          first of those two tags is matched by EXACT STRING there, so adding a single
          attribute to it would silently ship a fixture rendering a page that does not
@@ -555,8 +555,8 @@
                  are four answers to one question.
 
                  THE FORGOT-PASSWORD CONTROL IS GONE, and the password-reset flow behind it
-                 is gone from app.js with it. What is NOT gone is the FIRST-LOGIN password,
-                 which is a different thing wearing similar clothes — see #auth-pwd-link.
+                 is gone from app.js with it. There is no password door any more: every
+                 account, including a newly created one, signs in with the emailed code.
 
                  `#auth-hint-text` is now a NOTICE LINE and not a step line: it is empty
                  and hidden until app.js has something transient to say in it ("Taking you
@@ -566,15 +566,6 @@
             <p class="auth-hint" id="auth-hint-text" style="display:none" aria-live="polite"></p>
 
             <input class="form-input" type="email" id="auth-email" placeholder="you@indrones.com" autocomplete="email" required data-i18n-placeholder="auth.email" />
-            <!-- The password field belongs to the temporary-password door only, and app.js
-                 reveals it when that door is taken. `required` is set by app.js on the same
-                 switch — a field that is hidden and required is an unsubmittable form. -->
-            <div class="pw-wrap" id="auth-pw-wrap" style="display:none">
-              <input class="form-input" type="password" id="auth-password" placeholder="Password" autocomplete="current-password" data-i18n-placeholder="auth.password" />
-              <button type="button" class="pw-toggle" id="eye-auth-password" aria-label="Show password" data-i18n-aria="auth.showPassword" aria-pressed="false" tabindex="-1">
-                <span class="pw-toggle-icon" aria-hidden="true"></span>
-              </button>
-            </div>
             <button type="submit" class="btn" id="auth-signin-btn" data-i18n="auth.continue">Continue</button>
 
             <!-- SHIPS HIDDEN, and shown by app.js only when there is something under it.
@@ -656,28 +647,10 @@
               <canvas id="pattern-canvas" width="240" height="240"></canvas>
             </div>
 
-            <!-- THE WAY BACK, out of the two sub-screens that are not the list — the
-                 pattern canvas and the password field. It is text-only and small: it was a
-                 boxed button competing for attention with the field above it, when all it
-                 does is undo the last tap. -->
+            <!-- THE WAY BACK, out of the pattern canvas. It is text-only and small: it
+                 was a boxed button competing for attention with the field above it, when all
+                 it does is undo the last tap. -->
             <button type="button" id="auth-back-link" class="link-btn link-sm" style="display:none" data-i18n="auth.back">Back</button>
-
-            <!-- ── THE FIRST-LOGIN DOOR, and it is NOT the password login the owner
-                 removed. ──
-                 It is here for exactly one account state, and the state is not
-                 hypothetical: an account the admin has just created, whose password is the
-                 one the admin issued. The backend REFUSES the emailed code to that account
-                 (backend.gs's passwordlessLogin, stage two, on purpose) and its own refusal
-                 tells the person to use the password door — so deleting this line does not
-                 migrate those accounts to the code door, it strands them with a message
-                 pointing at a control that is not there.
-
-                 It is deliberately the faintest thing on the panel, last, small, and it
-                 disappears the moment it is pressed. The honest fix is on the owner's side:
-                 either a backend change that lets a brand-new account take a code and set
-                 its password in the same step, or dropping the admin-issued password
-                 entirely. Until then, this line is what keeps a new hire able to sign in. -->
-            <button type="button" id="auth-pwd-link" class="link-btn link-sm" data-i18n="auth.usePassword">First sign-in with a temporary password</button>
           </form>
           <p id="auth-error" class="auth-error" style="display:none"></p>
           </div>
@@ -703,9 +676,8 @@
              THERE IS NO PASSWORD FIELD AND NO FORGOT-PASSWORD CONTROL, on the owner's
              instruction: "for customers as well, there is no password method … it is only
              email OTP based login." The address IS the credential and the code is the
-             proof. A customer whose account is still on an admin-issued password is a
-             different and narrower case that customer.html already owns and tests; this
-             panel says so in prose rather than with a second copy of that flow.
+             proof. There is no second password or reset door in front of it: the
+             customer enters the address and receives a 6-digit code.
 
              Everything it does is done by the SAME backend action the staff door uses.
              `login` with no password IS the OTP door (backend.gs's `doLoginPassword`
@@ -920,39 +892,6 @@
       </form>
       <p id="code-error" class="auth-error" style="display:none"></p>
       <button type="button" class="link-btn" id="code-different" data-i18n="code.different">Use a different account</button>
-    </div>
-  </div>
-
-  <!-- ========== FIRST-LOGIN PASSWORD CHANGE ========== -->
-  <!-- Deliberately a sibling of #app-container, not a child: while this is up the
-       whole app shell is hidden. An account signing in with its temporary
-       password gets no session token from the backend, so this screen is
-       presentation only — there is nothing behind it to reach. -->
-  <div id="password-change">
-    <div class="glass-card animate-slide-up">
-      <div class="auth-head">
-        <div class="auth-brand" data-i18n="app.name">I-PASSBOOK</div>
-        <p class="auth-hint" id="pc-sub">Set your own password to finish setting up your account — you only do this once.</p>
-      </div>
-      <div id="pc-email" class="access-email-line"></div>
-      <form id="pc-form" autocomplete="off">
-        <div class="pw-wrap">
-          <input class="form-input" type="password" id="pc-new" placeholder="New password (at least 8 characters)" autocomplete="new-password" data-i18n-placeholder="auth.newPasswordLong" />
-          <button type="button" class="pw-toggle" id="eye-pc-new" aria-label="Show password" data-i18n-aria="auth.showPassword" aria-pressed="false" tabindex="-1">
-            <span class="pw-toggle-icon" aria-hidden="true"></span>
-          </button>
-        </div>
-        <div class="pw-wrap">
-          <input class="form-input" type="password" id="pc-confirm" placeholder="Repeat the new password" autocomplete="new-password" data-i18n-placeholder="auth.repeatPassword" />
-          <button type="button" class="pw-toggle" id="eye-pc-confirm" aria-label="Show password" data-i18n-aria="auth.showPassword" aria-pressed="false" tabindex="-1">
-            <span class="pw-toggle-icon" aria-hidden="true"></span>
-          </button>
-        </div>
-        <button type="submit" class="btn" id="pc-save">Set password &amp; continue</button>
-      </form>
-      <p class="auth-hint">Use something you'll remember — at least 8 characters. Your temporary password stops working the moment this is set.</p>
-      <button class="btn btn-secondary" id="pc-signout" data-i18n="auth.signOut">Sign out</button>
-      <p id="pc-error" class="auth-error" style="display:none"></p>
     </div>
   </div>
 

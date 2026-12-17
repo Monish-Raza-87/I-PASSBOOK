@@ -2140,6 +2140,28 @@ r.ok('the analyser takes the whole row, and Insights keeps a list for its own ro
   /renderInsightsList\(allIRs\.filter\(ir => insightsMatches\(ir, f\)\)\)/.test(appCode));
 
 // ── The harness itself ────────────────────────────────────────────────────────
+r.head('the IIRA header billboard greets by time and name, then welcomes');
+{
+  const I = loadApp('iiraGreetingFor, iiraPersonName, IIRA_WELCOME');
+  const at = h => new Date(2026, 0, 1, h, 0, 0);
+  r.ok('morning greeting', I.iiraGreetingFor('Monish Raza', at(9)) === 'Good Morning, Monish');
+  r.ok('afternoon greeting', I.iiraGreetingFor('Monish Raza', at(14)) === 'Good Afternoon, Monish');
+  r.ok('evening greeting', I.iiraGreetingFor('Monish Raza', at(19)) === 'Good Evening, Monish');
+  r.ok('no invented name when absent', I.iiraGreetingFor('', at(14)) === 'Good Afternoon');
+  r.ok('welcome names the portal and its full line', /Welcome to I-PASSBOOK/.test(I.IIRA_WELCOME) && /centralised after-sales portal of Indrones/.test(I.IIRA_WELCOME));
+  r.ok('the billboard sits between the workspace title and the profile actions',
+    indexSrc.indexOf('id="iira-billboard"') > indexSrc.indexOf('id="header-title"') &&
+    indexSrc.indexOf('id="iira-billboard"') < indexSrc.indexOf('class="header-actions"') &&
+    /id="iira-billboard-text"/.test(indexSrc) && /id="iira-billboard-sr"[^>]*aria-live="polite"/.test(indexSrc));
+  r.ok('it starts on entering the app and stops on sign-out, and types then slides',
+    /function startIiraBillboard\(\)/.test(appCode) &&
+    /startIiraBillboard\(\);/.test(appCode) &&
+    /stopIiraBillboard\(\);/.test(appCode) &&
+    /IIRA_TYPE_MS/.test(appCode) && /translateX\(' \+ \(-over\)/.test(appCode) &&
+    /\.iira-billboard\.is-speaking/.test(baseCode) &&
+    /prefers-reduced-motion/.test(baseCode));
+}
+
 r.head('the stub DOM is faithful enough for these assertions to be able to fail');
 r.ok('classList.toggle remembers, in both the one- and two-argument form',
   (() => {

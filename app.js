@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v199';
+const APP_VERSION = 'v200';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -2419,6 +2419,7 @@ function showAuth() {
   authCont.style.display = 'flex';
   appCont.style.display  = 'none';
   document.body.classList.remove('app-mode');
+  stopIiraBillboard();
   if (landingFilm) {
     landingFilm.style.display = '';
     document.documentElement.classList.remove('boot-app');
@@ -5516,6 +5517,7 @@ function showApp() {
   pauseLandingVideos();
   document.body.classList.remove('login-open');
   document.body.classList.add('app-mode');
+  startIiraBillboard();
 
   // After the shell is on screen, introduce Quick unlock once per account. The
   // guards inside skip an enrolled device and a snoozed account; the landing never
@@ -5624,6 +5626,122 @@ function showApp() {
 // One rule set, enforced by the backend: an employee's photo is for employees,
 // a customer's photo is for that customer and staff, and customer.relations is a
 // logo for everyone. The header only ever asks for the signed-in person's photo.
+// ── IIRA BILLBOARD ──────────────────────────────────────────────────────────
+// The employee header's middle space speaks as IIRA: first a time-aware greeting
+// to the signed-in person, typed letter by letter, then the portal welcome line.
+// On narrow headers the long welcome slides right-to-left like a quiet ticker.
+const IIRA_TYPE_MS = 42;
+const IIRA_HOLD_GREETING_MS = 1800;
+const IIRA_HOLD_WELCOME_MS = 5200;
+const IIRA_WELCOME = 'Welcome to I-PASSBOOK, the centralised after-sales portal of Indrones.';
+let _iiraRun = 0;
+let _iiraTimers = [];
+
+// Pure helpers so the greeting logic can be tested without a browser timer loop.
+function iiraGreetingFor(name, when) {
+  const d = (when && typeof when.getHours === 'function') ? when : new Date();
+  const h = d.getHours();
+  const part = (h >= 5 && h < 12) ? 'Good Morning'
+    : (h >= 12 && h < 17) ? 'Good Afternoon'
+    : 'Good Evening';
+  const first = String(name || '').trim().split(/\s+/)[0] || '';
+  return first ? part + ', ' + first : part;
+}
+function iiraPersonName() {
+  const u = currentUser || {};
+  const raw = String(u.name || '').trim();
+  if (raw) return raw.split(/\s+/)[0];
+  const email = String(u.email || '').trim();
+  if (!email) return '';
+  const local = email.split('@')[0].replace(/[._-]+/g, ' ').trim();
+  const first = local.split(/\s+/)[0] || '';
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) : '';
+}
+function stopIiraBillboard() {
+  _iiraRun += 1;
+  _iiraTimers.forEach(id => clearTimeout(id));
+  _iiraTimers = [];
+  const box = document.getElementById('iira-billboard');
+  if (box) box.classList.remove('is-speaking', 'is-typing', 'is-reduced');
+  const textEl = document.getElementById('iira-billboard-text');
+  if (textEl) {
+    textEl.style.transition = '';
+    textEl.style.transform = '';
+    textEl.style.opacity = '1';
+    textEl.textContent = '';
+  }
+  const sr = document.getElementById('iira-billboard-sr');
+  if (sr) sr.textContent = '';
+}
+function startIiraBillboard() {
+  const box = document.getElementById('iira-billboard');
+  if (!box || typeof HTMLElement === 'undefined' || !(box instanceof HTMLElement)) return;
+  stopIiraBillboard();
+  const run = _iiraRun;
+  const textEl = document.getElementById('iira-billboard-text');
+  const sr = document.getElementById('iira-billboard-sr');
+  if (!textEl) return;
+  const reduced = typeof prefersReducedMotion === 'function' && prefersReducedMotion();
+  box.classList.toggle('is-reduced', !!reduced);
+  const alive = () => _iiraRun === run;
+  const later = (fn, ms) => {
+    const id = setTimeout(() => { if (alive()) fn(); }, ms);
+    _iiraTimers.push(id);
+    return id;
+  };
+  const speaking = on => box.classList.toggle('is-speaking', !!on);
+  const typing = on => box.classList.toggle('is-typing', !!on);
+  const resetText = () => {
+    textEl.style.transition = 'none';
+    textEl.style.transform = 'translateX(0)';
+    textEl.style.opacity = '1';
+    textEl.textContent = '';
+  };
+  const slideToFit = (holdAfter, done) => {
+    const vp = textEl.parentElement;
+    if (!vp || reduced) { later(done, holdAfter); return; }
+    const over = Math.max(0, textEl.scrollWidth - vp.clientWidth);
+    if (!over) { later(done, holdAfter); return; }
+    const ms = Math.min(7000, Math.max(1400, over * 26));
+    textEl.style.transition = 'transform ' + ms + 'ms linear';
+    textEl.style.transform = 'translateX(' + (-over) + 'px)';
+    later(done, ms + holdAfter);
+  };
+  const say = (msg, holdAfter, next) => {
+    if (sr) sr.textContent = msg;
+    resetText();
+    speaking(true);
+    typing(true);
+    if (reduced) {
+      textEl.textContent = msg;
+      typing(false);
+      speaking(false);
+      later(next, holdAfter);
+      return;
+    }
+    let i = 0;
+    const step = () => {
+      i += 1;
+      textEl.textContent = msg.slice(0, i);
+      if (i < msg.length) { later(step, IIRA_TYPE_MS); return; }
+      typing(false);
+      slideToFit(holdAfter, () => { speaking(false); next(); });
+    };
+    later(step, IIRA_TYPE_MS);
+  };
+  const greeting = iiraGreetingFor(iiraPersonName(), new Date());
+  say(greeting, IIRA_HOLD_GREETING_MS, () => {
+    if (reduced) { say(IIRA_WELCOME, IIRA_HOLD_WELCOME_MS, () => {}); return; }
+    textEl.style.transition = 'opacity .25s ease';
+    textEl.style.opacity = '0';
+    later(() => {
+      textEl.style.transition = 'none';
+      textEl.style.opacity = '1';
+      say(IIRA_WELCOME, IIRA_HOLD_WELCOME_MS, () => {});
+    }, 260);
+  });
+}
+
 function renderUserAvatar() {
   if (!userAvatar) return;
   userAvatar.style.backgroundImage = '';

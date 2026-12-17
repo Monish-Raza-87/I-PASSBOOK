@@ -2813,7 +2813,8 @@ html[data-sso="wait"] #sso-wait { display: flex; }
    column is where a service-desk user looks for it. */
 
 #header-title {
-  flex: 1;
+  flex: 0 1 auto;
+  max-width: 28%;
   min-width: 0;
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
@@ -2837,6 +2838,126 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   align-items: center;
   gap: 0.4rem;
   margin-left: auto;
+}
+
+/* IIRA's header billboard — the space between the workspace title and the
+   profile controls. The greeting is typed letter by letter, then replaced by
+   the welcome line; long text slides across the viewport like a quiet ticker. */
+.iira-billboard {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 760px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--outline-gray-1);
+  border-left: 2px solid var(--ind-yellow);
+  border-radius: var(--radius-4);
+  background: var(--surface-alpha-gray-2);
+  color: var(--ink-gray-9);
+  overflow: hidden;
+}
+.iira-billboard-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: 12px;
+  height: 14px;
+  flex: none;
+}
+.iira-billboard-wave i {
+  display: block;
+  width: 2px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--ind-yellow);
+  transform-origin: center;
+  opacity: .5;
+}
+.iira-billboard.is-speaking .iira-billboard-wave i {
+  opacity: 1;
+  animation: iiraWave .72s ease-in-out infinite;
+}
+.iira-billboard.is-speaking .iira-billboard-wave i:nth-child(2) { animation-delay: .12s; }
+.iira-billboard.is-speaking .iira-billboard-wave i:nth-child(3) { animation-delay: .24s; }
+@keyframes iiraWave {
+  0%, 100% { transform: scaleY(.55); }
+  50% { transform: scaleY(1.8); }
+}
+.iira-billboard-label {
+  flex: none;
+  color: var(--ind-yellow);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+.iira-billboard-viewport {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.iira-billboard-text {
+  display: inline-block;
+  white-space: nowrap;
+  color: var(--ink-gray-8);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.25;
+  letter-spacing: .025em;
+  will-change: transform;
+}
+.iira-billboard-caret {
+  display: none;
+  width: 1px;
+  height: 13px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--ind-yellow);
+}
+.iira-billboard.is-typing .iira-billboard-caret {
+  display: inline-block;
+  animation: iiraCaret .72s steps(1, end) infinite;
+}
+@keyframes iiraCaret { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
+.iira-billboard-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.iira-billboard.is-reduced .iira-billboard-viewport { white-space: normal; }
+.iira-billboard.is-reduced .iira-billboard-text {
+  white-space: normal;
+  display: block;
+  font-size: 9px;
+  line-height: 1.15;
+}
+.iira-billboard.is-reduced { height: auto; min-height: 32px; padding-block: 4px; }
+@media (max-width: 767px) {
+  #workspace header { gap: 0.4rem; padding-inline: 0.55rem; }
+  #workspace header #header-title { display: none; }
+  .iira-billboard {
+    height: 30px;
+    padding: 0 7px;
+    gap: 5px;
+    border-radius: var(--radius-3);
+  }
+  .iira-billboard-label { font-size: 8px; letter-spacing: .08em; }
+  .iira-billboard-text { font-size: 9.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .iira-billboard.is-speaking .iira-billboard-wave i { animation: none; transform: scaleY(1); }
+  .iira-billboard.is-typing .iira-billboard-caret { animation: none; opacity: 1; }
 }
 
 #back-btn {

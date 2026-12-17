@@ -144,6 +144,17 @@ const cascade = ['tokens.css', 'palette.css', 'theme.css', 'base.css', 'componen
 ok('the stylesheet cascade order is unchanged',
   cascade.every((v, i) => v >= 0 && (i === 0 || v > cascade[i - 1])), cascade);
 
+// Hybrid in-app theme: dark cool shell in both themes; cool-light workspace in
+// Light and full cool-dark in Dark, scoped to the signed-in shell only.
+const landingAppCss = read('../landing.css');
+ok('the inside-app hybrid theme is scoped to body.app-mode and toggled by the shell',
+  /function showApp\(\)[\s\S]*?classList\.add\('app-mode'\)/.test(appJs) &&
+  /function showAuth\(\)[\s\S]*?classList\.remove\('app-mode'\)/.test(appJs) &&
+  /html:not\(\[data-theme="cream"\]\):not\(\[data-theme="dark"\]\) body\.app-mode/.test(landingAppCss) &&
+  /html\[data-theme="dark"\] body\.app-mode/.test(landingAppCss) &&
+  /body\.app-mode #sidebar/.test(landingAppCss) &&
+  /body\.app-mode #workspace > header/.test(landingAppCss));
+
 head('new styles are token-only (no raw hex, no px font sizes)');
 const intakeCss = (viewsCss.match(/\/\* ── Client's original report[\s\S]*?(?=\n\/\* ──|\Z)/) || [''])[0];
 ok('intake styles present', intakeCss.includes('.intake-row'), intakeCss.slice(0, 120));

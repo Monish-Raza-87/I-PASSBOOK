@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v195';
+const APP_VERSION = 'v196';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -2418,6 +2418,7 @@ function showAuth() {
     document.body.classList.contains('login-open');
   authCont.style.display = 'flex';
   appCont.style.display  = 'none';
+  document.body.classList.remove('app-mode');
   if (landingFilm) {
     landingFilm.style.display = '';
     document.documentElement.classList.remove('boot-app');
@@ -5514,6 +5515,7 @@ function showApp() {
   document.documentElement.classList.remove('boot-app');
   pauseLandingVideos();
   document.body.classList.remove('login-open');
+  document.body.classList.add('app-mode');
 
   // After the shell is on screen, introduce Quick unlock once per account. The
   // guards inside skip an enrolled device and a snoozed account; the landing never

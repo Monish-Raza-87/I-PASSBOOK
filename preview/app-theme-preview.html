@@ -1,0 +1,1201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>I-PASSBOOK — Inside-app theme preview</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --yellow: #ffc400;
+    --page: #070a0d;
+    --review-line: rgba(233, 237, 242, .14);
+    --review-text: #f4f6f8;
+    --review-muted: rgba(233, 237, 242, .58);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(60rem 40rem at 50% -10%, rgba(255, 196, 0, .07), transparent 60%),
+      var(--page);
+    color: var(--review-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, textarea, select { font: inherit; }
+  .mode-radio {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .review-shell {
+    width: min(1520px, 100%);
+    margin: 0 auto;
+    padding: max(22px, env(safe-area-inset-top)) 22px 36px;
+  }
+  .review-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    margin: 0 0 18px;
+    flex-wrap: wrap;
+  }
+  .eyebrow {
+    margin: 0 0 8px;
+    color: rgba(233, 237, 242, .46);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+  }
+  .review-head h1 {
+    margin: 0;
+    font-size: clamp(26px, 4vw, 42px);
+    line-height: 1.04;
+    letter-spacing: -.04em;
+    font-weight: 650;
+  }
+  .review-head p.lede {
+    margin: 10px 0 0;
+    max-width: 62ch;
+    color: var(--review-muted);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .mode-box {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    padding: 3px;
+    border: 1px solid var(--review-line);
+    border-radius: 8px;
+    background: rgba(4, 6, 8, .4);
+  }
+  .mode-box label {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 160px;
+    min-height: 52px;
+    padding: 9px 16px;
+    border-radius: 5px;
+    color: rgba(233, 237, 242, .66);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: .1em;
+    text-align: center;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background .18s ease, color .18s ease;
+  }
+  .mode-box label::before {
+    content: '';
+    position: absolute;
+    left: -3px;
+    top: 50%;
+    width: 1px;
+    height: 24px;
+    background: rgba(233, 237, 242, .22);
+    transform: translateY(-50%) skewX(-18deg);
+  }
+  .mode-box label:first-of-type::before { display: none; }
+  .mode-box label small {
+    font-size: 8px;
+    letter-spacing: .08em;
+    opacity: .72;
+  }
+  .mode-box label:hover { color: #fff; }
+  #mode-hybrid:checked ~ .review-shell label[for="mode-hybrid"],
+  #mode-dark:checked ~ .review-shell label[for="mode-dark"] {
+    background: var(--yellow);
+    color: #111;
+    font-weight: 600;
+  }
+  #mode-hybrid:focus-visible ~ .review-shell label[for="mode-hybrid"],
+  #mode-dark:focus-visible ~ .review-shell label[for="mode-dark"] {
+    outline: 2px solid var(--yellow);
+    outline-offset: 2px;
+  }
+
+  /* ── THE APP MOCK ─────────────────────────────────────────────────────── */
+  .app-mock {
+    /* HYBRID (recommended): cool dark shell + cool-light, readable workspace. */
+    --shell: #080b0e;
+    --shell-panel: #0c1116;
+    --shell-line: rgba(233, 237, 242, .12);
+    --shell-text: #f4f6f8;
+    --shell-muted: rgba(233, 237, 242, .56);
+    --shell-soft: rgba(233, 237, 242, .34);
+
+    --content: #edf1f5;
+    --panel: #ffffff;
+    --panel-2: #f5f7fa;
+    --panel-3: #e9eef4;
+    --line: rgba(17, 27, 38, .12);
+    --line-strong: rgba(17, 27, 38, .22);
+    --text: #101820;
+    --muted: #637180;
+    --soft: #8e9aa8;
+    --field: #f7f9fb;
+    --field-line: rgba(17, 27, 38, .15);
+    --btn: #101820;
+    --btn-fg: #ffffff;
+    --btn-hover: #ffc400;
+    --btn-hover-fg: #111111;
+    --badge-bg: rgba(17, 27, 38, .06);
+    --row-hover: #f3f7fb;
+    --shadow: 0 1px 0 rgba(255, 255, 255, .9), 0 16px 38px rgba(18, 28, 38, .07);
+    --accent-soft: rgba(255, 196, 0, .2);
+    --accent-ink: #4c3a00;
+    --blue-soft: #e8f1ff;
+    --blue-border: #cfe0f7;
+    --blue-ink: #1f4f8f;
+    --green-soft: #e7f5ee;
+    --green-border: #cce8da;
+    --green-ink: #17603f;
+    --red-soft: #fdeceb;
+    --red-border: #f6d3d0;
+    --red-ink: #8d2b24;
+    --thumb-1: linear-gradient(135deg, #c8d4e0, #7f93a8);
+    --thumb-2: linear-gradient(135deg, #d9d1be, #8c7d60);
+    --thumb-3: linear-gradient(135deg, #b9d3cc, #55786e);
+    --app-shadow: 0 34px 90px rgba(0, 0, 0, .5);
+
+    width: 100%;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    overflow: hidden;
+    border: 1px solid rgba(233, 237, 242, .14);
+    border-radius: 18px;
+    background: var(--content);
+    color: var(--text);
+    box-shadow: var(--app-shadow);
+    text-align: left;
+  }
+  /* FULL COOL DARK: the whole workspace follows the launch surface. */
+  #mode-dark:checked ~ .review-shell .app-mock {
+    --content: #070a0d;
+    --panel: #0c1116;
+    --panel-2: #10161d;
+    --panel-3: #151d26;
+    --line: rgba(233, 237, 242, .12);
+    --line-strong: rgba(233, 237, 242, .22);
+    --text: #e9edf2;
+    --muted: rgba(233, 237, 242, .58);
+    --soft: rgba(233, 237, 242, .36);
+    --field: rgba(4, 6, 8, .42);
+    --field-line: rgba(233, 237, 242, .16);
+    --btn: #ffffff;
+    --btn-fg: #111111;
+    --btn-hover: #ffc400;
+    --btn-hover-fg: #111111;
+    --badge-bg: rgba(233, 237, 242, .07);
+    --row-hover: rgba(233, 237, 242, .045);
+    --shadow: 0 1px 0 rgba(255, 255, 255, .035), 0 18px 44px rgba(0, 0, 0, .32);
+    --accent-soft: rgba(255, 196, 0, .13);
+    --accent-ink: #ffd75c;
+    --blue-soft: rgba(91, 160, 255, .13);
+    --blue-border: rgba(91, 160, 255, .26);
+    --blue-ink: #9ac8ff;
+    --green-soft: rgba(70, 190, 130, .13);
+    --green-border: rgba(70, 190, 130, .26);
+    --green-ink: #8ee0ba;
+    --red-soft: rgba(255, 122, 110, .12);
+    --red-border: rgba(255, 122, 110, .26);
+    --red-ink: #ffb0a8;
+    --thumb-1: linear-gradient(135deg, #31404f, #111a22);
+    --thumb-2: linear-gradient(135deg, #473d2b, #17130d);
+    --thumb-3: linear-gradient(135deg, #24443c, #0d1815);
+  }
+
+  /* ── Sidebar ──────────────────────────────────────────────────────────── */
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-width: 0;
+    padding: 18px 12px 14px;
+    background:
+      radial-gradient(30rem 20rem at 0% 0%, rgba(255, 196, 0, .055), transparent 55%),
+      linear-gradient(180deg, #0a0e12 0%, #070a0d 100%);
+    border-right: 1px solid var(--shell-line);
+    color: var(--shell-text);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 8px 12px;
+    border-bottom: 1px solid var(--shell-line);
+  }
+  .brand img {
+    width: 24px;
+    height: auto;
+    filter: brightness(0) invert(1);
+    opacity: .95;
+  }
+  .brand span {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .2em;
+    white-space: nowrap;
+  }
+  .nav-group { display: flex; flex-direction: column; gap: 3px; }
+  .nav-label {
+    padding: 0 10px 6px;
+    color: var(--shell-soft);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 38px;
+    padding: 8px 10px;
+    border-radius: 5px;
+    color: var(--shell-muted);
+    font-size: 12px;
+    letter-spacing: .02em;
+  }
+  .nav-item svg { width: 15px; height: 15px; flex: none; }
+  .nav-item .count {
+    margin-left: auto;
+    color: var(--shell-muted);
+    font-family: var(--font-mono);
+    font-size: 9px;
+  }
+  .nav-item.active {
+    background: rgba(233, 237, 242, .075);
+    color: #fff;
+    box-shadow: inset 2px 0 0 var(--yellow);
+  }
+  .nav-item.active .count { color: var(--yellow); }
+  .side-foot {
+    margin-top: auto;
+    padding: 12px 8px 0;
+    border-top: 1px solid var(--shell-line);
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: var(--shell-muted);
+  }
+  .side-foot b { display: block; color: #fff; font-weight: 600; }
+  .side-foot span { font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .08em; }
+
+  /* ── Workspace ────────────────────────────────────────────────────────── */
+  .workspace {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--content);
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 54px;
+    padding: 0 16px;
+    background: rgba(7, 10, 13, .96);
+    border-bottom: 1px solid var(--shell-line);
+    color: var(--shell-text);
+  }
+  .top-left, .top-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--shell-line);
+    border-radius: 5px;
+    background: rgba(233, 237, 242, .04);
+    color: var(--shell-muted);
+  }
+  .icon-btn svg { width: 15px; height: 15px; }
+  .top-title {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .17em;
+  }
+  .role-chip {
+    padding: 4px 7px;
+    border: 1px solid rgba(255, 196, 0, .3);
+    border-radius: 4px;
+    background: rgba(255, 196, 0, .09);
+    color: var(--yellow);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    letter-spacing: .1em;
+  }
+  .avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #ffc400;
+    color: #111;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .bell-dot {
+    position: relative;
+  }
+  .bell-dot::after {
+    content: '';
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--yellow);
+  }
+
+  .update-strip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 14px;
+    background: rgba(4, 6, 8, .72);
+    border-bottom: 1px solid var(--shell-line);
+    color: rgba(233, 237, 242, .86);
+    font-size: 11.5px;
+    line-height: 1.4;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035);
+  }
+  .update-strip .msg { flex: 1; min-width: 140px; }
+  .update-strip strong { color: #fff; font-weight: 600; }
+  .update-btn {
+    min-height: 30px;
+    padding: 0 11px;
+    border: 1px solid #fff;
+    border-radius: 4px;
+    background: #fff;
+    color: #111;
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    font-weight: 600;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .update-x {
+    border: 0;
+    background: none;
+    color: rgba(233, 237, 242, .58);
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  .work-area {
+    display: grid;
+    grid-template-columns: 390px minmax(0, 1fr);
+    gap: 14px;
+    padding: 14px;
+    align-items: start;
+  }
+
+  /* ── IR list pane ─────────────────────────────────────────────────────── */
+  .list-pane { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .list-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .list-index {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: .1em;
+    color: var(--muted);
+  }
+  .list-name {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .16em;
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--panel-2);
+  }
+  .seg button {
+    min-height: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .seg button.active { background: var(--yellow); color: #111; font-weight: 600; }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: 1 1 100%;
+    min-height: 36px;
+    padding: 0 11px;
+    border: 1px solid var(--field-line);
+    border-radius: 6px;
+    background: var(--field);
+    color: var(--soft);
+    font-size: 11.5px;
+  }
+  .search svg { width: 14px; height: 14px; }
+  .list-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+  .filter-btn {
+    min-height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel-2);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: .06em;
+  }
+  .ir-list { display: flex; flex-direction: column; gap: 9px; }
+  .ir-card {
+    position: relative;
+    padding: 13px 13px 11px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .ir-card.selected {
+    border-color: rgba(255, 196, 0, .7);
+    box-shadow: 0 0 0 1px rgba(255, 196, 0, .25), var(--shadow);
+  }
+  .ir-card.selected::before {
+    content: '';
+    position: absolute;
+    left: -1px;
+    top: 12px;
+    bottom: 12px;
+    width: 2px;
+    background: var(--yellow);
+    border-radius: 0 2px 2px 0;
+  }
+  .ir-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .ir-no {
+    font-family: var(--font-mono);
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: .02em;
+    color: var(--text);
+  }
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 7px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--badge-bg);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .status::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    background: currentColor;
+  }
+  .status.production { color: var(--accent-ink); border-color: rgba(255, 196, 0, .35); background: var(--accent-soft); }
+  .status.investigation { color: var(--blue-ink); border-color: var(--blue-border); background: var(--blue-soft); }
+  .status.open { color: var(--muted); }
+  .status.delivered { color: var(--green-ink); border-color: var(--green-border); background: var(--green-soft); }
+  .ir-title {
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text);
+  }
+  .ir-sub {
+    margin: 0 0 11px;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .ir-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--line);
+    color: var(--soft);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+  }
+  .progress {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: .04em;
+  }
+  .progress-track {
+    position: relative;
+    width: 65px;
+    height: 5px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--panel-2);
+    overflow: hidden;
+  }
+  .progress-track i {
+    display: block;
+    height: 100%;
+    background: var(--yellow);
+    border-radius: 2px;
+  }
+  .progress.complete .progress-track i { background: #31a06c; }
+  .progress.complete { color: var(--green-ink); }
+
+  /* ── Detail pane ──────────────────────────────────────────────────────── */
+  .detail-pane { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  .detail-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 15px 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .detail-kicker {
+    margin: 0 0 4px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+  .detail-title {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 21px;
+    font-weight: 650;
+    letter-spacing: .02em;
+    color: var(--text);
+  }
+  .detail-sub {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+  .detail-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 25px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel-2);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .chip.high { color: var(--red-ink); border-color: var(--red-border); background: var(--red-soft); }
+  .chip.accent { color: var(--accent-ink); border-color: rgba(255, 196, 0, .35); background: var(--accent-soft); }
+
+  .tabs {
+    display: flex;
+    gap: 5px;
+    overflow-x: auto;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: none;
+    min-height: 31px;
+    padding: 0 11px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .tab.active {
+    border-color: var(--yellow);
+    background: var(--yellow);
+    color: #111;
+    font-weight: 600;
+  }
+
+  .detail-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 235px;
+    gap: 12px;
+    align-items: start;
+  }
+  .panel {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .panel-title {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+  }
+  .panel-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+  }
+  .field input, .field textarea, .field select {
+    width: 100%;
+    border: 1px solid var(--field-line);
+    border-radius: 6px;
+    background: var(--field);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.5;
+    outline: none;
+  }
+  .field input, .field select { height: 36px; padding: 0 10px; }
+  .field textarea { min-height: 78px; padding: 9px 10px; resize: vertical; }
+  .field input:focus, .field textarea:focus, .field select:focus {
+    border-color: var(--yellow);
+    box-shadow: 0 0 0 3px rgba(255, 196, 0, .13);
+  }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field select {
+    appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 14px) 15px, calc(100% - 9px) 15px;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+  }
+  .evidence-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .evidence {
+    min-width: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--panel-2);
+  }
+  .evidence .thumb {
+    height: 68px;
+    background: var(--thumb-1);
+  }
+  .evidence:nth-child(2) .thumb { background: var(--thumb-2); }
+  .evidence:nth-child(3) .thumb { background: var(--thumb-3); }
+  .evidence span {
+    display: block;
+    padding: 6px 7px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 7.5px;
+    letter-spacing: .03em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .btn-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 13px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel-2);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .btn.primary {
+    border-color: var(--btn);
+    background: var(--btn);
+    color: var(--btn-fg);
+  }
+  .btn.primary:hover { background: var(--btn-hover); border-color: var(--btn-hover); color: var(--btn-hover-fg); }
+  .side-stack { display: flex; flex-direction: column; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kv > div { min-width: 0; }
+  .kv span {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--soft);
+    font-family: var(--font-mono);
+    font-size: 7.5px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .kv b { display: block; font-size: 11.5px; font-weight: 600; color: var(--text); }
+  .activity { display: flex; flex-direction: column; gap: 9px; }
+  .activity-item {
+    padding-left: 11px;
+    border-left: 2px solid var(--line);
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.45;
+  }
+  .activity-item b { color: var(--text); font-weight: 600; }
+  .activity-item time {
+    display: block;
+    margin-top: 2px;
+    color: var(--soft);
+    font-family: var(--font-mono);
+    font-size: 7.5px;
+    letter-spacing: .04em;
+  }
+  .activity-item.accent { border-left-color: var(--yellow); }
+
+  .legend {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  .legend-card {
+    padding: 14px 16px;
+    border: 1px solid var(--review-line);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .025);
+    color: var(--review-muted);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .legend-card b {
+    display: block;
+    margin-bottom: 4px;
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+  }
+  .legend-card em { color: var(--yellow); font-style: normal; }
+  .review-foot {
+    margin-top: 16px;
+    color: rgba(233, 237, 242, .38);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  @media (max-width: 1180px) {
+    .work-area { grid-template-columns: 330px minmax(0, 1fr); }
+    .detail-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 900px) {
+    .review-shell { padding: 16px 12px 28px; }
+    .app-mock { grid-template-columns: 1fr; border-radius: 14px; }
+    .sidebar {
+      flex-direction: row;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-right: 0;
+      border-bottom: 1px solid var(--shell-line);
+      overflow-x: auto;
+    }
+    .brand { padding: 0 12px 0 0; border-bottom: 0; border-right: 1px solid var(--shell-line); }
+    .nav-group { flex-direction: row; align-items: center; }
+    .nav-label, .side-foot { display: none; }
+    .nav-item { white-space: nowrap; min-height: 32px; padding: 6px 9px; }
+    .nav-item.active { box-shadow: inset 0 -2px 0 var(--yellow); }
+    .work-area { grid-template-columns: 1fr; }
+    .ir-list { display: grid; grid-template-columns: 1fr 1fr; }
+    .legend { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 620px) {
+    .review-head { align-items: stretch; }
+    .mode-box { width: 100%; }
+    .mode-box label { min-width: 0; min-height: 50px; padding: 8px 10px; }
+    .ir-list { grid-template-columns: 1fr; }
+    .detail-head { flex-direction: column; }
+    .detail-chips { justify-content: flex-start; }
+    .field-row { grid-template-columns: 1fr; }
+    .evidence-row { grid-template-columns: 1fr 1fr; }
+    .evidence:nth-child(3) { display: none; }
+    .update-strip { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+
+<input class="mode-radio" type="radio" name="app-theme-mode" id="mode-hybrid" checked>
+<input class="mode-radio" type="radio" name="app-theme-mode" id="mode-dark">
+
+<div class="review-shell">
+  <header class="review-head">
+    <div>
+      <p class="eyebrow">I-PASSBOOK / INSIDE-APP THEME REVIEW</p>
+      <h1>After sign-in, brought into the same world.</h1>
+      <p class="lede">A live look at the two directions discussed: the recommended hybrid — cool dark shell with a readable cool-light workspace — and the full cool-dark version. Toggle between them.</p>
+    </div>
+    <div class="mode-box" role="group" aria-label="Choose preview theme">
+      <label for="mode-hybrid">Hybrid <small>Recommended</small></label>
+      <label for="mode-dark">Full cool dark</label>
+    </div>
+  </header>
+
+  <main class="app-mock" aria-label="I-PASSBOOK inside-app theme mock">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="../assets/icon-mark.png" alt="">
+        <span>I-PASSBOOK</span>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">Service Desk</div>
+        <div class="nav-item active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          IRS <span class="count">5</span>
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V9m5 10V5m5 14v-7m5 7V8"/></svg>
+          Insights
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg>
+          Log Analyser
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.09A1.7 1.7 0 0 0 8.5 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.1 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H2.3v-4h.09A1.7 1.7 0 0 0 4.1 8.5a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 8.5 4.1a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V2.3h4v.09A1.7 1.7 0 0 0 15 4.1a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 8.5a1.7 1.7 0 0 0 .6 1 1.7 1.7 0 0 0 1.1.4h.09v4h-.09a1.7 1.7 0 0 0-1.7 1.1z"/></svg>
+          Setup
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>
+          CS Form
+        </div>
+        <div class="nav-label" style="margin-top:12px">Administration</div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M17 8h4M19 6v4"/></svg>
+          User Access
+        </div>
+      </div>
+      <div class="side-foot">
+        Signed in as
+        <b>Monish Raza</b>
+        <span>ADMIN · v195</span>
+      </div>
+    </aside>
+
+    <section class="workspace">
+      <header class="topbar">
+        <div class="top-left">
+          <span class="icon-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </span>
+          <span class="top-title">I-PASSBOOK</span>
+          <span class="role-chip">ADMIN</span>
+        </div>
+        <div class="top-right">
+          <span class="icon-btn bell-dot">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M18 9a6 6 0 0 0-12 0c0 6-2 6-2 7h16c0-1-2-1-2-7zM10 20h4"/></svg>
+          </span>
+          <span class="avatar">MR</span>
+        </div>
+      </header>
+
+      <div class="update-strip">
+        <span class="msg">A new version of I-PASSBOOK is ready <strong>v195</strong> — the app will restart.</span>
+        <button type="button" class="update-btn">Update now</button>
+        <button type="button" class="update-x" aria-label="Not now">&times;</button>
+      </div>
+
+      <div class="work-area">
+        <div class="list-pane">
+          <div class="list-toolbar">
+            <span class="list-index">01 /</span>
+            <span class="list-name">IRS</span>
+            <div class="seg" aria-label="View">
+              <button type="button" class="active">List</button>
+              <button type="button">Board</button>
+              <button type="button">Grid</button>
+            </div>
+            <div class="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+              Search by IR number or drone ID…
+            </div>
+            <div class="list-meta">
+              <span>5 total</span>
+              <button type="button" class="filter-btn">Filters ›</button>
+            </div>
+          </div>
+
+          <div class="ir-list">
+            <article class="ir-card selected">
+              <div class="ir-top">
+                <span class="ir-no">IR409</span>
+                <span class="status production">Production</span>
+              </div>
+              <h3 class="ir-title">Hardware Damage</h3>
+              <p class="ir-sub">AgriKart Pvt Ltd · S25P014</p>
+              <div class="ir-foot">
+                <span class="progress">
+                  <span class="progress-track"><i style="width:43%"></i></span>
+                  3/7
+                </span>
+                <span>In status 4d · A. Sharma</span>
+              </div>
+            </article>
+
+            <article class="ir-card">
+              <div class="ir-top">
+                <span class="ir-no">IR408</span>
+                <span class="status investigation">Investigation</span>
+              </div>
+              <h3 class="ir-title">Firmware Issue</h3>
+              <p class="ir-sub">FarmVista Solutions · S100-003</p>
+              <div class="ir-foot">
+                <span class="progress">
+                  <span class="progress-track"><i style="width:29%"></i></span>
+                  2/7
+                </span>
+                <span>Raised 21d ago</span>
+              </div>
+            </article>
+
+            <article class="ir-card">
+              <div class="ir-top">
+                <span class="ir-no">IR407</span>
+                <span class="status open">Open</span>
+              </div>
+              <h3 class="ir-title">Battery Issue</h3>
+              <p class="ir-sub">SkyHarvest Corp · S25P017</p>
+              <div class="ir-foot">
+                <span class="progress">
+                  <span class="progress-track"><i style="width:0%"></i></span>
+                  0/7
+                </span>
+                <span>Unassigned</span>
+              </div>
+            </article>
+
+            <article class="ir-card">
+              <div class="ir-top">
+                <span class="ir-no">IR406</span>
+                <span class="status delivered">Delivered</span>
+              </div>
+              <h3 class="ir-title">Operational Query</h3>
+              <p class="ir-sub">GreenField Agri · S25P010</p>
+              <div class="ir-foot">
+                <span class="progress complete">
+                  <span class="progress-track"><i style="width:100%"></i></span>
+                  7/7
+                </span>
+                <span>R. Kumar</span>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <div class="detail-pane">
+          <div class="detail-head">
+            <div>
+              <p class="detail-kicker">Damage · CR Representative: Adhik Nair</p>
+              <h2 class="detail-title">IR409 · Hardware Damage</h2>
+              <p class="detail-sub">AgriKart Pvt Ltd · Drone serial S25P014 · Raised 14 Sep 2026</p>
+            </div>
+            <div class="detail-chips">
+              <span class="chip accent">Production</span>
+              <span class="chip high">High priority</span>
+              <span class="chip">In status 4d</span>
+            </div>
+          </div>
+
+          <nav class="tabs" aria-label="Sections">
+            <span class="tab">Report</span>
+            <span class="tab">Overview</span>
+            <span class="tab active">A · Investigation</span>
+            <span class="tab">B · Inward</span>
+            <span class="tab">C · Quality</span>
+            <span class="tab">D · Costing</span>
+            <span class="tab">E · Production</span>
+            <span class="tab">F · Quality Test</span>
+            <span class="tab">G · PDI</span>
+            <span class="tab">Activity</span>
+          </nav>
+
+          <div class="detail-grid">
+            <section class="panel">
+              <div class="panel-head">
+                <h3 class="panel-title">A · Investigation</h3>
+                <div class="btn-row">
+                  <button type="button" class="btn">Download</button>
+                  <button type="button" class="btn primary">Save section</button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="field">
+                  <label>What did the customer report?</label>
+                  <textarea>After a routine flight, the aircraft reported a motor temperature warning and landed early. Visual inspection found a cracked right-front arm mount.</textarea>
+                </div>
+                <div class="field">
+                  <label>Investigation findings</label>
+                  <textarea>Impact mark consistent with a hard landing. No evidence of manufacturing defect. Motor tested normal after inspection.</textarea>
+                </div>
+                <div class="field-row">
+                  <div class="field">
+                    <label>Preventive action</label>
+                    <input value="Advise pre-flight arm inspection after transport">
+                  </div>
+                  <div class="field">
+                    <label>Warranty status</label>
+                    <select>
+                      <option>Out of warranty — chargeable</option>
+                      <option>In warranty</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Evidence — photos and PDFs</label>
+                  <div class="evidence-row">
+                    <div class="evidence">
+                      <div class="thumb"></div>
+                      <span>arm-mount-front.jpg</span>
+                    </div>
+                    <div class="evidence">
+                      <div class="thumb"></div>
+                      <span>impact-mark.jpg</span>
+                    </div>
+                    <div class="evidence">
+                      <div class="thumb"></div>
+                      <span>inspection-note.pdf</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <aside class="side-stack">
+              <section class="panel">
+                <div class="panel-head"><h3 class="panel-title">Workflow</h3></div>
+                <div class="panel-body">
+                  <div class="kv">
+                    <div><span>Status</span><b>Production</b></div>
+                    <div><span>Priority</span><b>High</b></div>
+                    <div><span>Assignee</span><b>A. Sharma</b></div>
+                    <div><span>Category</span><b>Hardware Damage</b></div>
+                  </div>
+                </div>
+              </section>
+              <section class="panel">
+                <div class="panel-head"><h3 class="panel-title">Recent activity</h3></div>
+                <div class="panel-body">
+                  <div class="activity">
+                    <div class="activity-item accent"><b>Section A saved</b> by A. Sharma<time>Today · 10:42</time></div>
+                    <div class="activity-item"><b>Status moved to Production</b> by Triage<time>Today · 09:18</time></div>
+                    <div class="activity-item"><b>Assigned to A. Sharma</b> by Triage<time>Yesterday · 17:05</time></div>
+                  </div>
+                </div>
+              </section>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <section class="legend">
+    <div class="legend-card">
+      <b>Hybrid — recommended</b>
+      Keeps the launch identity in the <em>shell</em> — sidebar, header, update strip and overlays — while the main workspace stays a cool-light surface for long forms, tables and PDF previews. Existing light/dark and palette choices stay available.
+    </div>
+    <div class="legend-card">
+      <b>Full cool dark</b>
+      Applies the cool dark launch surface to the entire app. Strongest visual match to the landing and login screens, but needs more contrast work across dense forms and may cost mobile performance if glass blur is overused.
+    </div>
+  </section>
+  <p class="review-foot">Static preview mock · no app data or backend calls</p>
+</div>
+</body>
+</html>

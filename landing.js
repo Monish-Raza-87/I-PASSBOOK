@@ -32,12 +32,14 @@
   // only the elements for the current width get a src — never both sets.
   //
   // The phone wall is network-aware (Network Information API):
-  //   good 4G / 5G  → all four films play
-  //   poor 4G / 3G  → first film only, the other tiles stay on their poster frames
+  //   4G / 5G (effectiveType '4g' or '5g')  → all four films play
+  //   3G / poor 4G (effectiveType '3g')      → first film only, the rest stay on posters
   //   2G / slow-2g / Save-Data / reduced-motion → posters only, no film bytes
-  // "Good" 4G means downlink >= 1.5 Mbps and rtt <= 300 ms; 5G reports as effectiveType
-  // '4g' in Chrome, so its higher downlink clears the same gate. Browsers without the
-  // API (iOS Safari) keep the previous full-wall behaviour.
+  // `effectiveType` is Chrome's own connection class: good Wi-Fi and good 4G/5G both
+  // report '4g', while a poor 4G link that the browser rates as 3G reports '3g'. Do not
+  // add stricter Mbps/RTT cut-offs on top — Chrome's downlink estimate is conservative
+  // (often 1–2 Mbps on perfectly fast Wi-Fi), so a higher threshold wrongly lites a
+  // good Wi-Fi connection. Browsers without the API (iOS Safari) keep the full wall.
   function networkMode() {
     if (reduce) return 'posters';
     if (net && net.saveData) return 'posters';
@@ -45,12 +47,6 @@
     var et = String(net.effectiveType || '').toLowerCase();
     if (et === 'slow-2g' || et === '2g') return 'posters';
     if (et === '3g') return 'lite';
-    if (et === '4g' || et === '5g') {
-      var down = Number(net.downlink);
-      var rtt = Number(net.rtt);
-      var poor = (isFinite(down) && down > 0 && down < 1.5) || (isFinite(rtt) && rtt > 300);
-      return poor ? 'lite' : 'full';
-    }
     return 'full';
   }
   var wideMq = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : { matches: true };

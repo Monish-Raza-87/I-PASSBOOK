@@ -643,7 +643,6 @@ body.landing-film #auth-container .door {
 body.landing-film #auth-container .door-bar { display: none; }
 body.landing-film #auth-container .door-body { padding: 16px 0 10px; }
 body.landing-film .door-title { font-size: 1.45rem; }
-body.landing-film .cust-welcome { font-size: 1.45rem; }
 
 /* The one filled action on the card is brand yellow, not the user's app palette: this
    is the front door, and the front door is Indrones. Alternatives stay neutral. */
@@ -828,18 +827,18 @@ body.landing-film .spotlight-close:hover {
 
 /* Copy inside the card. */
 body.landing-film .door-title,
-body.landing-film .cust-welcome,
 body.landing-film #code-view .code-title {
   color: #f4f6f8;
   font-weight: 600;
   letter-spacing: -.025em;
   line-height: 1.15;
 }
-body.landing-film .door-title { font-size: 26px; }
-body.landing-film .cust-welcome { font-size: 24px; }
+body.landing-film .door-title {
+  font-size: 26px;
+  letter-spacing: .01em;
+  text-transform: uppercase;
+}
 body.landing-film #code-view .code-title { font-size: 26px; }
-body.landing-film .cust-tagline { color: #b8c0c8; }
-body.landing-film .cust-lead { color: rgba(233, 237, 242, .72); }
 body.landing-film .cust-helper { color: rgba(233, 237, 242, .46); }
 body.landing-film .cust-unregistered { color: rgba(233, 237, 242, .58); }
 body.landing-film .auth-hint,
@@ -996,6 +995,49 @@ body.landing-film #code-view .auth-error {
   border-radius: 6px;
   background: rgba(255, 122, 110, .08);
   color: #ffb4aa;
+}
+
+/* ── THE EMPLOYEE'S THREE OPTIONS ─────────────────────────────────────────
+   One labelled group per door, separated by a hairline instead of an "or"
+   divider. The labels are quiet mono eyebrows; Option 1's Continue stays the
+   one filled white action, and Options 2/3 are neutral outlines. */
+body.landing-film #auth-form {
+  gap: 0;
+}
+body.landing-film #auth-form .door-title {
+  margin-bottom: 10px;
+}
+body.landing-film .auth-option {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+body.landing-film .auth-option + .auth-option {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(233, 237, 242, .12);
+}
+body.landing-film .auth-option-label {
+  margin: 0 0 2px;
+  color: rgba(233, 237, 242, .62);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: .11em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+body.landing-film #auth-quick {
+  margin-bottom: 0;
+}
+body.landing-film #auth-google-slot {
+  width: 100%;
+}
+body.landing-film #cust-form {
+  gap: 12px;
+}
+body.landing-film #cust-form .door-title {
+  margin-bottom: 4px;
 }
 
 /* The code step: six cool glass boxes, matching heading and secondary resend. */

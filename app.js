@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v189';
+const APP_VERSION = 'v190';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -3523,44 +3523,35 @@ function maybePromptQuickUnlock(email) {
 }
 
 //
-// Modes, and there are THREE: 'email', 'unlock' and 'pattern'. There is no
-// password mode - every account signs in with the emailed 6-digit code.
-// 'email' is the entry screen (address + Continue), which is also where the
-// quick-unlock pair lives; 'unlock' / 'pattern' are the two local gestures on a
-// registered device.
+// Modes: 'email' is the entry screen (three labelled options including OTP),
+// 'unlock' renders the same entry screen, and 'pattern' is kept only for a device
+// that already enrolled pattern-only quick unlock. There is no password mode.
 function setAuthMode(mode) {
   _authMode = mode;
   const set = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
   hideMethodInactiveNote();
 
-  // The owner, 2026-10-08: "instead of having two screens, one for email based login
-  // and another for other options such as finger print etc, can we not have one?"
-  // So 'email' and 'unlock' are the SAME screen and render identically.
+  // 'email' and 'unlock' are the SAME entry screen: Option 1 OTP, Option 2 Google,
+  // Option 3 fingerprint / passkey. The pattern canvas is only shown when a legacy
+  // pattern-only device opens straight onto it.
   const entry = (mode === 'email' || mode === 'unlock');
   set('auth-signin-btn', entry);
+  set('auth-otp-option', entry);
 
-  const quickOn = (entry || mode === 'pattern');
-  set('auth-quick', quickOn);
-  const quickNow = quickOn ? (loadUnlock() || {}) : {};
-  if (quickOn) {
-    const fp  = !!(quickNow.credentialId || quickNow.mode === 'fingerprint');
-    const pat = !!quickNow.patternHash;
-    set('auth-unlock-btn',   mode === 'pattern' ? fp : true);
-    set('auth-pattern-link', mode === 'pattern' ? pat : true);
-  }
-  set('auth-pattern',       mode === 'pattern');
-  set('auth-back-link',     !entry);
+  set('auth-quick', entry);
+  set('auth-pattern', mode === 'pattern');
+  set('auth-back-link', !entry);
   const backOut = document.getElementById('auth-back-link');
   if (backOut) backOut.textContent = 'Back to sign in';
   // The email field feeds the entry screen. Only the pattern canvas has none: that
   // screen knows the email from the device's own record.
-  set('auth-email',         mode !== 'pattern');
-  const firstStep = entry;
+  set('auth-email', mode !== 'pattern');
   const gisOn = googleIdConfigured();
-  set('auth-google-btn',    firstStep && !gisOn && !!CONFIG.SSO_URL);
-  set('auth-google-slot',   firstStep && gisOn);
-  if (firstStep && gisOn) renderGoogleIdButton();
-  set('auth-or',            firstStep && (gisOn || !!CONFIG.SSO_URL || quickOn));
+  const googleOn = gisOn || !!CONFIG.SSO_URL;
+  set('auth-google-option', entry && googleOn);
+  set('auth-google-btn', entry && !gisOn && !!CONFIG.SSO_URL);
+  set('auth-google-slot', entry && gisOn);
+  if (entry && gisOn) renderGoogleIdButton();
   const hint = document.getElementById('auth-hint-text');
   if (hint) { hint.textContent = ''; hint.style.display = 'none'; }
   const signBtn = document.getElementById('auth-signin-btn');
@@ -3614,20 +3605,18 @@ function wireAuthForm() {
   const googleBtn = document.getElementById('auth-google-btn');
   if (googleBtn) googleBtn.addEventListener('click', submitGoogleSignIn);
 
-  // Quick unlock, on the sign-in screen. The two doors are ALWAYS drawn (see
-  // setAuthMode), so a tap has two possible meanings and the record decides which: open
-  // the door, or explain how to get one. Nothing here re-reads the record from a
-  // closure captured at wiring time — `loadUnlock()` is the live value, and the setup
-  // overlay writes it while this page is open.
-  const methodReady = (which) => {
+  // Quick unlock, on the sign-in screen. Option 3 is ALWAYS drawn (see setAuthMode),
+  // so a tap has two possible meanings and the record decides which: open the door,
+  // or explain how to get one. Nothing here re-reads the record from a closure
+  // captured at wiring time - `loadUnlock()` is the live value, and the setup overlay
+  // writes it while this page is open.
+  const methodReady = () => {
     const q = loadUnlock() || {};
-    return which === 'fingerprint'
-      ? !!(q.credentialId || q.mode === 'fingerprint')
-      : !!q.patternHash;
+    return !!(q.credentialId || q.mode === 'fingerprint');
   };
   const unlockBtn = document.getElementById('auth-unlock-btn');
   if (unlockBtn) unlockBtn.addEventListener('click', async () => {
-    if (!methodReady('fingerprint')) return showMethodInactiveNote('inactive');
+    if (!methodReady()) return showMethodInactiveNote('inactive');
     // ── THE SECOND STORY, AND IT IS NOT THE SAME ONE ──────────────────────────────
     // The method IS on for this account, so the steps above are the wrong answer: they
     // would send him to switch on something that is already on. The remaining way a tap
@@ -3641,12 +3630,6 @@ function wireAuthForm() {
     // one gate that answers both halves of "can this machine do it".
     if (!(await quickUnlockBiometricAvailable())) return showMethodInactiveNote('nohardware');
     submitUnlock('fingerprint');
-  });
-  const patternLink = document.getElementById('auth-pattern-link');
-  if (patternLink) patternLink.addEventListener('click', () => {
-    if (!methodReady('pattern')) return showMethodInactiveNote('inactive');
-    setAuthMode('pattern');
-    patternForUnlock();
   });
   const noteClose = document.getElementById('auth-method-note-close');
   if (noteClose) noteClose.addEventListener('click', hideMethodInactiveNote);

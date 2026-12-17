@@ -1915,29 +1915,7 @@ html[data-sso="wait"] #sso-wait { display: flex; }
 .door-body[hidden] { display: none !important; }
 
 /* ── The customer's welcome, and the helper under its field ───────────────────
-   The only prose on the landing page, and it is here because the owner asked for it
-   by name. The three lines step DOWN in size and in weight: welcome, tagline, then the
-   instruction — so a person scanning the panel reads the shape of it before reading a
-   word of it, and lands on the field. */
-.cust-welcome {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: var(--weight-bold);
-  color: var(--ink-gray-9);
-  text-align: left;
-}
-.cust-tagline {
-  margin: 0.15rem 0 0;
-  font-size: var(--text-sm);
-  color: var(--ink-gray-7);
-  text-align: left;
-}
-.cust-lead {
-  margin: 0.75rem 0 0.15rem;
-  font-size: var(--text-sm);
-  color: var(--ink-gray-6);
-  text-align: left;
-}
+   The helper under the customer's field, and the onboarding line under the divider. */
 /* THE HELPER LINE, "in not so highlighted way". It sits UNDER the field it is about and
    in the quietest ink on the card — quieter than the labels, quieter than a hint. It is
    a sentence, so it is allowed to wrap to two lines on a phone; `1.45` keeps those two
@@ -1956,7 +1934,8 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   font-size: var(--text-xs);
   line-height: 1.5;
   color: var(--ink-gray-6);
-  text-align: left;
+  text-align: justify;
+  text-justify: inter-word;
   user-select: text;
 }
 

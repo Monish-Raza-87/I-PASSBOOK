@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>I-PASSBOOK — Customer portal theme options</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100dvh;
+    padding: 28px 18px 40px;
+    background:
+      radial-gradient(60rem 40rem at 50% -15%, rgba(255, 196, 0, .08), transparent 60%),
+      #070a0d;
+    color: #f4f6f8;
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { width: min(1060px, 100%); margin: 0 auto; }
+  .eyebrow {
+    margin: 0 0 9px;
+    color: rgba(233, 237, 242, .46);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 0;
+    max-width: 20ch;
+    font-size: clamp(28px, 5vw, 46px);
+    line-height: 1.04;
+    letter-spacing: -.04em;
+    font-weight: 650;
+  }
+  .lede {
+    margin: 12px 0 0;
+    max-width: 68ch;
+    color: rgba(233, 237, 242, .58);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    margin-top: 26px;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px;
+    border: 1px solid rgba(233, 237, 242, .14);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .025);
+    color: inherit;
+    text-decoration: none;
+    transition: border-color .16s ease, background .16s ease, transform .16s ease;
+  }
+  .card:hover { border-color: rgba(255, 196, 0, .65); background: rgba(255, 196, 0, .055); transform: translateY(-2px); }
+  .num {
+    color: #ffc400;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    letter-spacing: .12em;
+  }
+  .card h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.025em; }
+  .card p { margin: 0; color: rgba(233, 237, 242, .55); font-size: 12.5px; line-height: 1.55; }
+  .badge {
+    display: inline-flex;
+    align-self: flex-start;
+    margin-top: 4px;
+    padding: 4px 8px;
+    border: 1px solid rgba(255, 196, 0, .4);
+    border-radius: 4px;
+    background: rgba(255, 196, 0, .12);
+    color: #ffd75c;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 8px;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+  }
+  .swatches { display: flex; gap: 5px; margin-top: 4px; }
+  .swatches i { width: 18px; height: 18px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, .14); }
+  .foot {
+    margin-top: 22px;
+    color: rgba(233, 237, 242, .35);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="eyebrow">I-PASSBOOK / CUSTOMER PORTAL THEME REVIEW</p>
+    <h1>Which customer portal feels right?</h1>
+    <p class="lede">Three directions for the signed-in customer space. Open each one, switch between them with the bar at the top, and see how the layout feels on desktop and phone.</p>
+
+    <div class="grid">
+      <a class="card" href="option-1-hybrid.html">
+        <span class="num">OPTION 01</span>
+        <h2>Hybrid</h2>
+        <p>Cool dark header and brand mark with a calm cool-light workspace. Closest match to the employee app’s new Hybrid theme.</p>
+        <div class="swatches" aria-hidden="true">
+          <i style="background:#080b0e"></i><i style="background:#edf1f5"></i><i style="background:#ffc400"></i>
+        </div>
+        <span class="badge">Recommended</span>
+      </a>
+
+      <a class="card" href="option-2-full-cool-dark.html">
+        <span class="num">OPTION 02</span>
+        <h2>Full Cool Dark</h2>
+        <p>The whole customer portal lives in the cool dark launch surface. Strongest match to the landing and login experience.</p>
+        <div class="swatches" aria-hidden="true">
+          <i style="background:#070a0d"></i><i style="background:#10161d"></i><i style="background:#ffc400"></i>
+        </div>
+      </a>
+
+      <a class="card" href="option-3-cool-paper.html">
+        <span class="num">OPTION 03</span>
+        <h2>Cool Paper</h2>
+        <p>A light-first, document-friendly customer portal with a white header, cool neutrals and yellow accents. No dark shell.</p>
+        <div class="swatches" aria-hidden="true">
+          <i style="background:#f6f8fb"></i><i style="background:#101820"></i><i style="background:#ffc400"></i>
+        </div>
+      </a>
+    </div>
+
+    <p class="foot">Static preview mocks · no customer data or backend calls</p>
+  </div>
+</body>
+</html>

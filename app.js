@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v192';
+const APP_VERSION = 'v193';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -3981,11 +3981,9 @@ function showDoorTab(which) {
   const w = DOORS.indexOf(which) >= 0 ? which : 'employee';
   DOORS.forEach(d => setDoor(d, d === w));
   const field = document.getElementById(w === 'customer' ? 'cust-email' : 'auth-email');
-  if (field) {
-    setTimeout(() => {
-      try { field.focus({ preventScroll: true }); } catch (e) { field.focus(); }
-    }, 40);
-  }
+  // No autofocus on the entry field: on a phone that opens the keyboard immediately and
+  // hides the card the person just asked to see. The field is still one tap away.
+  if (field) field.blur && field.blur();
 }
 
 // ─── THE LANGUAGE PICKER ───────────────────────────────────────────────────────

@@ -176,10 +176,8 @@
       var bar = document.getElementById('door-' + role + '-toggle');
       if (bar && bar.getAttribute('aria-expanded') !== 'true') bar.click();
     }
-    // app.js focuses the field it wants once the door is open; this only has to
-    // move the caret into the column so a keyboard lands in the right place.
-    var field = document.getElementById(role === 'customer' ? 'cust-email' : 'auth-email');
-    if (field) setTimeout(function () { try { field.focus({ preventScroll: true }); } catch (e) { field.focus(); } }, 60);
+    // No autofocus here: opening the card must not raise a phone keyboard over the
+    // first view of the Employee/Customer space. The field stays ready for a tap.
     // A playing film behind a blurred scrim is decode for a picture nobody is reading;
     // every tile holds its frame while the card is up.
     pauseFilms();

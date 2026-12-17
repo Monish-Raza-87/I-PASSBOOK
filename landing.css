@@ -1087,3 +1087,53 @@ body.landing-film #code-view .code-resend .btn:hover {
   color: #111;
 }
 body.landing-film #code-view .code-resend-note { color: rgba(233, 237, 242, .55); }
+
+/* ── THE UPDATE NOTICE ON THE SIGN-IN CARD ─────────────────────────────────
+   Same cool translucent glass as the card itself, not the old amber/brown
+   banner treatment. The Update now button is the same white primary action as
+   Continue, compact enough to sit in the banner. */
+body.landing-film #auth-container .update-banner {
+  padding: 10px 12px;
+  border: 1px solid rgba(233, 237, 242, .16);
+  border-radius: 8px;
+  background: rgba(4, 6, 8, .42);
+  color: #e9edf2;
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03);
+}
+body.landing-film #auth-container #update-banner-auth {
+  border: 1px solid rgba(233, 237, 242, .16);
+  margin-bottom: 14px;
+}
+body.landing-film #auth-container .update-banner .update-banner-btn {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #fff;
+  border-radius: 4px;
+  background: #fff;
+  color: #111;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+body.landing-film #auth-container .update-banner .update-banner-btn:hover {
+  background: #ffc400;
+  border-color: #ffc400;
+  color: #111;
+}
+body.landing-film #auth-container .update-banner .update-banner-btn:active {
+  background: #ffd23d;
+  border-color: #ffd23d;
+  color: #111;
+}
+body.landing-film #auth-container .update-banner-x {
+  border-radius: 4px;
+  color: rgba(233, 237, 242, .65);
+}
+body.landing-film #auth-container .update-banner-x:hover {
+  background: rgba(233, 237, 242, .1);
+  color: #fff;
+}

@@ -21,6 +21,8 @@ const r = makeReporter();
 const SW = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 const HTML = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const APP = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+const VIEWS = fs.readFileSync(new URL('../views.css', import.meta.url), 'utf8');
+const LANDING_CSS = fs.readFileSync(new URL('../landing.css', import.meta.url), 'utf8');
 
 // THE VERSIONS THIS FILE TALKS ABOUT ARE DERIVED, NOT TYPED. They were the literals
 // 'v99' and 'v100' once, which meant a release turned "a newer build" into "the build
@@ -121,6 +123,11 @@ r.ok('one slot is inside the app shell and one inside the sign-in card',
 r.ok('registration asks for updateViaCache none, and says honestly what it is for',
   /register\('\.\/sw\.js', \{ updateViaCache: 'none' \}\)/.test(HTML) &&
   /NOT what makes updates land/.test(HTML));
+r.ok('...and the notice wears the new theme, not the old amber/brown identity',
+  /\.update-banner \{[^}]*background:\s*var\(--surface-gray-2\)/.test(VIEWS) &&
+  !/\.update-banner \{[^}]*--surface-amber/.test(VIEWS) &&
+  /body\.landing-film #auth-container \.update-banner \{[^}]*background:\s*rgba\(4, 6, 8, \.42\)/.test(LANDING_CSS) &&
+  /body\.landing-film #auth-container \.update-banner \.update-banner-btn \{[^}]*background:\s*#fff/.test(LANDING_CSS));
 
 // ══════════════════════════════════════════════════════════════════════════════
 // The stub is deliberately only as capable as the real API — a fake that invents

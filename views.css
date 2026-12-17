@@ -589,8 +589,8 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0.9rem;
-  background: var(--surface-amber-2);
-  color: var(--ink-amber-8);
+  background: var(--surface-gray-2);
+  color: var(--ink-gray-9);
   font-size: var(--text-sm);
   flex: 0 0 auto;
 }
@@ -610,14 +610,15 @@
   cursor: pointer;
   border-radius: var(--radius-3);
 }
-.update-banner-x:hover { background: var(--surface-amber-3); }
+.update-banner-x:hover { background: var(--surface-gray-3); }
 
-/* Slot 1 — under the app header, above the panes. A hairline separates it from
+/* Slot 1 - under the app header, above the panes. A hairline separates it from
    the header it hangs beneath. */
-#update-banner-ws { border-bottom: 1px solid var(--outline-amber-2); }
-/* Slot 2 — inside the sign-in card, where it has to hold its own edge. */
+#update-banner-ws { border-bottom: 1px solid var(--outline-gray-2); }
+/* Slot 2 - inside the sign-in card, where it has to hold its own edge. The
+   landing-film block in landing.css re-skins this slot to the cool glass card. */
 #update-banner-auth {
-  border: 1px solid var(--outline-amber-2);
+  border: 1px solid var(--outline-gray-2);
   border-radius: var(--radius-4);
   margin-bottom: 1rem;
 }

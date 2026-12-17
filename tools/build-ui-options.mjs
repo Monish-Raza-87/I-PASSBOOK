@@ -85,7 +85,7 @@ const REQUIRED = [
   'badge', 'prio',
   'glass-card', 'landing-head', 'landing-mark', 'landing-wordmark', 'landing-brand',
   'landing-full', 'wa-corner', 'wa-glyph',
-  'doors', 'door', 'door-bar', 'door-role', 'door-chev', 'door-body', 'door-title',
+  'doors', 'door', 'door-bar', 'door-role', 'door-chev', 'door-body',
   'landing-terms', 'landing-lang', 'landing-foot', 'auth-hint',
   'auth-option', 'auth-option-label', 'auth-or', 'cust-helper', 'cust-unregistered',
   'code-card', 'code-title', 'code-sub', 'code-email', 'code-boxes', 'code-box',
@@ -194,7 +194,6 @@ const screenSignIn = () => `
           <section class="door glass-card">
             ${doorBar('Employee', true)}
             <div class="door-body">
-              <h2 class="door-title">LOG IN TO I-PASSBOOK</h2>
               <div class="auth-option">
                 <p class="auth-option-label">Option 1: OTP Based Login</p>
                 <input class="form-input" type="email" value="raza@indrones.com" readonly />
@@ -213,7 +212,6 @@ const screenSignIn = () => `
           <section class="door glass-card">
             ${doorBar('Customer', false)}
             <div class="door-body">
-              <h2 class="door-title">LOG IN TO I-PASSBOOK</h2>
               <input class="form-input" type="email" value="you@company.com" readonly />
               <p class="cust-helper">Use your official email registered with us while onboarding as a customer</p>
               <button type="button" class="btn">Continue</button>

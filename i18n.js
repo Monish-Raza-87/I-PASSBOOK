@@ -211,7 +211,6 @@
     // are alternatives to it, which is why the divider sits BETWEEN them and not above
     // the whole list.
     //
-    'auth.loginTitle':     'LOG IN TO I-PASSBOOK',
     'auth.email':          'you@indrones.com',
     'auth.continue':       'Continue',
     'auth.optOtp':         'Option 1: OTP Based Login',
@@ -649,7 +648,6 @@
     'priority.low':        'निम्न',
 
     // ── Signing in ───────────────────────────────────────────────────────────
-    'auth.loginTitle':     'I-PASSBOOK में लॉग इन करें',
     'auth.email':          'you@indrones.com',
     'auth.continue':       'जारी रखें',
     'auth.optOtp':         'विकल्प 1: OTP आधारित लॉगिन',

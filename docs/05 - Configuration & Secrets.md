@@ -69,25 +69,24 @@ log or a `Referer` header. The link target is built server-side from
 `CONFIG.APP_URL` and reads no request parameter — that, not a validation step, is what
 makes the door structurally incapable of an open redirect.
 
-**Google sign-in is additive, never a replacement.** Password + emailed code
+**Google sign-in is additive, never a replacement.** Email + emailed code
 remains a first-class door and the only one for a machine with no Google session
-or an address outside the domain (`EXTERNAL_EMAILS`). Sign-in is **two steps** in
-password mode: the password, then a 6-digit code emailed to the same address. The
+or an address outside the domain (`EXTERNAL_EMAILS`). Sign-in is **two steps**:
+the email, then a 6-digit code emailed to the same address. The
 code is issued once and reused for **8 hours from the send**, so a second sign-in
 inside that window (another device) needs no second mail. The window is a duration
 from issue, **not** "until the end of the working day" — a first sign-in at 2pm
 leaves the code live until 10pm. The session is **8h30m and absolute** — one
 working day, not slid forward on use — so everyone starts the day with a sign-in.
-A temporary password is refused on the Google door and pointed back at the
-password door, so the forced first-login change still happens. There is no
-self-signup on either door, so there is no captcha or allowlist either. See
+There is no password login or forced password change, and accounts created by
+admins are passwordless. There is no self-signup on either door, so there is no
+captcha or allowlist either. See
 [10 — Auth & Access Model](10 - Auth & Access Model.md).
 
 > ⚠️ **Never commit a credential to this repo.** It is **public**, and `gh-pages`
-> serves it as a live website. That means: no temp password in a commit message,
-> PR body, issue, docs file or test fixture; nothing but `hashPassword(temp, salt)`,
-> the salt and an issued-at timestamp ever reaches the store; and the local
-> credentials txt is deleted once the passwords have been handed over.
+> serves it as a live website. That means: no secret in a commit message,
+> PR body, issue, docs file or test fixture. The signed-in session token and the
+> emailed one-time code are the only credentials; never paste them into a repo file.
 
 ## What's Hardcoded in `backend.gs`
 
@@ -192,12 +191,12 @@ by several people, so anything in it is deletable by any of them.
 
 1. **The GAS URL is public and the endpoint answers without auth for the pre-auth
    actions only.** `listIRs`, `getPassbook`, `saveSection` and every admin action
-   require a session token; `ping`, `sessionCheck`, `login`, `changePassword`,
-   `forgotPassword` and `resetPassword` do not, by necessity. The rate limits on
-   `login`/`changePassword` (one shared `attempts.json`), on the emailed codes
-   (3 codes/hour/email, counted across **both** purposes, plus a 60s resend gap and
-   a **per-purpose** global hourly ceiling — 12 reset codes, 120 sign-in codes), and
-   the daily `MailApp` cap are what keep the open surface from being a guessing
+   require a session token; `ping`, `sessionCheck` and `login` do not, by necessity
+   (plus the Google handoff exchange). There is no password-recovery or password-change
+   endpoint any more. The rate limits on `login`/`deviceUnlock` (one shared
+   `attempts.json`), on the emailed codes (3 codes/hour/email, a 60s resend gap and
+   the per-purpose global hourly ceiling — 120 sign-in codes/hour), and the daily
+   `MailApp` cap are what keep the open surface from being a guessing
    oracle — they are load-bearing, not decoration.
 2. **No CORS restriction** — The GAS endpoint returns JSON to any origin.
 3. **File upload auth** — File uploads to Drive use the GAS service account, not the user's Google auth. All uploaded files get `ANYONE_WITH_LINK` sharing.
@@ -210,13 +209,11 @@ by several people, so anything in it is deletable by any of them.
    for exactly the people who used the app most. There is still no device-level
    session management or suspicious-login detection here; the mitigations are
    `logout`, or revoking from the admin's User Access modal.
-5. **Temp passwords travel in plaintext** — by design, in a txt the admin hands
-   over. They are stored only as a hash, expire after 14 days, and cannot become a
-   session: a must-change account is minted **no token** at all until it sets its
-   own password. The expiry is enforced on **both** doors that accept the
-   credential (`login` *and* `changePassword`, which is unauthenticated and takes
-   the same password) — enforcing it on only one left the side door open. The weak
-   link is the handover message, not the store.
+5. **No passwords exist to travel.** Admin-created accounts are passwordless; the
+   handover text carries only the link and the sign-in steps. The emailed 6-digit
+   code is delivered by mail, lives 8 hours, is reusable within that window, and is
+   bounded by the shared attempt counter, per-email/global budgets and resend gap.
+   The weak link is an inbox left open, not a stored secret.
 6. **One admin is a bus factor of one.** Nobody else can provision or unblock
    anyone. Adding one is a one-line `ADMIN_EMAILS` edit plus a GAS redeploy.
 7. **The session token is stored and travels in plaintext.** Tokens are opaque

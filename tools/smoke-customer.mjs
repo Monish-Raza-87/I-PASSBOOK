@@ -521,8 +521,8 @@ r.ok('the account exists afterwards', inv.call("JSON.stringify(!!findUser('new@a
 r.ok('and it is scoped', inv.call("JSON.stringify(customerCompany('new@acme.example'))") === '"Acme Survey"');
 r.ok('...and it is a customer, not an ordinary account with a job title',
   inv.call("JSON.stringify(getEffectiveAccess('new@acme.example').role)") === '"customer"');
-r.ok('and the account it made can never be used before a password is chosen',
-  inv.call("JSON.stringify(String(findUser('new@acme.example').mustChange))") === '"yes"');
+r.ok('and the account it made is passwordless - no hash and no mustChange flag',
+  inv.call("JSON.stringify(!findUser('new@acme.example').mustChange && !findUser('new@acme.example').hash)") === 'true');
 r.ok('an invitation email was actually sent',
   inv.mails.length === 1 && inv.mails[0].to === 'new@acme.example',
   JSON.stringify(inv.mails.map(m => m.to)));

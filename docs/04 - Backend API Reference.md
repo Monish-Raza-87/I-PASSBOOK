@@ -91,14 +91,14 @@ suffix on the department card. Both are suppressed when nobody is named.
 > enforces independently regardless — do not make the frontend the only check.
 
 The admin entry points are `listUsers` (read everything the modal needs in one
-call), `createUser` / `bulkCreateUsers`, `resetUserPassword`, `setUserStatus`,
+call), `createUser` / `bulkCreateUsers`, `setUserStatus`,
 `setUserDepartments`, `saveDepartment`, `deleteDepartment`, `purgeUsers`,
 `inviteCustomer` and `setCustomerCompany` — all gated by `requireAdmin`. There is no
 request-access flow: nobody asks, the admin grants.
 
 Every function that mutates the store (`saveSection`, `mintSession`, `issueAuthCode`,
 `doLogout`, `revokeAllSessions`, `pruneSessions`, `recordFailedLogin`,
-`clearFailedLogin`, the password flows, the user/department mutations, `purgeUsers`,
+`clearFailedLogin`, the sign-in flows, the user/department mutations, `purgeUsers`,
 `deleteDepartment`, `setUserDepartments`, `seedDepartments`, `seedMemberships`,
 `maintenancePruneAuditLog`) runs inside `withRowLock()` — a `LockService` script lock
 taken **before** the read.
@@ -268,7 +268,7 @@ Passing a sentinel irNumber returns that whole store keyed by sectionId, which i
 how `loadSentinelAll('__IRS__')` reads every ticket's workflow state in one call.
 
 ### `getMyAccess`
-Returns the signed-in user's `{ role, permissions: { 'sec-b': 'edit', …, 'sec-a': 'edit' }, triage, departments, mustChangePassword }`,
+Returns the signed-in user's `{ role, permissions: { 'sec-b': 'edit', …, 'sec-a': 'edit' }, triage, departments }`,
 used by the frontend's `canViewSection` / `canCommentSection` / `canEditSection` /
 `canTriage`. It is computed live from `access.json`, so a grant change takes effect
 on the next call — no session re-mint needed.
@@ -485,10 +485,7 @@ about an account:
 | `ping` | Version handshake. Returns `API_VERSION`; a stale cached frontend uses it to explain itself instead of failing obscurely. The frontend also fires it as a **wake-up** on the way to the sign-in screen, because Apps Script's cold start is measured in tens of seconds and the sign-in screen is the one place overlapping it costs the person nothing — see [02 — Architecture & Data Flow](02 - Architecture & Data Flow.md). |
 | `sessionCheck` | Cheap liveness probe. Called by `confirmSessionAlive()` — which treats an unreachable server as **alive**, because ejecting someone on a flaky connection is the bug, not the fix. **It also fails open on a store error**, with a message that never starts with `unauthorized`: the frontend's interceptor auto-logs-out on that prefix, so a `sessions.json` that cannot be read would sign out all twenty users in the same poll window. |
 | `backupPulse` | The **one public read of app health**: when the nightly backup last ran, and whether it was any good. Two fields and no more. It exists so the backup can be checked from outside when signing in is the thing that is broken — see [`backupPulse`](#backuppulse) below. |
-| `login` | Email + password → a code, then email + password + code → session token. **Two steps** — the password alone buys no token; see [`login`](#login) below. |
-| `changePassword` | Verifies the current password, clears the must-change flag, revokes every existing session, mints a new one. Unauthenticated by design (a first-login account has no token) and therefore wired to the **same** `attempts.json` limiter as `login` — and it enforces the **same temp-password expiry**, because a temp password posted here buys a session exactly as it would at `login`. Both go through `isTempPasswordAccount()` / `tempPasswordExpired()` so the two doors cannot drift. |
-| `forgotPassword` | Mails a 6-digit **reset** code. Response is byte-identical whether or not the account exists (no enumeration), and it does no throttling of its own — it calls the one shared `issueAuthCode(email, 'reset', CODE_TTL_MIN)`, which is where the per-email budget, the resend gap, the global ceiling and the retire-the-older-code rule live. |
-| `resetPassword` | Redeems the code (5-attempt cap, and a **reset** code is **consumed** by the reset it performs), sets the new password, revokes all sessions, and **returns no token** — the user then signs in, which proves the password was typed correctly. It **preserves** the account's `Status` rather than writing `'active'`: a reset must not re-enable an account an admin deliberately disabled, and it refuses a disabled account outright. It calls the lock-free `redeemCodeIn(…, consume=true)` inside its own wider lock, covering `codes.json`, `users.json` and `sessions.json` together — a redeem is one event, and a nested lock would deadlock rather than queue. |
+| `login` | Email + emailed 6-digit code → session token. **Two steps** — the email alone buys no token; any `password` field is ignored. See [`login`](#login) below. |
 | `googleExchange` | The Google door, **half two**. Takes a one-time **handoff code** — 32 hex characters minted a moment earlier by the domain-scoped deployment — and mints a session for the address that code belongs to, with the same last-login stamp and sign-in audit shape as `login`. It carries **no I-PASSBOOK credential at all** (the handoff code is the factor), which is why it lives pre-auth beside `logout`. It runs on the **primary** backend, because that is the deployment the app's own browser can reach. See below. |
 
 The Google door has **two halves on two deployments**, and `googleExchange` is only
@@ -637,11 +634,11 @@ door:
 
 | Condition | Answer |
 |---|---|
-| Google reported no account | "Google did not report an account for this browser. Use your email and password instead." |
-| Address outside `ALLOWED_DOMAIN` | Name the domain, and point at the password door |
+| Google reported no account | "Google did not report an account for this browser. Use your email and a sign-in code instead." |
+| Address outside `ALLOWED_DOMAIN` | Name the domain, and point at the email-code door |
 | No account row | "No account found for this email — ask an admin to create one." There is still **no self-signup**: a Google account is an identity, not a membership |
 | `Status` is `disabled` | Refuse; an admin must re-enable it |
-| Temp-password account | Refuse and point at the password door, so the **forced first-login change still happens**. Minting here would be the exact bypass the no-token rule in `doLoginPassword` exists to prevent |
+| Legacy `mustChange` row | Admitted like any other active account — the retired temp-password flag is ignored |
 
 `Session.getActiveUser()` — **never `getEffectiveUser()`**. The latter returns the
 *script owner*, so under "Execute as: Me" it would report `monish.raza` for every
@@ -653,24 +650,24 @@ see [05](05 - Configuration & Secrets.md) and [08](08 - Development Guide.md).
 
 It deliberately does **not** touch `attempts.json`, in either direction. Not
 `recordFailedLogin` — a Workspace session is not guessable, so there is nothing to
-throttle. And not `clearFailedLogin` either: someone fumbling their *password* must
+throttle. And not `clearFailedLogin` either: someone failing the email-code step must
 not be able to wash that counter away by clicking the Google button. The lockout
-counter belongs to the password door, and only the password door moves it.
+counter belongs to the login door, and only the login door moves it.
 
 `signinAuditLine(email, codeIssuedAt, device, nowMs, method)` takes an optional
 fifth argument, so the log reads `google sso · Chrome on Windows` instead of
-claiming a code was redeemed on a door that has no code. The password door's
+claiming a code was redeemed on a door that has no code. The email-code door's
 literals are unchanged.
 
 
-`forgotPassword` sends through `sendAuthMail`, which enforces a **global** daily
+Sign-in mail goes through `sendAuthMail`, which enforces a **global** daily
 `MAIL_DAILY_CAP` (400). That cap covers **every** mail this script sends, not just
 auth: `sendNudgeEmail` calls `mailQuotaOk('nudge')` before its own send and
 `sendAdminNotice` calls `mailQuotaOk('notice')` before its own, and **both** of those
 charge against the reserve side of the ceiling (`MAIL_AUTH_RESERVE`, 40) so a busy
-comment day — or a busy restore day — cannot starve the reset code. An uncapped path
-would not merely annoy: it would burn the day's quota and silently disable password
-recovery for the whole company. `mailQuotaOk()` is the single gate; add no send site
+comment day — or a busy restore day — cannot starve the sign-in code. An uncapped path
+would not merely annoy: it would burn the day's quota and silently disable sign-in
+for the whole company. `mailQuotaOk()` is the single gate; add no send site
 that skips it.
 
 `CONFIG.APP_URL` exists for one thing: the deep link in the admin restore notice. It
@@ -679,16 +676,13 @@ link is `<APP_URL>#/tickets/IR409`. Blanking it is a supported state: `irDeepLin
 returns `''` and the caller leaves the line out of the body, and nothing else in the
 app reads it.
 
-Both emailed-code paths are capped **across all emails** as well as per email,
-because GAS web apps expose no reliable client IP: without it, 3/hour/address times
-enough addresses spends the whole day's mail budget in an hour, and because
-`forgotPassword`'s response is generic nobody would notice. The ceiling is **per
-purpose** — `globalCodeCap(purpose)`, 12/hour for `'reset'` and 120/hour for
-`'login'` — and the 10x gap is deliberate: a reset code is issued to any
-unauthenticated caller for any address, while a sign-in code is issued **only after
-a correct password**. At a shared 12/hour, a 15-person team would exhaust the
-ceiling on one morning's sign-ins and the app would look broken at exactly the
-moment everyone is trying to start work.
+The `login` code is capped **across all emails** as well as per email, because GAS web
+apps expose no reliable client IP: without it, 3/hour/address times enough addresses
+spends the whole day's mail budget in an hour. The ceiling is **per purpose** —
+`globalCodeCap(purpose)`, 12/hour for non-login emailed-code purposes and 120/hour
+for `'login'` — so the whole team arriving between 9 and 10am is not refused a code
+after twelve. The per-email budget, resend gap and attempt cap are detailed in
+[10 — Auth & Access Model](10 - Auth & Access Model.md).
 
 ---
 
@@ -1087,7 +1081,8 @@ neither can be triggered from a browser:
 
 
 ### `login`
-Sign-in is **two steps**, and the password alone buys no session.
+Sign-in is **two steps**, and the email alone buys no session: the account is
+identified by email and proved by a 6-digit code sent to that address.
 
 ```
 POST {BASE_URL}
@@ -1100,97 +1095,46 @@ Content-Type: multipart/form-data
 |---|---|---|
 | `action` | string | `"login"` |
 | `email` | string | |
-| `password` | string | |
 | `code` | string | **optional** — the 6-digit sign-in code. Absent on step 1, present on step 2. |
-| `device` | string | **optional** — what the browser calls itself (`Android · Chrome`, `Windows · Edge`). Recorded in the sign-in audit on the step that mints the session; ignored otherwise. An older cached `app.js` sends nothing and the line reads `device not reported` rather than failing. |
-| `version` | string | **optional** — the build the browser is running, as `v<digits>` (`v55`). Stamped onto the account as `appVersion` on the step that mints the session; see [Which build each device is running](#which-build-each-device-is-running). An older cached `app.js` sends nothing, and **nothing is written** — a sign-in that cannot report a version must never blank the last one known. |
+| `resend` | string | **optional** — `"true"` asks for the live code to be mailed again (throttled). |
+| `device` | string | **optional** — what the browser calls itself; recorded in the sign-in audit on the step that mints the session. |
+| `version` | string | **optional** — the build as `v<digits>`, stamped onto the account on the step that mints the session. |
 
-**Step 1 — no `code`.** The password is verified, and then:
+A `password` field from an older cached client is **ignored**: `doLoginPassword`
+always delegates to `passwordlessLogin`.
 
-```json
-{
-  "status": "ok",
-  "otpRequired": true,
-  "email": "asha@indrones.com",
-  "name": "Asha P",
-  "codeSent": true,
-  "message": "We emailed you a 6-digit sign-in code."
-}
-```
+**Step 1 — no `code`.** An active account gets a code issued via
+`issueAuthCode(email, 'login', LOGIN_OTP_TTL_MIN)` and mailed, returning
+`{ status:'ok', otpRequired:true, codeSent:true, message:'We emailed you a 6-digit sign-in code.' }`
+with **no `sessionToken`**. A live code is reused (`codeSent:false`, no mail); an
+unknown or disabled address gets the same generic `otpRequired:true, codeSent:false`
+answer and no mail, so stage 1 is not an existence oracle. When there is no live code
+to reuse and none can be issued (per-email budget, resend gap, global ceiling) it
+answers the one honest error: `"Could not send a sign-in code just now — wait a
+minute and try again."`
 
-There is **no `sessionToken`** in that response. `codeSent` distinguishes the two
-outcomes, and the frontend branches on it rather than claiming a mail that was
-never sent:
-
-| `codeSent` | Meaning |
-|---|---|
-| `true` | No live code existed, so one was issued (`issueAuthCode(email, 'login', LOGIN_OTP_TTL_MIN)`) and emailed |
-| `false` | A live, unexpired code already existed, so **nothing was issued and no mail was sent** — `message` reads *"Enter the sign-in code already emailed to you today."* One code covers every sign-in that day, on every device |
-
-When there is no live code to reuse **and** one cannot be issued — the per-email
-hourly budget, the 60s resend gap, or the global hourly ceiling — this is the one
-place the sign-in path answers with an **error** instead of a prompt:
-
-```json
-{ "status": "error", "message": "Could not send a sign-in code just now — wait a minute and try again." }
-```
-
-That has to be an error. Telling the user to enter "the code we emailed you" when
-no code was sent and none can be sent would be a plain lie, and there is no way
-forward from that screen. The message deliberately does not say which limit was
-hit — that is admin-facing detail, not something a person signing in can act on.
-
-**Step 2 — with `code`.** The same `email` and `password` are sent again, plus the
-code. A correct code mints the ordinary session:
+**Step 2 — with `code`.** `verifyAuthCode(email, 'login', code, false)` —
+**`consume = false`**. A correct code mints the session:
 
 ```json
 { "status": "ok", "sessionToken": "…", "email": "asha@indrones.com", "access": { "role": "user", "permissions": { "sec-b": "view" }, "departments": [], "triage": false } }
 ```
 
-The redeem is `verifyAuthCode(email, 'login', code, false)` — **`consume = false`**.
-The code is deliberately **not** marked used on success; that reuse is the whole
-feature, and it is what lets the same code work on a phone at 9am and a desktop at
-2pm. What still bounds abuse is the **attempt counter**, which is shared across the
-day because the code entry is: **5** wrong guesses (`CODE_MAX_ATTEMPTS`) burn the
-code and force a fresh one. A wrong guess answers
-`{"status":"error","message":"Wrong code. N attempt(s) left."}`.
-
-**Both existing gates run before the OTP step**, so the new step bypasses neither:
-a **disabled** account is refused, and a temp-password account is answered
-`{ status: 'ok', mustChangePassword: true, … }` with **no token and no email sent**
-— asking a first-login user for an emailed code would be a step that buys nothing.
-
-**Password checking is unchanged.** The lockout (5 failures in a 10-minute window →
-15-minute lockout), the generic `"Wrong password."`, the deliberate
-no-account-found message and the temp-password TTL all run first and exactly as
-before — the OTP step is the last thing `doLoginPassword` does before it stamps
-`lastLoginAt` and mints the session.
-
-**A successful step 2 also writes the sign-in audit**, between the `lastLoginAt`
-stamp and the mint, in its own `try`:
-
-```json
-{"t":"19-Sep-2026 09:14:02","ir":"__AUTH__","sec":"signin","by":"asha@indrones.com",
- "ev":"signin","fid":"","old":"","nw":"code 1 min old · Android · Chrome"}
-```
-
-`nw` carries the **age of the code that was redeemed** and the device the browser
-claimed. The age is the point: a code issued at 9am and redeemed at 4pm reads
-`code 7h 12m old`, which is the shape of a code somebody else got hold of. Neither
-half of this can fail a sign-in — the write is wrapped, the session is minted after
-it, and the age read is wrapped too, so an unreadable `codes.json` records
-`age unknown` rather than refusing a verified login. See
+The code is deliberately reusable inside its 8h window; 5 wrong guesses
+(`CODE_MAX_ATTEMPTS`) burn it. A disabled account is refused at stage 2; a legacy
+`mustChange` flag is ignored and does not block sign-in. A successful sign-in stamps
+`lastLoginAt`/`appVersion`, appends the `signins.jsonl` audit line (in its own
+`try`, carrying the code's age and the device), and then mints the session. See
 [10](10 - Auth & Access Model.md) for the full record, and `reportRecentSignins(days)`
 for reading it back from the editor.
 
 ### Auth and access management
-`login` → session, in the two steps documented above. A first sign-in on an
-admin-issued temp password stops at `mustChangePassword` and goes through
-`changePassword` instead. `forgotPassword` → `resetPassword` for a lost password.
-`logout` revokes one session.
-Access is granted only through the admin actions listed under
-[Access Control](#access-control-two-levels-viewcomment-or-edit); there is no
-self-service path in either direction.
+`login` → session, in the two steps documented above. There is no password login,
+password recovery or forced password change: `changePassword`, `forgotPassword`,
+`resetPassword` and `resetUserPassword` were removed and are not dispatched.
+`logout` revokes one session. Access is granted only through the admin actions
+listed under [Access Control](#access-control-two-levels-viewcomment-or-edit); there
+is no self-service path in either direction.
 
 #### Which build each device is running
 
@@ -1200,10 +1144,9 @@ so nobody has to be mailed or chased. The other half of that is being able to lo
 **👥 User Access → Versions** groups people by the build they last signed in with,
 off the `listUsers` roster the modal already loads. No new endpoint, no extra request.
 
-Four sign-in paths carry a `version` field — the password door (`doLoginPassword`),
-the passwordless door (`passwordlessLogin`, the email-only half of the same `login`
-action), the quick unlock (`deviceUnlock`), and the Google door's `googleExchange`.
-All four land on one helper:
+Four sign-in paths carry a `version` field — the email-code login
+(`doLoginPassword` → `passwordlessLogin`), the quick unlock (`deviceUnlock`), and
+the Google doors' `googleExchange` / `googleIdExchange`. All land on one helper:
 
 ```js
 function loginVersion(raw) {                 // backend.gs
@@ -1306,20 +1249,18 @@ config, because changing one is a security decision, not a setting:
 |---|---|---|
 | `MAIL_DAILY_CAP` | 400 | every `MailApp.sendEmail` in the script |
 | `MAIL_AUTH_RESERVE` | 40 | the slots the **user-triggered** paths (`'nudge'`, `'notice'`) may **not** spend |
-| `CODE_MAX_PER_HOUR` | 3 | codes issued to **one email** per hour — counted across **both** purposes, so asking for a reset cannot buy extra sign-in codes |
-| `CODE_MAX_PER_HOUR_GLOBAL` | 12 | **reset** codes across all emails (the unauthenticated path) |
-| `CODE_MAX_PER_HOUR_GLOBAL_LOGIN` | 120 | **sign-in** codes across all emails — 10x looser, because a sign-in code is only issued after a correct password |
+| `CODE_MAX_PER_HOUR` | 3 | codes issued to **one email** per hour — counted across all emailed-code purposes |
+| `CODE_MAX_PER_HOUR_GLOBAL` | 12 | non-login emailed-code purposes across all emails (the retired reset purpose keeps this cap) |
+| `CODE_MAX_PER_HOUR_GLOBAL_LOGIN` | 120 | **sign-in** codes across all emails — 10x looser, to absorb the whole team's morning sign-ins |
 | `CODE_MAX_ATTEMPTS` | 5 | wrong guesses before a code is burned — shared across the day for a sign-in code |
 | `CODE_RESEND_GAP_MS` | 60000 | the minimum gap between code issues for one email |
 | `CODE_TTL_MIN` | 15 | how long a **reset** code lives, and it is consumed on use |
 | `LOGIN_OTP_TTL_MIN` | 480 (8h) | how long a **sign-in** code lives, and it is **reusable** inside that window |
-| `LOGIN_MAX_FAILS` | 5 in a 10-min window → 15-min lockout | `login` **and** `changePassword`, one shared `attempts.json` |
+| `LOGIN_MAX_FAILS` | 5 in a 10-min window → 15-min lockout | `login` **and** `deviceUnlock`, one shared `attempts.json` |
 
 `globalCodeCap(purpose)` is the ONE reader of the two global ceilings — 120 for
-`'login'`, 12 otherwise. The asymmetry is the point: a reset code can be asked for
-by anyone for any address, while a sign-in code is issued only behind a correct
-password, and the sign-in path has to absorb the whole team arriving between 9 and
-10am.
+`'login'`, 12 otherwise. The sign-in path has to absorb the whole team arriving
+between 9 and 10am without being refused a code after twelve.
 
 `SESSION_DAYS` and `SESSION_SLIDE_HOURS` are **gone**. The session is a fixed
 8h30m from sign-in and there is no slide to throttle: see the login flow above.
@@ -1353,7 +1294,7 @@ so none is reachable over HTTP.
 > logs** — a function's *return value is never displayed*. So a function that only
 > returned its report would look, to the person running it, exactly like one that
 > did nothing: `Execution completed`, and no `dropped` grant list, no store folder
-> name, no one-time admin password. Every one of those is something an operator has
+> name, no account report. Every one of those is something an operator has
 > to **read** to run the setup safely. Wrapping the outer call
 > (`return report(withRowLockOrThrow(…))`) rather than the inner returns is
 > deliberate: it is what makes the early refusals — *"Nothing older than …"*,
@@ -1398,10 +1339,10 @@ pre-flight/cutover split collapses into "run five functions, then deploy".
 | Function | Kind | What it does |
 |---|---|---|
 | `initializeStore()` | idempotent | Creates `_store/` inside `DRIVE_ROOT_FOLDER_ID`, makes `sections/`, `audit/` and `backups/`, sets the folder **Private (not link-shared)**, and seeds the empty files. Idempotent by **guard**, not by accident: an existing file is left exactly as it is. Prints the store's name, its sharing state, what it seeded, and the next three calls |
-| `bootstrapAdmin()` | idempotent | Creates the admin account if missing, printing a one-time temp password to the execution log. If it exists it is left alone and only the flags are normalised — re-reading the record **inside** the lock, so a concurrent password reset is not undone |
+| `bootstrapAdmin()` | idempotent | Creates the admin account if missing as a passwordless account (it signs in with its email and a 6-digit code). If it exists only its status is ensured active — re-reading the record **inside** the lock |
 | `seedDepartments()` | upsert | Writes `SEED_GRANTS` plus `triage` for CR and Management. Reports `created`/`updated`/`unchanged` and a **`dropped`** list — an existing grant the new mapping does not reproduce. A department the seed does not name is left untouched, never deleted |
 | `seedMemberships()` | additive only | Adds one department edge per person from `SEED_MEMBERSHIPS`. Never removes. Prints emails with no account yet, and says plainly that the IQC/Compliance omission and the Purchase/Inventory doubling are intentional |
-| `seedAccounts()` | additive only | Creates **one account per seeded member** — the roster is the union of `SEED_MEMBERSHIPS` itself, so there is no second list to drift — and prints each address with its temp password. An existing account is **skipped, never rewritten**: re-issuing would invalidate the password somebody is already using. Must run after `bootstrapAdmin()` (admin addresses are skipped) and must **not** hold the lock, because `createUserRow` takes its own and a nested lock is refused, not queued |
+| `seedAccounts()` | additive only | Creates **one passwordless account per seeded member** — the roster is the union of `SEED_MEMBERSHIPS` itself, so there is no second list to drift — and reports each address; no temporary password is issued or printed. An existing account is **skipped, never rewritten**. Must run after `bootstrapAdmin()` (admin addresses are skipped) and must **not** hold the lock, because `createUserRow` takes its own and a nested lock is refused, not queued |
 | `maintenancePruneSessions()` | destructive, locked | Removes expired sessions |
 | `maintenancePruneAuditLog()` | destructive, locked | Retains `AUDIT_RETENTION_DAYS` of audit lines, per subject file. Manual on purpose — the audit trail is evidence and must not shrink behind anyone's back. A line whose timestamp cannot be parsed is **kept**, never pruned by accident |
 | `archiveClosedIRs()` | idempotent, locked | **Reconciles** folder location with ticket status: moves the Drive folder of every IR that has been **`Close`** for more than 30 days (`ARCHIVE_AFTER_DAYS`) into `Archive IRs/`, and brings back any folder whose ticket is no longer closed. **At most 10 folders per run** (`ARCHIVE_MAX_PER_RUN`), and it reports how many are still waiting, so the first sweep can be watched. **Moves only — it never erases.** An IR with no folder is reported, not an error. A folder already where it belongs is skipped, so a second run moves nothing |

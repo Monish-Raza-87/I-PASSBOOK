@@ -35,11 +35,15 @@ r.ok('photo.js exposes ProfilePhoto.openEditor as a classic script',
   /window\.ProfilePhoto\s*=\s*\{\s*openEditor/.test(photo));
 
 r.ok('both surfaces load photo.js before their own script',
-  /photo\.js[\s\S]{0,80}app\.js/.test(index) &&
-  /photo\.js[\s\S]{0,80}portal\.js/.test(customer));
+  index.indexOf('<script src="photo.js"></script>') > -1 &&
+  index.indexOf('<script src="photo.js"></script>') < index.indexOf('<script src="app.js"></script>') &&
+  customer.indexOf('<script src="photo.js"></script>') > -1 &&
+  customer.indexOf('<script src="photo.js"></script>') < customer.indexOf('<script src="portal.js"></script>'));
 
-r.ok('the service worker precaches photo.js and carries the new build number',
-  /'\.\/photo\.js'/.test(sw) && /CACHE_NAME = 'ipassbook-v172'/.test(sw));
+const appVersion = (app.match(/const APP_VERSION = '(v\d+)'/) || [])[1] || '';
+r.ok('the service worker precaches photo.js and carries the current build number',
+  /'\.\/photo\.js'/.test(sw) && !!appVersion &&
+  sw.includes(`CACHE_NAME = 'ipassbook-${appVersion}'`), appVersion);
 
 r.ok('the editor crops a square JPEG at a retina size',
   /toDataURL\('image\/jpeg'/.test(photo) &&

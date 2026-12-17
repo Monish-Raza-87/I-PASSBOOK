@@ -51,7 +51,7 @@ const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 // `flex` is what showAuth() sets on it, so it is set here the same way.
 let landing = (() => {
   const start = indexHtml.indexOf('<div id="auth-container">');
-  const end = indexHtml.indexOf('<div id="password-change">');
+  const end = indexHtml.indexOf('<div id="app-container">');
   if (start === -1 || end === -1 || end < start) {
     throw new Error('cannot slice the landing screen out of index.html — the anchors moved');
   }

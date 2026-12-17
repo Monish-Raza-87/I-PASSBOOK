@@ -1347,19 +1347,19 @@ r.ok('SSO_URL is its own deployment — empty (the off switch) or a /exec that i
 // ZERO Google calls — there is nothing to probe and nothing to fetch.
 r.ok('a plain load makes no Google call at all — the door is opened by a CLICK, not a probe',
   gPosts.length === 0, gPosts.map(p => p.url));
-r.ok('an EMPTY SSO_URL hides the legacy button AND the separator, when no GIS client is set',
+r.ok('an EMPTY SSO_URL hides the legacy button; the divider stays for the quick-unlock pair',
   (() => {
     const realSso = G.T.CONFIG.SSO_URL;
     const realGis = G.T.CONFIG.GOOGLE_CLIENT_ID;
     G.T.CONFIG.SSO_URL = '';
     G.T.CONFIG.GOOGLE_CLIENT_ID = '';
-    G.T.setAuthMode('login');
-    const hidden = G.byId.get('auth-google-btn').style.display === 'none' &&
-                   G.byId.get('auth-or').style.display === 'none';
+    G.T.setAuthMode('email');
+    const btnHidden = G.byId.get('auth-google-btn').style.display === 'none';
+    const dividerShown = G.byId.get('auth-or').style.display === '';
     G.T.CONFIG.SSO_URL = realSso;
     G.T.CONFIG.GOOGLE_CLIENT_ID = realGis;
-    G.T.setAuthMode('login');
-    return hidden;
+    G.T.setAuthMode('email');
+    return btnHidden && dividerShown;
   })());
 r.ok('...and a set SSO_URL is what reveals it, when GIS is not configured',
   (() => {
@@ -1367,25 +1367,25 @@ r.ok('...and a set SSO_URL is what reveals it, when GIS is not configured',
     const realGis = G.T.CONFIG.GOOGLE_CLIENT_ID;
     G.T.CONFIG.GOOGLE_CLIENT_ID = '';
     G.T.CONFIG.SSO_URL = 'https://sso.example.invalid/exec';
-    G.T.setAuthMode('login');
+    G.T.setAuthMode('email');
     const shown = G.byId.get('auth-google-btn').style.display === '' &&
                   G.byId.get('auth-or').style.display === '';
     G.T.CONFIG.SSO_URL = realSso;
     G.T.CONFIG.GOOGLE_CLIENT_ID = realGis;
-    G.T.setAuthMode('login');
+    G.T.setAuthMode('email');
     return shown;
   })());
 r.ok('...but a configured GIS client takes the slot, and the legacy button gives way',
   (() => {
     const realSso = G.T.CONFIG.SSO_URL;
     G.T.CONFIG.SSO_URL = 'https://sso.example.invalid/exec';
-    G.T.setAuthMode('login');
+    G.T.setAuthMode('email');
     const swapped = G.T.CONFIG.GOOGLE_CLIENT_ID !== '' &&
                     G.byId.get('auth-google-btn').style.display === 'none' &&
                     G.byId.get('auth-google-slot').style.display === '' &&
                     G.byId.get('auth-or').style.display === '';
     G.T.CONFIG.SSO_URL = realSso;
-    G.T.setAuthMode('login');
+    G.T.setAuthMode('email');
     return swapped;
   })());
 r.ok('...and the button is not merely hidden — its markup ships hidden',
@@ -1527,7 +1527,7 @@ const G3 = loadApp(`
   get currentUser() { return currentUser; },
 `, { capture: true, fetch: gFetch,
      globals: { location: Object.assign({}, HASH_BASE, { hash: '#ssoerr=' +
-       encodeURIComponent('Set your own password first: sign in with your temporary password, then use Google from then on.') }) } });
+       encodeURIComponent('Google did not report an account for this browser. Use your email and a sign-in code instead.') }) } });
 r.ok('it is recognised as a return, so the splash is skipped for a refusal too',
   G3.T.isHandoffReturn() === true);
 // Raised by hand, because a refusal must NOT raise it (index.html's gate is the
@@ -1539,11 +1539,11 @@ await G3.T.finishHandoff(G3.T.checkHandoff());
 r.ok('a refusal clears the wait screen too — every route to a real screen does',
   G3.T.htmlEl.getAttribute('data-sso') === null, G3.T.htmlEl.getAttribute('data-sso'));
 r.ok('the backend\'s own words are shown, not a generic failure',
-  /Set your own password first/.test(G3.byId.get('auth-error').textContent),
+  /Use your email and a sign-in code/.test(G3.byId.get('auth-error').textContent),
   G3.byId.get('auth-error').textContent);
 r.ok('and the error line is made visible, the way every other auth error is',
   G3.byId.get('auth-error').style.display === 'block');
-r.ok('...and the sign-in screen is the one on show, with the password form one tap away',
+r.ok('...and the sign-in screen is the one on show, with the code door one tap away',
   G3.byId.get('auth-container').style.display !== 'none');
 // The refusal route to the sign-in screen is showAuth(), which wakes the backend on
 // the way in — so the claim is that nothing but that wake-up is sent, which is what
@@ -1559,8 +1559,8 @@ r.ok('clearing it hides the line again rather than leaving an empty box',
 r.head('the two doors share one session model, one error line and one regex');
 r.ok('finishAuth is the password door\'s own function, called unchanged',
   /finishAuth\(d\.email, d\)/.test(appCode));
-r.ok('the password form is never replaced — its handler is still wired',
-  /signInBtn\.addEventListener\('click', \(\) => \(_authMode === 'login' \? submitPwd\(\) : submitLogin\(\)\)\)/.test(appCode) &&
+r.ok('the email form is the only door - its handler sends a sign-in code',
+  /if \(signInBtn\) signInBtn\.addEventListener\('click', submitLogin\);/.test(appCode) &&
   /auth-google-btn/.test(indexSrc) && /id="auth-signin-btn"/.test(indexSrc));
 r.ok('googleExchange AND deviceUnlock are listed as self-authenticating, and the deleted pair is gone from the regex',
   /googleExchange/.test((appCode.match(/const isAuthCall = [^\n]*/) || [''])[0]) &&
@@ -1662,9 +1662,9 @@ r.ok('app.js takes it down from showAuth, so a refusal is never behind a wait',
   /function showAuth\(\) \{\s*\n\s*endSsoWait\(\);/.test(appCode));
 r.ok('...and from showApp, so landing in the app is what ends the wait',
   /function showApp\(\) \{[\s\S]{0,400}?endSsoWait\(\);/.test(appCode));
-r.ok('...in showApp BEFORE the temp-password guard, which diverts away from the shell',
+r.ok('...first in showApp, before the landing head is stopped',
   appCode.indexOf('endSsoWait();', appCode.indexOf('function showApp()')) <
-  appCode.indexOf('mustChangePassword', appCode.indexOf('function showApp()')));
+  appCode.indexOf('stopBrandTyping();', appCode.indexOf('function showApp()')));
 r.ok('the slow note is armed only on the exchange, never for a refusal that has nothing to wait for',
   appCode.indexOf('armSsoSlowNote();') > appCode.indexOf('if (h.error) {'));
 r.ok('and the exchange has a catch — an unhandled rejection would strand the wait screen',
@@ -2155,3 +2155,4 @@ r.ok('setAttribute/getAttribute round-trip', (() => {
 })());
 
 r.finish();
+

@@ -153,58 +153,38 @@ r.ok('and the retry button reloads rather than signing out',
   /access-reconnect-btn[\s\S]{0,200}loadAccessData\(\)/.test(appJs) ||
   /rb\.addEventListener\('click', \(\) => \{ panels\.innerHTML[\s\S]{0,80}loadAccessData\(\)/.test(appJs));
 
-// ── A temporary password is a CORRECT credential, not a failed login ──────────
-r.head('a temporary password reaches the change screen, not "Login failed."');
-// The backend answers a first sign-in on an admin-issued temporary password with
-// {status:'ok', mustChangePassword:true} and NO session token — by design, since
-// changing it is the only way forward. loginBackend decided "success" on
-// sessionToken alone, so that answer fell through to the error branch, found no
-// `message` on it, and reported "Login failed." with the correct password sitting
-// in the box. That is every account's first sign-in, the admin's included, and the
-// caller's perfectly good `d.mustChangePassword` check was unreachable.
-//
-// Driven for real against a stubbed transport rather than grepped: this is a
-// data-flow bug, and a regex would only have proved the strings were present —
-// which they were, on both sides of the break.
-let reply = {
-  status: 'ok', mustChangePassword: true,
-  email: 'monish.raza@indrones.com', name: 'Monish Raza',
-};
+r.head('the login request is passwordless - no password field is ever sent');
+let reply = { status: 'ok', otpRequired: true, codeSent: true };
+let loginForm = null;
 const L = loadApp(`
   loginBackend, SESSION_KEY, localStorage,
   getUser: () => currentUser,
   setUser: u => { currentUser = u; },
 `, {
   splitStorage: true,
-  fetch: () => Promise.resolve({ text: () => Promise.resolve(JSON.stringify(reply)) }),
+  fetch: (url, init) => {
+    loginForm = init && init.body;
+    return Promise.resolve({ text: () => Promise.resolve(JSON.stringify(reply)) });
+  },
 });
-// The real caller seeds this before the call (submitLogin does the same), because
-// the error branch stamps currentUser.sessionError.
 L.setUser({ email: 'monish.raza@indrones.com' });
-
-const temp = await L.loginBackend('monish.raza@indrones.com', 'gHNGU-6975');
-r.ok('the backend answer is passed through instead of becoming an error',
-  !!temp && temp.status === 'ok' && temp.mustChangePassword === true, temp);
-r.ok('no session token is invented', !!temp && !temp.sessionToken, temp);
+const stage1 = await L.loginBackend('monish.raza@indrones.com');
+r.ok('the emailed-code answer is passed through instead of becoming an error',
+  !!stage1 && stage1.status === 'ok' && stage1.otpRequired === true, stage1);
+r.ok('no session token is invented on stage 1', !!stage1 && !stage1.sessionToken, stage1);
 r.ok('...and nothing is written to the session store',
   L.localStorage.getItem(L.SESSION_KEY) === null, L.localStorage.getItem(L.SESSION_KEY));
 r.ok('...and no failure reason is left on the user',
   !(L.getUser() || {}).sessionError, (L.getUser() || {}).sessionError);
-r.ok('...and that is the field submitLogin routes on',
-  /d\.mustChangePassword[\s\S]{0,60}showPasswordChange/.test(appJs));
-
-reply = { status: 'error', message: 'Wrong password.' };
-const wrong = await L.loginBackend('monish.raza@indrones.com', 'nope');
-r.ok('a genuinely wrong password still reports the backend message',
-  !!wrong && wrong.status === 'error' && wrong.message === 'Wrong password.', wrong);
-
-// The ordering is the whole fix: the pass-through must stand ABOVE the fallback,
-// not beside it. 'data.mustChangePassword' is the code check, not the comment.
 const lb = (appJs.match(/function loginBackend\s*\([\s\S]*?\n\}/) || [''])[0];
-const passAt = lb.indexOf('data.mustChangePassword');
-const errAt  = lb.indexOf("'Login failed.'");
-r.ok('the pass-through sits BEFORE the generic error fallback',
-  passAt > -1 && errAt > -1 && passAt < errAt, { passAt, errAt });
+r.ok('loginBackend never appends a password field', !/fd\.append\('password'/.test(lb));
+r.ok('...and sends the email plus the optional code only',
+  /fd\.append\('email'/.test(lb) && /fd\.append\('code'/.test(lb));
+
+reply = { status: 'error', message: 'Enter a valid sign-in code.' };
+const refused1 = await L.loginBackend('monish.raza@indrones.com', '000000');
+r.ok('a rejected code still reports the backend message',
+  !!refused1 && refused1.status === 'error' && refused1.message === 'Enter a valid sign-in code.', refused1);
 
 r.head('a reply that is not JSON is retried once — a JSON reply never is');
 // The live failure this exists for: Apps Script answers /exec with a 302 to
@@ -276,22 +256,6 @@ const G = loadApp('googleExchangeBackend, navigator, window', {
 await G.googleExchangeBackend('deadbeefdeadbeefdeadbeefdeadbeef');
 r.ok('googleExchange is attempted exactly once, even when the reply is lost',
   exTries === 1, exTries);
-
-let rpTries = 0;
-const P = loadApp('resetPasswordBackend', {
-  fetch: () => { rpTries++; return HTML_404(); },
-});
-await P.resetPasswordBackend('someone@indrones.com', '123456', 'a-new-password');
-r.ok('resetPassword is attempted exactly once — its code is single use',
-  rpTries === 1, rpTries);
-
-let fpTries = 0;
-const Q = loadApp('forgotPasswordBackend', {
-  fetch: () => { fpTries++; return HTML_404(); },
-});
-await Q.forgotPasswordBackend('someone@indrones.com');
-r.ok('forgotPassword is attempted exactly once — a second call would issue a SECOND code',
-  fpTries === 1, fpTries);
 
 // ...and the door that must KEEP retrying still does. The emailed login code is
 // reusable inside its window, so re-redeeming it is harmless — which is why the

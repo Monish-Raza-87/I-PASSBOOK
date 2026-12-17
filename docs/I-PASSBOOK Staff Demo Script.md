@@ -13,12 +13,10 @@ Purchase, Inventory, Engineering, Compliance, Management.
 
 ## Before you record — read this first
 
-**1. One feature is not live yet.** Sign-in as coded is two steps: your password,
-then a 6-digit code emailed to you. That code step is written and sitting on the
-`category-insights` branch, but the **Apps Script backend has not been updated**, so
-the live app is still **password only**. Until you paste the new backend in and
-deploy a new version, do not promise staff the emailed code on the day. Everything
-else in this script matches the app as it runs today.
+**1. Sign-in is passwordless.** Every account signs in with its email address and a
+6-digit code the app emails to that address. That requires the current `backend.gs`
+to be deployed in Apps Script: a pasted old backend still carries the retired
+password flow. Everything else in this script matches the app as it runs today.
 
 **2. Sign in as yourself, and use a real IR** — not a demo one. Staff recognise
 their own tickets, and it makes the walkthrough land.
@@ -59,25 +57,18 @@ sign-in screen only.
 
 **Say:**
 "There is no sign-up. Nobody creates their own account — that is deliberate, because
-this holds customer data. I create every account, and I hand you a temporary
-password. It looks like `Kx7Qm-4392` — five letters and four digits, with the letters
-chosen so you cannot mix up an I and a 1 or an O and a zero.
+this holds customer data. I create every account, and I hand you the link and your
+email address. There is no password to choose, write down, or forget.
 
-That temporary password is good for 14 days. The first time you sign in with it, the
-app will not let you into anything else — it stops you and asks you to set your own
-password. Once you have set it, the temporary one stops working immediately.
+Open the link, type your email address, and press Continue. The app emails you a
+6-digit code; type that code and you are in. That code is valid for 8 hours, it can
+be reused within that window (so if you sign out and back in the same day, the same
+code still works), and five wrong guesses cancels it. A working session lasts 8 hours
+30 minutes from the moment you sign in, and it does not extend itself while you work
+— so a full day means signing in once, and possibly once more after lunch.
 
-If you are ever locked out, use **Forgot password?** on the sign-in screen. It emails
-you a 6-digit code; type the code and your new password together and you are back in.
-I do not need to be involved."
-
-> **Presenter note — do not say this yet:** once the backend is updated, sign-in adds
-> a second step: after your password, the app emails a 6-digit code and you type it
-> in. That code is valid for 8 hours 30 minutes, it can be reused within that window
-> (so if you sign out and back in the same day, the same code still works), and five
-> wrong guesses cancels it. A working session lasts 8 hours 30 minutes from the
-> moment you sign in, and it does not extend itself while you work — so a full day
-> means signing in once, and possibly once more after lunch.
+If you are ever locked out, ask me to check your account — or simply press Continue
+again for a fresh code. There is no password reset to wait for."
 
 ---
 
@@ -404,8 +395,7 @@ told us once."
 
 | Symptom | What it means | What to do |
 |---|---|---|
-| "Sign in failed." | Wrong email or password, or the account is disabled. | Check with the admin. Nothing you can fix from your side. |
-| "Your temporary password has expired" / cannot sign in with the temp password | The 14-day window closed, or it was already used once. | Ask the admin to reset it. |
+| "Wrong code." / "No sign-in code is active." | The code was mistyped, expired after 8 hours, or never requested. | Press Continue to get a fresh code, or check with the admin if the account is disabled. |
 | You are back at the sign-in screen without signing out | The session ran out. A session lasts 8h30m from sign-in and does not extend itself. | Sign in again. |
 | An IR someone just created is missing | The list has not re-read the Sheet. | Click **↻ Refresh**. |
 | A section is greyed out and Save is off | You do not have edit rights for that section. | Ask the admin — access comes from your department. |

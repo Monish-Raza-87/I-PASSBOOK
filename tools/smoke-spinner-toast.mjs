@@ -89,7 +89,7 @@ r.ok('every auth button that goes busy goes back to idle through the one helper'
   (() => {
     const busy   = (authRegion.match(/set(Busy|Idle)\(/g) || []).length;
     const manual = (authRegion.match(/\.disabled\s*=\s*(true|false)/g) || []).length;
-    return busy >= 6 && busy % 2 === 0 && manual === 0;
+    return busy >= 4 && busy % 2 === 0 && manual === 0;
   })(),
   { setBusyOrIdle: (authRegion.match(/set(Busy|Idle)\(/g) || []).length,
     manual: (authRegion.match(/\.disabled\s*=\s*(true|false)/g) || []).length });

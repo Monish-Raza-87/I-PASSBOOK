@@ -768,7 +768,7 @@ ok('index.html carries version slots (the sign-in card AND the app footer)',
 // for the worst possible reason. A named boundary cannot go stale that way.
 const authContainer = html.slice(
   html.indexOf('<div id="auth-container">'),
-  html.indexOf('<div id="password-change">'));
+  html.indexOf('<!-- ========== MAIN APP'));
 ok('the credit is on the landing page, not only behind the sign-in',
   authContainer.length > 0 &&
   /app-credit/.test(authContainer) &&
@@ -1328,13 +1328,11 @@ head('the landing page offers two doors, stacked, each of them collapsible');
     !/id="cust-code"/.test(htmlCode) && !/id="cust-code"/.test(appCode) &&
     !/cust-code-wrap/.test(htmlCode) && !/cust-code-wrap/.test(appCode) &&
     !/auth-login-code-wrap/.test(htmlCode) && !/auth-login-code-wrap/.test(appCode));
-  // The app.js side of the same decision: ONE stage-1 request, and it is the passwordless
-  // one. `password: ''` is not an empty password — the backend reads the ABSENCE of a real
-  // one as the OTP door — so a revert to a password route would have to change this line and
-  // would fail here.
+  // The app.js side of the same decision: ONE stage-1 request, and it is the
+  // passwordless email-code door with no password key at all.
   ok('...and its one request is the passwordless door, handing to the shared code screen',
-    /customerAuth\('login', \{ email: email, password: '' \}\)\.then\(d => \{/.test(appCode) &&
-    /openCodeView\('customer', email, ''\); return; \}/.test(appCode));
+    /customerAuth\('login', \{ email: email \}\)\.then\(d => \{/.test(appCode) &&
+    /openCodeView\('customer', email\); return; \}/.test(appCode));
   // A customer who already holds a session is not asked again — and it is read from the
   // CUSTOMER's key, never the staff one, so a staff session on this machine cannot open this
   // door and the customer's cannot open the app's.
@@ -1370,7 +1368,7 @@ head('the landing page offers two doors, stacked, each of them collapsible');
   // account, we sent a code to <that email id>.' in normal text size. then equivant number
   // of boxes below that line to fill the code. and a button below boxes saying 'Use a
   // different account'. clicking this button will land back to initial login page."*
-  const codeBlock = (html.match(/<div id="code-view"[^>]*>[\s\S]*?<!-- ========== FIRST-LOGIN PASSWORD CHANGE/) || [''])[0];
+  const codeBlock = (html.match(/<div id="code-view"[^>]*>[\s\S]*?<!-- ========== MAIN APP/) || [''])[0];
   ok('the code step is a screen of its own, a SIBLING of the landing page',
     codeBlock.length > 300 &&
     html.indexOf('<div id="code-view"') > html.indexOf('<div id="auth-container">') &&
@@ -1424,13 +1422,13 @@ head('the landing page offers two doors, stacked, each of them collapsible');
     /function paintCodeResend\(\)/.test(appCode) &&
     /function tickCodeResend\(\)/.test(appCode) &&
     /function resendCodeFromScreen\(\)/.test(appCode) &&
-    /customerAuth\('login', \{ email: _codeEmail, password: '', resend: true \}\)/.test(appCode) &&
-    /loginBackend\(_codeEmail, _codePassword, '', true\)/.test(appCode) &&
+    /customerAuth\('login', \{ email: _codeEmail, resend: true \}\)/.test(appCode) &&
+    /loginBackend\(_codeEmail, '', true\)/.test(appCode) &&
     /if \(resend\) fd\.append\('resend', 'true'\);/.test(appCode));
   // ── …and the machinery app.js owns, since six boxes means owning the caret ────
   ok('opening the step takes the WHOLE landing page down, and stops the wordmark typing',
-    /function openCodeView\(door, email, password\) \{[\s\S]{0,1800}?authCont\.style\.display = 'none';/.test(appCode) &&
-    /function openCodeView\(door, email, password\) \{[\s\S]{0,1800}?stopBrandTyping\(\);/.test(appCode));
+    /function openCodeView\(door, email\) \{[\s\S]{0,1800}?authCont\.style\.display = 'none';/.test(appCode) &&
+    /function openCodeView\(door, email\) \{[\s\S]{0,1800}?stopBrandTyping\(\);/.test(appCode));
   ok('...and closing it puts back the door that ASKED, not the Employee’s by default',
     /function closeCodeView\(restore\) \{[\s\S]{0,900}?setDoor\(_codeDoor === 'customer' \? 'customer' : 'employee', true\);/.test(appCode));
   ok('...and a code arriving all at once always fills from the FIRST box',
@@ -1449,8 +1447,8 @@ head('the landing page offers two doors, stacked, each of them collapsible');
   // customer.html, which is finishCustomerAuth's job and not finishAuth's.
   ok('...and a customer’s code is checked by the staff door’s own action, under the customer’s keys',
     /const req = \(_codeDoor === 'customer'\)/.test(appCode) &&
-    /\? customerAuth\('login', \{ email: _codeEmail, password: '', code: code \}\)/.test(appCode) &&
-    /: loginBackend\(_codeEmail, _codePassword, code\);/.test(appCode) &&
+    /\? customerAuth\('login', \{ email: _codeEmail, code: code \}\)/.test(appCode) &&
+    /: loginBackend\(_codeEmail, code\);/.test(appCode) &&
     /finishCustomerAuth\(_codeEmail, d\);/.test(appCode));
 
   // ── WHAT EVERY VISITOR PASSES, BELOW BOTH DOORS ───────────────────────────────

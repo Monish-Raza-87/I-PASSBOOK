@@ -1343,29 +1343,19 @@ r.ok('an app store carrying a file upload is refused', !!sentinelUpload && /cann
   sentinelUpload);
 
 // ── The emailed sign-in code ──────────────────────────────────────────────────
-// Sign-in is TWO steps now: the password, then a 6-digit code mailed to the
+// Sign-in is TWO steps now: the email, then a 6-digit code mailed to the
 // address. The code is deliberately REUSABLE for the whole 8-hour window, so
 // someone signing in on a phone and then a desktop types it once. These run the
 // real doLoginPassword against the real Drive-fake, because "one code covers the
 // day" is a claim about stored state, not about source text.
-r.head('sign-in is two steps: the password, then a code that lasts the working day');
+r.head('sign-in is two steps: the email, then a code that lasts the working day');
 
-const OTPPW = 'correct-horse-battery';
 const OTPUSER = 'otp.one@indrones.com', OTP2 = 'otp.two@indrones.com',
       OTP3 = 'otp.three@indrones.com';
 
-// An ordinary, already-onboarded account: real hash, no forced change, enabled.
+// An ordinary, already-onboarded account: passwordless, active.
 function mkUser(email) {
   ctx.createUserRow(email, email.split('@')[0], ADMIN);
-  ctx.withRowLockOrThrow(function () {
-    var users = ctx.readJsonLocked('users.json');
-    users[email].hash   = ctx.hashPassword(OTPPW, 'salty');
-    users[email].salt   = 'salty';
-    users[email].mustChange = '';
-    users[email].status = 'active';
-    users[email].tempPwIssuedAt = null;
-    ctx.writeJsonLocked('users.json', users);
-  });
 }
 [OTPUSER, OTP2, OTP3].forEach(mkUser);
 
@@ -1375,8 +1365,8 @@ const liveLoginCode = email => codeEntries()
 const setCodes = entries => ctx.withRowLockOrThrow(() => ctx.writeJsonLocked('codes.json', { entries }));
 
 reexec(); mails.length = 0;
-const step1 = ctx.doLoginPassword({ email: OTPUSER, password: OTPPW });
-r.ok('step 1 accepts the password, asks for a code, and mints NO session',
+const step1 = ctx.doLoginPassword({ email: OTPUSER });
+r.ok('step 1 accepts the email, asks for a code, and mints NO session',
   step1.status === 'ok' && step1.otpRequired === true && !step1.sessionToken, step1);
 r.ok('it reports that a code WAS sent, since there was none to reuse',
   step1.codeSent === true, step1.message);
@@ -1397,14 +1387,14 @@ r.ok('the mail gives a DURATION and the clock time it dies, not "end of the work
 
 // A wrong code is refused, and says how much rope is left.
 reexec();
-const wrong = ctx.doLoginPassword({ email: OTPUSER, password: OTPPW, code: '000000' });
+const wrong = ctx.doLoginPassword({ email: OTPUSER, code: '000000' });
 r.ok('a wrong code is refused and mints no session',
   wrong.status === 'error' && !wrong.sessionToken, wrong);
 r.ok('and it counts the tries down', /attempt\(s\) left/.test(wrong.message), wrong.message);
 
 // The right code mints a session — and survives its own use.
 reexec();
-const ok1 = ctx.doLoginPassword({ email: OTPUSER, password: OTPPW, code: first.code });
+const ok1 = ctx.doLoginPassword({ email: OTPUSER, code: first.code });
 r.ok('the emailed code mints a session', ok1.status === 'ok' && !!ok1.sessionToken, ok1);
 r.ok('the session runs 8h30m and does not slide',
   (function () { const t = fresh('sessions.json').tokens[ok1.sessionToken];
@@ -1417,14 +1407,14 @@ r.ok('the code is NOT consumed by that sign-in — the whole point of the featur
 
 // Second sign-in of the day: same code, no second email.
 reexec(); mails.length = 0;
-const step2 = ctx.doLoginPassword({ email: OTPUSER, password: OTPPW });
+const step2 = ctx.doLoginPassword({ email: OTPUSER });
 r.ok('signing in again asks for the code already in the inbox',
   step2.otpRequired === true && step2.codeSent === false, step2.message);
 r.ok('and sends NO second mail', mails.length === 0, mails.length);
 r.ok('it did not replace the live code with a newer one',
   liveLoginCode(OTPUSER).code === first.code, liveLoginCode(OTPUSER).code);
 reexec();
-const ok2 = ctx.doLoginPassword({ email: OTPUSER, password: OTPPW, code: first.code });
+const ok2 = ctx.doLoginPassword({ email: OTPUSER, code: first.code });
 r.ok('the SAME code signs in a second device the same day',
   ok2.status === 'ok' && !!ok2.sessionToken && ok2.sessionToken !== ok1.sessionToken,
   ok2.status + ' ' + (ok2.sessionToken || ''));
@@ -1444,81 +1434,44 @@ ctx.withRowLockOrThrow(function () {
   ctx.writeJsonLocked('codes.json', raw);
 });
 reexec(); mails.length = 0;
-const step3 = ctx.doLoginPassword({ email: OTPUSER, password: OTPPW });
+const step3 = ctx.doLoginPassword({ email: OTPUSER });
 r.ok('an expired code is not reused — a fresh one is issued and mailed',
   step3.otpRequired === true && step3.codeSent === true && mails.length === 1, step3.message);
 
 // Five wrong guesses burn it, shared across the day because the entry is.
 reexec();
 let burn = null;
-for (let i = 0; i < 5; i++) burn = ctx.doLoginPassword({ email: OTPUSER, password: OTPPW, code: '000000' });
+for (let i = 0; i < 5; i++) burn = ctx.doLoginPassword({ email: OTPUSER, code: '000000' });
 r.ok('five wrong guesses burn the code', /Too many wrong codes/.test(burn.message), burn.message);
 reexec();
-const afterBurn = ctx.doLoginPassword({ email: OTPUSER, password: OTPPW, code: '000000' });
+const afterBurn = ctx.doLoginPassword({ email: OTPUSER, code: '000000' });
 r.ok('and afterwards there is no active code to guess at',
   afterBurn.status === 'error' && /No sign-in code is active/.test(afterBurn.message), afterBurn.message);
 
-// A wrong PASSWORD must still not send anything — the code gate is behind it.
+// A password field from an older client is ignored - there is no password login.
 reexec(); mails.length = 0;
-const badPw = ctx.doLoginPassword({ email: OTPUSER, password: 'not-the-password' });
-r.ok('a wrong password sends no code and asks for none',
-  badPw.status === 'error' && badPw.otpRequired === undefined && mails.length === 0, badPw.message);
+const ignoredPw = ctx.doLoginPassword({ email: OTP2, password: 'not-the-password' });
+r.ok('an ignored password field still lands on the email-code door',
+  ignoredPw.status === 'ok' && ignoredPw.otpRequired === true, ignoredPw.message);
 
-// ── purpose isolation: a sign-in code is not a reset code, or vice versa ──────
-r.head('a sign-in code cannot reset a password, and a reset code cannot sign in');
-reexec(); mails.length = 0;
-ctx.forgotPassword({ email: OTP2 });
-const resetCode = codeEntries().filter(e => e.email === OTP2 && e.purpose === 'reset' && !e.used).pop();
-r.ok('forgotPassword issued a reset code through the shared issuer', !!resetCode,
-  codeEntries().filter(e => e.email === OTP2).map(e => e.purpose).join(','));
-r.ok('and it lives 15 minutes, not the sign-in window',
-  resetCode.expiresAt - resetCode.createdAt === 15 * 60 * 1000,
-  (resetCode.expiresAt - resetCode.createdAt) / 60000 + ' min');
-
+// ── purpose isolation: a reset-purpose code cannot sign in ───────────────────
+r.head('a code minted for another purpose is never accepted as a sign-in code');
 reexec();
-const crossReset = ctx.resetPassword({ email: OTP2, code: resetCode.code, newPassword: 'a-brand-new-one' });
-r.ok('the reset code DOES reset, and returns no session',
-  crossReset.status === 'ok' && !crossReset.sessionToken, crossReset);
-
-// With the reset spent, ask for a sign-in code and try to use IT as a reset.
-// The reset entry's createdAt is nudged back past the 60s resend gap first —
-// otherwise the gap sees a code issued moments ago (of ANY purpose) and refuses
-// the sign-in code, which is correct behaviour but not what this is measuring.
 ctx.withRowLockOrThrow(function () {
-  const raw = ctx.readJsonLocked('codes.json');
-  raw.entries.forEach(e => { if (e.email === OTP2) e.createdAt = Date.now() - 120000; });
-  ctx.writeJsonLocked('codes.json', raw);
+  ctx.writeJsonLocked('codes.json', { entries: [{
+    email: OTP2, code: '777777', purpose: 'reset',
+    createdAt: Date.now(), expiresAt: Date.now() + 15 * 60 * 1000, attempts: 0, used: false
+  }] });
 });
-// Sign in with the password the reset CHOSE, since that is now the real one.
-const OTP2PW = 'a-brand-new-one';
-reexec(); mails.length = 0;
-const stepB = ctx.doLoginPassword({ email: OTP2, password: OTP2PW });
-r.ok('the password the reset chose works, and now wants a code',
-  stepB.status === 'ok' && stepB.otpRequired === true, stepB.message);
-const login2 = liveLoginCode(OTP2);
-r.ok('a sign-in code was mailed separately from the reset one',
-  !!login2 && mails.length === 1, mails.length);
-
-reexec();
-const crossLogin = ctx.resetPassword({ email: OTP2, code: login2.code, newPassword: 'a-brand-new-two' });
-r.ok('a SIGN-IN code cannot be redeemed as a password reset',
-  crossLogin.status === 'error' && /No reset code is outstanding/.test(crossLogin.message),
-  crossLogin.message);
-r.ok('...and the failed attempt did not spend the sign-in code',
-  (function () { const e = liveLoginCode(OTP2); return !!e && e.code === login2.code; })(),
-  liveLoginCode(OTP2));
-reexec();
-const okB = ctx.doLoginPassword({ email: OTP2, password: OTP2PW, code: login2.code });
-r.ok('which still signs in afterwards', okB.status === 'ok' && !!okB.sessionToken, okB.status);
-
-// A reset code cannot be used to sign in either.
-reexec();
-const loginAsReset = ctx.doLoginPassword({ email: OTPUSER, password: OTPPW, code: resetCode.code });
-r.ok('an old RESET code is not accepted as a sign-in code',
+const loginAsReset = ctx.doLoginPassword({ email: OTP2, code: '777777' });
+r.ok('a RESET-purpose code is not accepted as a sign-in code',
   loginAsReset.status === 'error', loginAsReset.message);
+r.ok('the retired password endpoints are gone from backend.gs',
+  typeof ctx.forgotPassword === 'undefined' && typeof ctx.resetPassword === 'undefined' &&
+  typeof ctx.changePassword === 'undefined' && typeof ctx.hashPassword === 'undefined');
 
 // ── the two hourly ceilings, which are deliberately different sizes ───────────
-r.head('login codes get a looser hourly ceiling than reset codes — a password came first');
+r.head('login codes get a looser hourly ceiling than reset codes - login stays generous');
 const now = Date.now();
 const filler = (n, purpose) => Array.from({ length: n }, (_, i) => ({
   email: 'filler' + i + '@indrones.com', code: '111111', purpose,
@@ -1527,16 +1480,16 @@ const filler = (n, purpose) => Array.from({ length: n }, (_, i) => ({
 
 setCodes(filler(12, 'reset'));
 reexec();
-ctx.forgotPassword({ email: OTP3 });
-r.ok('12 reset codes across all addresses already spent the hour — a 13th is refused',
-  codeEntries().length === 12, codeEntries().length);
+r.ok('12 reset-purpose entries are the cap, and login has its own ceiling',
+  ctx.globalCodeCap('reset') === 12 && ctx.globalCodeCap('login') === 120,
+  ctx.globalCodeCap('reset') + ' / ' + ctx.globalCodeCap('login'));
 
 // The sign-in ceiling is 120, precisely because a login code needs a correct
 // password first. 12 sign-ins an hour would lock out a 15-person team on one
 // morning, which is what the reset-sized ceiling would have done.
 setCodes(filler(120, 'login'));
 reexec(); mails.length = 0;
-const capped = ctx.doLoginPassword({ email: OTP3, password: OTPPW });
+const capped = ctx.doLoginPassword({ email: OTP3 });
 r.ok('120 sign-in codes already spent the hour — the next one is refused',
   capped.status === 'error' && mails.length === 0, capped.message);
 r.ok('and the refusal says so instead of pointing at an empty inbox',
@@ -1549,7 +1502,7 @@ r.ok('the reset ceiling was NOT raised with it',
 // ceiling and not something else about OTP3.
 setCodes(filler(119, 'login'));
 reexec(); mails.length = 0;
-const underCap = ctx.doLoginPassword({ email: OTP3, password: OTPPW });
+const underCap = ctx.doLoginPassword({ email: OTP3 });
 r.ok('one under the ceiling, the same sign-in gets its code',
   underCap.status === 'ok' && underCap.codeSent === true && mails.length === 1,
   underCap.message + ' / mails=' + mails.length);
@@ -1562,9 +1515,9 @@ ctx.withRowLockOrThrow(function () {
   ctx.writeJsonLocked('users.json', users);
 });
 reexec(); mails.length = 0;
-const off = ctx.doLoginPassword({ email: OTP3, password: OTPPW });
-r.ok('a disabled account is refused at the password, before any code is sent',
-  off.status === 'error' && mails.length === 0 && off.otpRequired === undefined, off.message);
+const off = ctx.doLoginPassword({ email: OTP3 });
+r.ok('a disabled account gets the uniform stage-1 answer and no code is sent',
+  off.status === 'ok' && off.otpRequired === true && off.codeSent === false && mails.length === 0, off);
 
 ctx.withRowLockOrThrow(function () {
   var users = ctx.readJsonLocked('users.json');
@@ -1573,9 +1526,10 @@ ctx.withRowLockOrThrow(function () {
   ctx.writeJsonLocked('users.json', users);
 });
 reexec(); mails.length = 0;
-const temp = ctx.doLoginPassword({ email: OTP3, password: OTPPW });
-r.ok('a temp-password holder is sent to the forced change, NOT asked for a code',
-  temp.status === 'ok' && temp.mustChangePassword === true && mails.length === 0, temp);
+const legacyFlag = ctx.doLoginPassword({ email: OTP3 });
+r.ok('a legacy mustChange flag no longer diverts - the code door still answers',
+  legacyFlag.status === 'ok' && legacyFlag.otpRequired === true && legacyFlag.mustChangePassword === undefined,
+  legacyFlag);
 
 // ── THE SIGN-IN AUDIT ─────────────────────────────────────────────────────────
 // The record the reusable code made necessary: a code stays live for its whole
@@ -1587,6 +1541,15 @@ r.head('every successful sign-in leaves a line, and a line nobody can write neve
 
 const OTP4 = 'otp.four@indrones.com';
 mkUser(OTP4);
+// A legacy row from the retired temp-password era: the stale hash and mustChange
+// flag must be ignored, and the code door must work normally.
+ctx.withRowLockOrThrow(function () {
+  var users = ctx.readJsonLocked('users.json');
+  users[OTP4].hash = 'legacy-hash';
+  users[OTP4].salt = 'legacy-salt';
+  users[OTP4].mustChange = 'yes';
+  ctx.writeJsonLocked('users.json', users);
+});
 const signinLines = () => {
   const folder = store.getFoldersByName('audit').next();
   const it = folder.getFilesByName('signins.jsonl');
@@ -1605,11 +1568,11 @@ setCodes(codeEntries().filter(e => e.email !== OTP4).concat([{
 
 const baseline = signinLines().length;
 reexec();
-ctx.doLoginPassword({ email: OTP4, password: OTPPW });
-r.ok('step 1 (password only) records NO sign-in — no session was minted',
+ctx.doLoginPassword({ email: OTP4 });
+r.ok('step 1 (email only) records NO sign-in — no session was minted',
   signinLines().length === baseline, signinLines().length + ' line(s), baseline ' + baseline);
 
-const okDevice = ctx.doLoginPassword({ email: OTP4, password: OTPPW, code: CODE4,
+const okDevice = ctx.doLoginPassword({ email: OTP4, code: CODE4,
                                        device: 'Android · Chrome' });
 reexec();
 const devLine = signinLines().slice(-1)[0];
@@ -1627,7 +1590,7 @@ r.ok('the line is dated in the audit trail\'s own format, so the pruner can read
 
 // A WRONG code must leave no trace — the log records sign-ins, not attempts.
 const before = signinLines().length;
-ctx.doLoginPassword({ email: OTP4, password: OTPPW, code: '000000' });
+ctx.doLoginPassword({ email: OTP4, code: '000000' });
 reexec();
 r.ok('a refused code writes nothing — the audit is sign-ins, not attempts',
   signinLines().length === before, signinLines().length + ' vs ' + before);
@@ -1638,7 +1601,7 @@ const aged = codeEntries().map(e =>
   (e.email === OTP4 && e.purpose === 'login') ? Object.assign({}, e, { createdAt: e.createdAt - 4 * 60 * 60 * 1000 }) : e);
 setCodes(aged);
 reexec();
-const okAged = ctx.doLoginPassword({ email: OTP4, password: OTPPW, code: CODE4 });
+const okAged = ctx.doLoginPassword({ email: OTP4, code: CODE4 });
 reexec();
 const agedLine = signinLines().slice(-1)[0];
 r.ok('the same code signs in again hours later — that is the feature, not a bug',
@@ -1653,7 +1616,7 @@ r.ok('a sign-in that reports no device says so, rather than recording a blank',
 const realAppend = ctx.appendAuditLinesLocked;
 ctx.appendAuditLinesLocked = function () { throw new Error('Drive is unreachable'); };
 reexec();
-const okBroken = ctx.doLoginPassword({ email: OTP4, password: OTPPW, code: CODE4 });
+const okBroken = ctx.doLoginPassword({ email: OTP4, code: CODE4 });
 reexec();
 r.ok('an audit write that THROWS still lets the sign-in through',
   okBroken.status === 'ok' && !!okBroken.sessionToken, okBroken);
@@ -1664,7 +1627,7 @@ ctx.appendAuditLinesLocked = realAppend;
 reexec();
 r.ok('...and once the store is writable again the log resumes where it left off',
   (function () { const n = signinLines().length;
-    ctx.doLoginPassword({ email: OTP4, password: OTPPW, code: CODE4 });
+    ctx.doLoginPassword({ email: OTP4, code: CODE4 });
     reexec();
     return signinLines().length === n + 1; })(), signinLines().length);
 
@@ -2250,14 +2213,18 @@ r.ok('...and no code was minted for it, so half two has nothing to redeem',
   doorCode(disabled) === null);
 
 const GTEMP = 'g.temp@indrones.com';
-ctx.createUserRow(GTEMP, 'Temp Holder', ADMIN);   // lands with mustChange = 'yes'
+ctx.createUserRow(GTEMP, 'Legacy Flag', ADMIN);
+ctx.withRowLockOrThrow(function () {
+  var users = ctx.readJsonLocked('users.json');
+  users[GTEMP].mustChange = 'yes';
+  users[GTEMP].hash = 'legacy-hash';
+  ctx.writeJsonLocked('users.json', users);
+});
 asGoogle(GTEMP);
 reexec();
-const tempDoor = ctx.doGoogleStart();
-r.ok('a TEMP-PASSWORD account is refused, so the forced first change cannot be skipped by Google',
-  /Set your own password first/.test(doorError(tempDoor)), doorError(tempDoor));
-r.ok('...and it says WHICH door to use, rather than only saying no',
-  /temporary password/.test(doorError(tempDoor)), doorError(tempDoor));
+const legacyDoor = ctx.doGoogleStart();
+r.ok('a LEGACY mustChange flag does not block the Google door any more',
+  !!doorCode(legacyDoor), doorError(legacyDoor));
 
 const GOK = 'g.door@indrones.com';
 mkUser(GOK);
@@ -2577,10 +2544,7 @@ r.ok('the NEXT sign-in, having paid them once, searches for nothing at all',
 // Behavioral, like the rest: the real doLoginPassword / doDeviceRegister /
 // doDeviceUnlock against the real Drive-fake. The claim under test is stored
 // state — sessions retired, devices revoked, limiters counting — not source text.
-r.head('the passwordless door reuses the emailed code, and no temp-password account slips past it');
-
-// A live code for DEV is seeded rather than issued: earlier sections spent the
-// 120-per-hour sign-in ceiling, and this block tests the CODE, not the ceiling.
+r.head('the passwordless door reuses the emailed code, for every account');
 const DEV = 'quick.device@indrones.com';
 mkUser(DEV);
 const DEVCODE = '135790';
@@ -2606,17 +2570,17 @@ const plessSession = ctx.doLoginPassword({ email: DEV, code: DEVCODE });
 r.ok('stage 2 (email + emailed code) mints a REAL session without a password anywhere',
   plessSession.status === 'ok' && !!plessSession.sessionToken && !!plessSession.access, plessSession);
 
-// A temp-password holder MUST NOT pass the passwordless door: the temp password is
-// the only credential that can pay changePassword, so a code could never replace it.
+// A legacy temp-password row (mustChange='yes', old hash) is treated like any
+// other account now: the code door signs it in and no password change is demanded.
 ctx.withRowLockOrThrow(function () {
   var users = ctx.readJsonLocked('users.json');
   users[DEV].mustChange = 'yes';
   ctx.writeJsonLocked('users.json', users);
 });
 reexec();
-const plessTemp = ctx.doLoginPassword({ email: DEV, code: DEVCODE });
-r.ok('a temp-password holder is REFUSED at the code step, with the way out stated',
-  plessTemp.status === 'error' && /Use password instead/.test(plessTemp.message), plessTemp);
+const plessLegacy = ctx.doLoginPassword({ email: DEV, code: DEVCODE });
+r.ok('a legacy mustChange account signs in normally with the emailed code',
+  plessLegacy.status === 'ok' && !!plessLegacy.sessionToken, plessLegacy);
 ctx.withRowLockOrThrow(function () {
   var users = ctx.readJsonLocked('users.json');
   users[DEV].mustChange = '';

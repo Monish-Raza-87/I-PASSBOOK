@@ -272,22 +272,18 @@ picture. See [05 — Configuration & Secrets](05 - Configuration & Secrets.md) f
    - `seedMemberships()` — adds one department edge per person. It **only ever
      adds** and says so; nothing is removed. Emails with no account are printed —
      the edge is correct and harmless, but those people cannot sign in yet.
-   - `bootstrapAdmin()` — creates the admin account if missing and prints a one-time
-     temporary password **to the execution log**; if it exists it is left alone and
-     only the flags are normalised. **Run this before handing out anything, and
-     copy the password out of the log then** — it is not stored anywhere else.
-   - `seedAccounts()` — creates **one account per seeded member** and prints each
-     address with its temporary password. The roster is the union of
-     `SEED_MEMBERSHIPS`, not a second list, so every department edge that
-     `seedMemberships()` created has an account behind it. It is **additive**: an
-     account that already exists is skipped and its password is left alone, so
-     re-running it is safe and cannot invalidate a password someone is using. Run it
-     **after** `bootstrapAdmin()` — admin addresses are skipped here.
-5. **Copy the credentials into a local txt now** — the admin's password from
-   `bootstrapAdmin()` and the whole `seedAccounts()` table. This is the handover
-   document for Step 4. **Never the repo — it is public.** Note that the log is not
-   a safe home for them either: anyone with editor access to the project can read it,
-   and it does not last forever. Clear those two lines from the log once copied.
+   - `bootstrapAdmin()` — creates the admin account if missing as a passwordless
+     account. If it exists only its status is ensured active. **Run this before
+     handing out anything**; the admin signs in with their email and a 6-digit code.
+   - `seedAccounts()` — creates **one passwordless account per seeded member** and
+     reports each address. The roster is the union of `SEED_MEMBERSHIPS`, not a
+     second list, so every department edge that `seedMemberships()` created has an
+     account behind it. It is **additive**: an account that already exists is
+     skipped, so re-running it is safe. Run it **after** `bootstrapAdmin()` — admin
+     addresses are skipped here.
+5. **Share the portal link and sign-in steps** — there is no password to copy out of
+   the log: every account signs in with its email and a 6-digit code. **Never put
+   credentials or codes in the repo — it is public.**
 
 `maintenancePruneSessions()` and `maintenancePruneAuditLog()` are **anytime after
 go-live**, not pre-flight — they are destructive and manual, and the audit trail is
@@ -447,7 +443,7 @@ session store that cannot be read must never be reported as "your session died".
 
 ## Google Cloud Setup
 
-**Required for the modern Google door (GIS); not required for the password door.**
+**Required for the modern Google door (GIS); not required for the email-code door.**
 Auth is otherwise handled entirely by `backend.gs`. The one Cloud Console object is a
 **public OAuth 2.0 Web Client ID**, pasted into `CONFIG.GOOGLE_CLIENT_ID` in **both**
 `app.js` and `backend.gs` (they must match — the backend checks the token's `aud`).
@@ -656,10 +652,9 @@ cp backend.gs /tmp/backend-check.js && node --check /tmp/backend-check.js
 
 **Know what `smoke-backend.mjs` can and cannot prove.** It is a regex suite over
 the source, so it asserts that the code is *shaped* a certain way — never that it
-*behaves* that way. Three real defects (an unenforced temp-password expiry on
-`changePassword`, `resetPassword` re-enabling a disabled account, and an uncapped
-nudge mail path) passed all 444 cases of the earlier version, one of them under a
-heading that claimed the opposite.
+*behaves* that way. Real defects the earlier regex-only checks missed included the
+uncapped nudge mail path; the temp-password expiry and reset bugs they named are gone
+with the password flow itself. The lesson stands: shape checks alone are not enough.
 
 For anything store-shaped or concurrency-shaped, the honest move is
 **`tools/smoke-store.mjs`**, which already stubs the Apps Script globals

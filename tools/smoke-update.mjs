@@ -116,7 +116,7 @@ r.ok('one slot is inside the app shell and one inside the sign-in card',
   /<div id="workspace">[\s\S]*update-banner-ws[\s\S]*<\/header>/.test(HTML) === false &&
   HTML.indexOf('id="update-banner-ws"') > HTML.indexOf('</header>') &&
   HTML.indexOf('id="update-banner-auth"') > HTML.indexOf('id="auth-container"') &&
-  HTML.indexOf('id="update-banner-auth"') < HTML.indexOf('class="auth-head"'),
+  HTML.indexOf('id="update-banner-auth"') < HTML.indexOf('id="auth-form"'),
   { ws: HTML.indexOf('id="update-banner-ws"'), auth: HTML.indexOf('id="update-banner-auth"') });
 r.ok('registration asks for updateViaCache none, and says honestly what it is for',
   /register\('\.\/sw\.js', \{ updateViaCache: 'none' \}\)/.test(HTML) &&

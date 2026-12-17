@@ -279,26 +279,10 @@ const AUTH_DRIVER = `<script>
     log('authShown', true);
     log('appBooted', true);
 
-    var email = el('auth-email'), pass = el('auth-password');
+    var email = el('auth-email');
     email.value = 'asha@indrones.com';
-    pass.value = 'hunter2hunter2';
 
-    // ── the reveal toggle ──
-    var eye = el('eye-auth-password');
-    log('eyeHasGlyph', /<svg/.test(eye.querySelector('.pw-toggle-icon').innerHTML));
-    log('typeBefore', pass.type);
-    eye.click();
-    log('typeAfter', pass.type);
-    log('pressedAfter', eye.getAttribute('aria-pressed'));
-    log('glyphFlipped', /<svg/.test(eye.querySelector('.pw-toggle-icon').innerHTML) &&
-                        eye.querySelector('.pw-toggle-icon').innerHTML !== '');
-    log('slashIsInTheGlyph', eye.querySelector('.pw-toggle-icon').innerHTML.indexOf('17 17') > -1);
-    log('labelAfter', eye.getAttribute('aria-label'));
-    eye.click();
-    log('typeBack', pass.type);
-    log('pressedBack', eye.getAttribute('aria-pressed'));
-
-    // ── step 1: an address, and no session yet ──
+    // ── step 1: an address, and no session yet — the code door only ──
     el('auth-signin-btn').click();
     await waitFor(function () { return shown('code-view'); }, 15000);
     log('codeStepShown', true);
@@ -820,9 +804,11 @@ ok('the app shell is hidden',
 ok('the login screen is shown',
   /id="auth-container"[^>]*style="[^"]*display:\s*flex/.test(adom),
   (adom.match(/id="auth-container"[^>]*/) || [''])[0]);
-ok('the password-change screen is hidden',
-  /id="password-change"[^>]*style="[^"]*display:\s*none/.test(adom),
-  (adom.match(/id="password-change"[^>]*/) || [''])[0]);
+ok('no password-change screen exists any more',
+  !/id="password-change"/.test(adom));
+ok('...and no password field, temp-password link or forced-change form',
+  !/id="auth-password"/.test(adom) && !/id="auth-pwd-link"/.test(adom) &&
+  !/id="pc-form"/.test(adom) && !/id="pc-new"/.test(adom) && !/id="pc-confirm"/.test(adom));
 
 head('the sign-up machinery is gone, not merely hidden');
 // Absent from the DOM entirely — a hidden-but-present control is how the old
@@ -838,19 +824,18 @@ head('the new sign-in path is present');
 // `auth-forgot-link`, `auth-reset-wrap`, `auth-code`, `auth-new-password` — are asserted
 // GONE in the head above, and `auth-login-code-*` no longer exists at all: the code moved
 // to a screen of its own, which is why the list now names that screen instead.
-['auth-form', 'auth-email', 'auth-password', 'auth-signin-btn', 'auth-pwd-link',
+['auth-form', 'auth-email', 'auth-signin-btn',
  'cust-form', 'cust-email', 'cust-signin-btn', 'auth-or', 'auth-quick',
  'code-view', 'code-form', 'code-boxes', 'code-email', 'code-different',
  'code-resend-wrap', 'code-resend', 'code-resend-note',
- 'lang-select', 'door-employee-toggle', 'door-customer-toggle',
- 'pc-form', 'pc-new', 'pc-confirm']
+ 'lang-select', 'door-employee-toggle', 'door-customer-toggle']
   .forEach(id => ok('#' + id + ' exists', adom.includes('id="' + id + '"')));
 
 head('no javascript errors on the signed-out path');
 ok('clean console', errorsIn(anon.err).length === 0, errorsIn(anon.err).slice(0, 5));
 
 // ── Phase 3: sign in for real, and reveal a password ──────────────────────────
-head('the password reveal and the two-step sign-in, driven in a real browser');
+head('the two-step passwordless sign-in, driven in a real browser');
 
 // Chrome is started WITHOUT --dump-dom and WITHOUT a virtual-time budget: real
 // timers and a real network stack, because the probe reports over HTTP and the only
@@ -885,19 +870,6 @@ ok('it reached the end without failing', probe && !probe.error,
   probe ? JSON.stringify(probe) : null);
 
 if (probe && !probe.error) {
-  head('the reveal toggle flips the field, in a real engine');
-  ok('the eye button was seeded with a glyph, not left blank', probe.eyeHasGlyph === true);
-  ok('the field starts masked', probe.typeBefore === 'password', probe.typeBefore);
-  ok('clicking it reveals the password', probe.typeAfter === 'text', probe.typeAfter);
-  ok('the button reports itself pressed', probe.pressedAfter === 'true', probe.pressedAfter);
-  ok('the glyph stays a real icon after the flip', probe.glyphFlipped === true);
-  ok('and it is the SLASHED eye, so the visible state is distinguishable',
-    probe.slashIsInTheGlyph === true, probe.slashIsInTheGlyph);
-  ok('the label switches to the action that is now available',
-    probe.labelAfter === 'Hide password', probe.labelAfter);
-  ok('clicking again masks it', probe.typeBack === 'password', probe.typeBack);
-  ok('and un-presses the button', probe.pressedBack === 'false', probe.pressedBack);
-
   head('step 1 buys no session, only a code');
   ok('the code screen appeared, and the landing page went with it',
     probe.codeStepShown === true && probe.landingGoneAtStep2 === true, JSON.stringify(probe));

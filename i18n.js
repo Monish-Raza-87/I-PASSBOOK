@@ -224,9 +224,7 @@
     // are the pair of busy labels the button wears while it waits. They came through
     // `tFloor` in app.js, not `t`, so a device where i18n.js never loaded still reads
     // "Continue" instead of a dotted key.
-    'auth.signIn':         'Sign in',
     'auth.sending':        'Sending…',
-    'auth.signingIn':      'Signing in…',
     // The divider. It replaced "or get a code by email", which named the thing ABOVE
     // it rather than the fork between the two halves of the list.
     'auth.or':             'or',
@@ -264,15 +262,9 @@
     // because the backend refuses the emailed code to an account that has never had its
     // password changed (backend.gs's passwordlessLogin, second stage). Deleting this
     // line strands every new hire; the honest long-term fix is on the owner, not here.
-    'auth.usePassword':    'First sign-in with a temporary password',
-    'auth.password':       'Password',
-    'auth.newPasswordLong':'New password (at least 8 characters)',
-    'auth.repeatPassword': 'Repeat the new password',
-    'auth.showPassword':   'Show password',
     // The way back out of the two sub-screens that are not the list: the password
     // field and the pattern canvas.
     'auth.back':           'Back',
-    'auth.signOut':        'Sign out',
 
     // ── The Overview panel's own fields ──────────────────────────────────────
     // The three the Triage panel hand-renders. Their LABELS live here; their
@@ -401,7 +393,6 @@
     // "appears nowhere in app.js" check in tools/smoke-access.mjs), so the sentence has to
     // arrive through the table. It also means this line is translated with everything
     // else rather than sitting in the code as English only.
-    'cust.tempPasswordNoCode': 'No code was sent. Your account is still on the password Indrones issued — contact customer.relations@indrones.com to have it reset.',
 
     // ── THE CODE STEP — one screen, shared by both doors ─────────────────────
     // The owner, 2026-10-08, describing what he saw on vercel.com/login and what he
@@ -672,9 +663,7 @@
     'auth.loginTitle':     'I-PASSBOOK में लॉग इन करें',
     'auth.email':          'you@indrones.com',
     'auth.continue':       'जारी रखें',
-    'auth.signIn':         'साइन इन करें',
     'auth.sending':        'भेजा जा रहा है…',
-    'auth.signingIn':      'साइन इन हो रहा है…',
     'auth.or':             'या',
     'auth.sso':            'Indrones के आधिकारिक ईमेल से जारी रखें',
     'auth.unlock':         'फ़िंगरप्रिंट / पासकी से जारी रखें',
@@ -695,13 +684,7 @@
     'auth.methodInactive.sayNoHardware': 'इस डिवाइस पर क्विक अनलॉक शुरू नहीं हो सकता।',
     'auth.methodInactive.whyNoHardware': 'यह आपके खाते के लिए चालू है, लेकिन यह ब्राउज़र यहाँ फ़िंगरप्रिंट या फ़ेस सेंसर नहीं दे रहा है। ऊपर दाएँ कोने में अपने अवतार पर टैप करें और “Turn off Quick unlock” चुनें, फिर इस डिवाइस को रजिस्टर करने के लिए इसे दोबारा चालू करें — या सिर्फ़ अपने ईमेल कोड का इस्तेमाल करें, जो हमेशा काम करता है।',
     'auth.methodInactive.dismiss': 'समझ गया',
-    'auth.usePassword':    'अस्थायी पासवर्ड से पहली साइन-इन',
-    'auth.password':       'पासवर्ड',
-    'auth.newPasswordLong':'नया पासवर्ड (कम से कम 8 अक्षर)',
-    'auth.repeatPassword': 'नया पासवर्ड दोहराएँ',
-    'auth.showPassword':   'पासवर्ड दिखाएँ',
     'auth.back':           'वापस',
-    'auth.signOut':        'साइन आउट',
 
     // ── The Overview panel's own fields ──────────────────────────────────────
     'overview.crmOwner':        'ग्राहक संबंध प्रबंधक',
@@ -754,7 +737,6 @@
     // types, and it is asserted ABSENT from app.js (smoke-access.mjs) precisely because
     // it must only ever reach a reader through this table.
     'cust.unregistered':  'अगर आपने अभी तक हमारे साथ पंजीकरण नहीं कराया है, तो ऑनबोर्डिंग के लिए customer.relations@indrones.com पर संपर्क करें। वहीं मिलते हैं!',
-    'cust.tempPasswordNoCode': 'कोई कोड नहीं भेजा गया। आपका खाता अब भी उस पासवर्ड पर है जो Indrones ने जारी किया था — उसे रीसेट कराने के लिए customer.relations@indrones.com पर संपर्क करें।',
 
     // ── THE CODE STEP — one screen, shared by both doors ─────────────────────
     'code.title':         'अपना ईमेल देखें',

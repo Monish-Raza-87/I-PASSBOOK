@@ -84,19 +84,18 @@ opened a panel and the bars are inert without JS.
 ## The funnel, in two steps
 
 **Admin, once per person:** User Access → add the email → tick their departments →
-copy the generated credentials block into a txt and hand it over.
+hand over the link and the sign-in steps. No password is created.
 
-**Person, once ever:** open the link → email + temp password → set their own
-password → in.
+**Person, once ever:** open the link → enter email → Continue → enter the 6-digit
+code emailed to that address → in.
 
 From then on: view + comment everywhere, edit on their departments' sections, and
-one sign-in per working day — email + password, then the 6-digit code emailed to
-that address — because the session is 8h30m and **absolute**, so it does not carry
-someone from one shift into the next.
+one sign-in per working day — email + emailed 6-digit code — because the session is
+8h30m and **absolute**, so it does not carry someone from one shift into the next.
 
 **The Google door — a second way in, never a replacement.** On a browser already
 signed into an @indrones.com Workspace account, a **Sign in with Google** button
-appears above the password form: one click, no password and no emailed code,
+appears above the email form: one click, no emailed code,
 because on that door the Workspace session *is* the factor. It is served by a
 separate deployment of the same backend (see
 [05](05 - Configuration & Secrets.md)); `CONFIG.SSO_URL` empty means the button is
@@ -110,7 +109,7 @@ whose browser default is a personal account no longer meets Google's "unable to 
 the file" page before our code runs. The credential is an **ID token**, posted to the
 pre-auth `googleIdExchange`; the backend verifies it with Google's `tokeninfo` and
 checks `aud`/`iss`/`email_verified`/`exp` itself, then runs the **same**
-`googleAccountFor` ladder (domain, account row, disabled, temp password) and the same
+`googleAccountFor` ladder (caller present, domain, account row, disabled) and the same
 mint as the older door. The picker is the whole reason for the token door: Apps Script
 gives a domain-restricted deployment no way to ask for a different account, and a
 personal default makes it refuse before our code runs.
@@ -125,7 +124,7 @@ The old `SSO_URL` half is kept as the fallback for a deployment with no Client I
 Its mechanism is different and still true: the click **navigates** to Google's account
 picker and then to the domain-scoped deployment, which answers with a page carrying a
 one-time handoff code back. Neither door signs anyone in automatically, and both refuse
-a temporary-password account so the forced first change still happens.
+an unknown or disabled account.
 
 That click **leaves the page**, and that is the mechanism rather than a side effect:
 a background `fetch` to the domain-restricted deployment is refused by Google with a
@@ -168,23 +167,22 @@ stuck. A refusal (`#ssoerr=`) raises no wait screen at all: the door has already
 explained itself and there is nothing to sit through. See
 [06 — UI Components & Styling](06 - UI Components & Styling.md).
 
-The password door is not a lesser fallback. It is the door for a shared machine
+The email-code door is not a lesser fallback. It is the door for a shared machine
 with no Google session, and the **only** door for an address outside the company
 domain (`EXTERNAL_EMAILS`), which no domain-restricted deployment will admit. The
 ladder is therefore:
 
 | Situation | Google door |
 |---|---|
-| No Google account reported by the browser | Refuse, and name the password door |
-| Address outside `indrones.com` | Refuse, name the domain, name the password door |
+| No Google account reported by the browser | Refuse, and point to the email-code door |
+| Address outside `indrones.com` | Refuse, name the domain, point to the email-code door |
 | No account row | Refuse — **there is still no self-signup**; a Google account is an identity, not a membership |
 | Account disabled | Refuse; an admin must re-enable it |
-| Temp-password account | Refuse and point at the password door, so the **forced first-login change still happens** |
-| Otherwise | Mint a session with the same last-login stamp and audit line as the password door (`google sso · <device>`) |
+| Otherwise (including legacy `mustChange` rows) | Mint a session with the same last-login stamp and audit line as the email-code door (`google sso · <device>`) |
 
 Two things it deliberately does **not** do. It never touches the lockout counter —
 not `recordFailedLogin` (a Workspace session is not guessable, so there is nothing
-to throttle) and not `clearFailedLogin` either (someone fumbling their password must
+to throttle) and not `clearFailedLogin` either (someone failing the code step must
 not wash that counter away by clicking the Google button). And it never signs anyone
 in automatically: the sign-in is a **click**, because signing out reloads the page
 and an automatic door would put the next person on a shared laptop straight back
@@ -192,9 +190,8 @@ into the previous person's session.
 
 There is **no self-signup**. No captcha, no allowlist, no "request
 access" screen, no admin approval queue. Every account is created by the admin.
-The **emailed code is not a way in for a stranger** — it is a second step on an
-account whose password has *already* been verified, and it is issued only from
-behind that verification. The old flow asked a new hire to prove who they were
+The **emailed code is not a way in for a stranger** — it is sent only to an active
+account the admin provisioned. The old flow asked a new hire to prove who they were
 three times, then parked them on a "you don't have access" screen until a human
 noticed — that parked-human step was the actual onboarding bug.
 
@@ -416,13 +413,12 @@ account to a full staff view. An admin who wants a customer to lose access sets 
 **disabled**; that is the reversible switch, and the Customers tab says so in words
 rather than leaving the trap in place.
 
-**How an account is created** is the invitation flow, not a password handover: the
-scope is written to `access.json` **first**, then the ordinary `createUserRow` (which
-always sets `mustChange: 'yes'`), then the email. **No code rides in that email** — a
-fresh temp-password account cannot redeem a login code, because `passwordlessLogin`
-refuses one by design — so the mail names the ordinary reset door. A send failure is
-reported in words and never as a failed create: the account exists, which is the part
-that matters, and the admin can hand the same text over by hand.
+**How an account is created** is passwordless: the scope is written to
+`access.json` **first**, then the ordinary `createUserRow` (no password fields),
+then the email. The invitation names the portal link and tells the customer to sign
+in with their email and a 6-digit code. A send failure is reported in words and never
+as a failed create: the account exists, which is the part that matters, and the admin
+can hand the same text over by hand.
 
 ### The register: where a company name comes from (v96)
 
@@ -464,33 +460,20 @@ And because a registered company that **no IR spells** is the one remaining way 
 somebody into an empty portal, inviting such a company asks first, in words, and names the
 field that fixes it — rather than refusing, because a first sale genuinely has no IR yet.
 
-## The forced first password change
+## There are no passwords
 
+I-PASSBOOK has **no password login and no password lifecycle**. `doLoginPassword`
+always delegates to `passwordlessLogin`: the email identifies the account and the
+emailed 6-digit code proves it. A `password` field sent by an older cached client is
+ignored.
 
-**Enforced by the absence of a token.** When an account still has
-`mustChange = 'yes'`, `doLoginPassword` returns
-`{ status: 'ok', mustChangePassword: true, email, name }` — and **no
-`sessionToken`**. No code path mints a session for such an account except
-`changePassword` itself. The frontend screen is therefore pure presentation:
-deleting it in devtools changes nothing, because there is nothing to use.
-
-A `Scope='pwchange'` restricted session was evaluated and **rejected** — it would
-add a field that every `requireAuth` path must forever remember to check, and one
-forgotten check silently promotes a temp-password holder to full user. With no
-token, there is no footgun.
-
-`changePassword` is unauthenticated (a first-login account has no token) and takes
-a password, so it is exactly as guessable as `login` — it is wired to the **same**
-`attempts.json` limiter, not a new one. On success it re-verifies the current
-password, clears the flag on the same account record it re-read **inside the lock**,
-revokes every session the temp password may have minted, and then mints a real one.
-
-**Both doors enforce the same expiry.** `changePassword` accepts the same temporary
-credential `login` does, so a TTL checked only in `doLoginPassword` closed the front
-door and left the side door open: an expired temp password could be POSTed straight
-here, verified against the hash, and minted a full session (30 days at the time;
-8h30m today). `tempPasswordExpired()`
-is now called on both paths, before either mints anything.
+The earlier temp-password scheme (admin-issued password, `mustChange` gate,
+`changePassword`, `forgotPassword`, `resetPassword`, `resetUserPassword`) was
+removed. Older account rows may still carry `hash`, `salt` or `mustChange` fields;
+they are ignored everywhere, and such accounts sign in through the same email-code
+door (including on the Google doors). Admin-created accounts and `bootstrapAdmin()` /
+`seedAccounts()` no longer issue or print temporary passwords: the handover text
+carries only the link and the email-code steps.
 
 ## The session
 
@@ -548,18 +531,16 @@ the `showAuth()` branch at boot.
 
 ## The emailed sign-in code
 
-Sign-in is **two steps**: the password, then a 6-digit code mailed to the same
-address. The password is verified first, and everything about the code's design
-follows from that one fact — including why its limits are looser than the reset
-code's.
+Sign-in is **two steps**: the email address, then a 6-digit code mailed to that
+address. There is no password.
 
-`doLoginPassword` verifies the password and then hands to
-`loginOtpStep(email, params.code, name)`:
+`doLoginPassword` delegates to `passwordlessLogin(email, suppliedCode, …)`:
 
 | Call | What comes back |
 |---|---|
-| no `code`, no live code | one is issued via `issueAuthCode(email, 'login', LOGIN_OTP_TTL_MIN)` and emailed — `{status:'ok', otpRequired:true, codeSent:true, …}`, with **no token** |
-| no `code`, but a live code exists | nothing is issued and no mail is sent — `{codeSent:false, message:'Enter the sign-in code already emailed to you today.'}` |
+| no `code`, unknown or disabled address | uniform `{status:'ok', otpRequired:true, codeSent:false, message: PWLESS_GENERIC_STAGE1}` — no existence oracle, no mail |
+| no `code`, active account, no live code | one is issued via `issueAuthCode(email, 'login', LOGIN_OTP_TTL_MIN)` and emailed — `{status:'ok', otpRequired:true, codeSent:true, …}`, with **no token** |
+| no `code`, active account, live code exists | nothing is issued and no mail is sent — `{codeSent:false, message:'Enter the sign-in code already emailed to you today.'}` |
 | `code` supplied | `verifyAuthCode(email, 'login', code, false)`; on success it returns null and the session is minted |
 
 **The code is reused, not re-issued.** Issuing a second one would retire the live
@@ -571,10 +552,10 @@ day" would silently become "the newest mail wins". A phone at 9am and a desktop 
 **The redeem does not consume it.** `consume = false` leaves the entry live. That is
 the whole feature, and its cost is named at the end of this section.
 
-**Both existing gates run first.** The OTP step sits *after* the disabled-account
-check and *after* the temp-password branch, so neither is bypassed by the new step —
-a disabled account is still refused, and a first-login user is still answered
-`mustChangePassword` with no token and is never asked for a code.
+**Account gates run before the code step.** Stage 1 gives an unknown or disabled
+address the same generic answer and mails nothing; stage 2 refuses a disabled account.
+A legacy `mustChange` flag is ignored and blocks neither the code door nor the
+Google doors.
 
 ### What bounds the reuse
 
@@ -584,38 +565,28 @@ a disabled account is still refused, and a first-login user is still answered
   address, and the entry is the only thing that can be counted honestly.
 - **A code still expires.** `LOGIN_OTP_TTL_MIN` is 480 minutes, and an expired entry
   is marked used rather than left usable.
-- **The password is re-sent with every attempt.** The frontend holds it in memory
-  only (`_otpPassword`, never persisted), so a reload between the two steps restarts
-  the flow instead of leaving a half-open conversation — a code on its own, without
-  the password, buys nothing.
+- **No second factor is held in memory.** The emailed code alone is the credential,
+  bounded by the per-email budget, resend gap, global ceiling and the attempt counter.
 
-### Reset code and sign-in code: one machinery, opposite endings
+### Code purposes and the two ceilings
 
-| | Reset code | Sign-in code |
-|---|---|---|
-| Issued by | `forgotPassword`, for any address, unauthenticated | `doLoginPassword`, **only after a correct password** |
-| Lives | `CODE_TTL_MIN` — **15 minutes** | `LOGIN_OTP_TTL_MIN` — **8h**, an hour inside the session |
-| On success | **consumed** — one reset, one code (`consume=true`) | **reused** — `consume=false` |
-| Retry | 5 wrong guesses burn it | 5 wrong guesses burn it, and the count runs all day |
-| Global ceiling | `CODE_MAX_PER_HOUR_GLOBAL` — **12/hour** | `CODE_MAX_PER_HOUR_GLOBAL_LOGIN` — **120/hour** |
-| Redeem path | `redeemCodeIn(…)` inside `resetPassword`'s wider lock | `verifyAuthCode(…)`, which takes its own lock |
+Three purposes have lived in `codes.json`, and they are not interchangeable:
+`login` — 6 digits, emailed, 8h, reusable inside the window; `google` — 32 hex
+chars, never emailed, looked up by code and excluded from the emailed-code throttle;
+and the retired `reset` purpose, no longer issued by any endpoint.
 
-Both are **issued** by the one `issueAuthCode(email, purpose, ttlMin)` — per-email
-budget, 60s resend gap, global ceiling, retire the earlier live code — and
-**redeemed** by the one lock-free `redeemCodeIn(entries, email, purpose, code,
-consume)`, with `verifyAuthCode` as the locking wrapper for callers that hold no
-lock. The split is why `resetPassword` calls `redeemCodeIn` directly: it redeems
-inside a lock that also covers `users.json` and `sessions.json`, because a reset is
-one event and must not half-happen, and a nested lock deadlocks rather than queues.
-Two copies of a security throttle is how one of them quietly stops working.
+Both emailed-code paths go through the one `issueAuthCode(email, purpose, ttlMin)` —
+per-email budget, 60s resend gap, global ceiling, retire the earlier live code — and
+the one lock-free `redeemCodeIn(entries, email, purpose, code, consume)`, with
+`verifyAuthCode` as the locking wrapper for callers that hold no lock. The split
+keeps published code lock-free so a wider multi-file caller can hold the lock across
+its work without nesting locks.
 
-The **per-email budget counts codes of any purpose**, so asking for a password reset
+The **per-email budget counts codes of any purpose**, so one kind of code request
 cannot buy extra sign-in codes in the same hour. The **global ceilings are per
-purpose** (`globalCodeCap`), and the 10x gap is deliberate: `reset` is reachable by
-any unauthenticated caller for any address, while `login` cannot be walked that way
-and has to absorb the whole team between 9 and 10am. At a shared 12/hour, the app
-would refuse a code to everyone after the twelfth and look broken at exactly the
-moment everyone is trying to start work.
+purpose** (`globalCodeCap`): `login` keeps its own 120/hour budget so a team
+arriving between 9 and 10am is not refused after twelve; the 12/hour `reset`
+figure remains the cap for any non-login emailed-code purpose.
 
 ### The one honest error
 
@@ -635,12 +606,11 @@ admin-facing detail, not something a person signing in can act on.
 The reuse is the feature and it has a cost worth stating plainly. A sign-in code
 read over someone's shoulder, or out of an inbox left open, stays usable for
 **8h** — an hour inside the session it mints — and the same code will sign in
-on more than one device. A 15-minute reset code, consumed by its one use, has
-neither property.
+on more than one device.
 
-What bounds it is the shared attempt counter and the password that must be
-presented alongside every attempt. **And since 2026-09-19 every successful sign-in
-also writes a line to `audit/signins.jsonl`** — the record that makes an abused code
+What bounds it is the shared attempt counter, the per-email/global budgets and the
+resend gap. **And since 2026-09-19 every successful sign-in also writes a line to
+`audit/signins.jsonl`** — the record that makes an abused code
 visible rather than merely bounded. One line per session minted:
 
 | Field | Holds |
@@ -670,17 +640,11 @@ is read *after* the code verifies (so the entry found is the one just accepted, 
 live because `consume=false`), and the read is wrapped so an unreadable `codes.json`
 records `age unknown` instead of failing a verified sign-in.
 
-## Password recovery
+## No password recovery
 
-`forgotPassword` → `resetPassword`. The response is byte-identical whether or not
-the account exists, so it cannot be used to enumerate staff. It carries no throttle
-of its own: it calls the same `issueAuthCode(email, 'reset', CODE_TTL_MIN)` the
-sign-in path uses (see above), so the per-email budget, the resend gap, the global
-ceiling and the retire-the-older-code rule cannot drift between the two mails — and
-a throttled issue is answered with the same generic message, so the throttle is not
-itself an oracle. Guessing is capped at 5 attempts inside the code's 15-minute
-window. `resetPassword` **returns no token** — the user signs in with the new
-password afterwards, which is what proves it was typed correctly.
+There is no `forgotPassword` and no `resetPassword`, because there is no password
+to reset: a person who has lost access signs in with their email and a 6-digit
+code.
 
 Mail goes through `MailApp` only. **Never `UrlFetchApp`** — that scope broke
 Google Sign-In once, and the `script.send_mail` scope is already granted. One
@@ -699,9 +663,9 @@ user could loop it and take out password recovery for the whole company.
 
 - **Employees & departments** — an employee × departments tick matrix. Customers are
   filtered out of this list entirely; they are a different kind of account, scoped by
-  company and with no password or departments. One "Save all" posts the grid, and
+  company and with no departments. One "Save all" posts the grid, and
   unchanged rows are skipped, so a 19-person grid with one edit is one write. Per-row
-  actions: reset password, enable/disable.
+  actions: enable/disable, plus the department ticks.
 - **Departments** — the department → section grant grid (seven checkboxes, **A–G**,
   with the labels taken from `sectionLetter()`) plus a **Triage** checkbox rendered after them and labelled `TR`, so it reads as a
   different kind of thing, plus a member count. *"Need one person to edit one
@@ -712,7 +676,7 @@ user could loop it and take out password recovery for the whole company.
   applies to a fresh `seedDepartments` run, which would strip hand-ticked boxes.
 - **Create people** — single add, a bulk textarea (one email per line, split on
   `[\s,;]+`, deduped, **skip-and-report** so one typo cannot abort a 19-person
-  run), and the one-time credentials panel.
+  run), and the passwordless handover panel.
 - **Customers** — invite a customer (email, optional contact name, and the company),
   edit an existing account's company, and copy the handover text. See
   *A customer is a scope* above for why the company is the whole setting.
@@ -781,16 +745,11 @@ show an admin the roster they just changed as unchanged, which is worse than a s
 page. A local copy needs no invalidation at all, because the refresh always
 replaces it.
 
-**Temp passwords are never stored.** Only the hash, the salt and the
-`tempPwIssuedAt` timestamp reach the store. A temp password is 5 unambiguous
-letters (no `I O 0 1 l`) + `-` + 4 digits, e.g. `Kx7Qm-4392`, and it expires after
-14 days. It is shown once, with a copy button and an explicit warning.
-
-**The credentials txt** is the handover document: link, email, temp password,
-the three first-sign-in steps (including "Add to Home screen"), the view+comment
-vs edit explanation, the forgot-password path, and *"Keep this safe and do not
-forward it."* A second copy button emits CSV (`email,tempPassword`) for a private
-document or mail-merge — **never for the repo**, which is public.
+**No temporary passwords exist.** Admin-created accounts are passwordless: no hash,
+salt or issued-at timestamp is stored. The credentials/hand-over text carries the
+link, the email address, the sign-in steps (including "Add to Home screen") and the
+view+comment vs edit explanation; there is no secret in it to copy to a separate
+file.
 
 ### Account reset
 
@@ -909,9 +868,9 @@ misgrant anything.
 
 ## Constraints that are load-bearing
 
-- **An account's fields are named, and the ones with security meaning have fixed
-  spellings**: `mustChange`, `status`, `hash`, `salt`, `tempPwIssuedAt`. Flags are
-  stored as the literals `'yes'`/`''`, never booleans. There is no positional block
+- **An account's fields are named.** `status` is the live gate; older rows may still
+  carry `mustChange`, `hash`, `salt` or `tempPwIssuedAt` from the retired password
+  scheme and they are ignored everywhere. There is no positional block
   any more and no column that must not move — which is precisely why `saveUser`,
   `userCol` and `USER_ID_BLOCK_COLS` are gone: a key assignment has no position.
 - **`requireAuth`/`lookupSession` keep their `→ email|null` signature**, so

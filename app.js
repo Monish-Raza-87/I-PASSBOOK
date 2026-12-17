@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v188';
+const APP_VERSION = 'v189';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -100,7 +100,7 @@ const CONFIG = {
   //
   // It is a second deployment, NOT a change to the one above, because flipping the
   // primary to domain-only would have Google refuse the request before our code
-  // runs — and that would kill the password door too, for exactly the people who
+  // runs — and that would kill the email-code door too, for exactly the people who
   // need it: a shared machine with no Google session, and the external address in
   // the backend's `_store/ids.json` → externalEmails (it was CONFIG.EXTERNAL_EMAILS
   // until v13, when the ids left the source — see docs/05).
@@ -114,7 +114,7 @@ const CONFIG = {
   // further down, and docs/10.
   //
   // EMPTY IS A VALID, WORKING STATE. With this blank the sign-in screen shows the
-  // password form and no Google button, and nothing else about the app changes.
+  // email-code form and no Google button, and nothing else about the app changes.
   // Deleting the second deployment in Apps Script reverts the feature with no code
   // change at all. See docs/05 for the deploy steps.
   //
@@ -165,10 +165,9 @@ const CONFIG = {
 // ─── STATE ───────────────────────────────────────────────────────────────────
 let currentUser = null;
 
-// ─── EMAIL + PASSWORD AUTH (admin-provisioned, no self-signup) ────────────────
-// The admin creates every account and hands over a temporary password. On first
-// sign-in the user is forced to set their own password before a session is minted.
-// Sign-in exchanges email + password + an emailed code for a revocable server
+// ─── EMAIL + CODE AUTH (admin-provisioned, no self-signup) ────────────────────
+// The admin creates every account; there is no password at any point. Sign-in
+// exchanges the email address + an emailed 6-digit code for a revocable server
 // SESSION TOKEN, which the frontend holds in localStorage and attaches to every
 // backend call.
 //
@@ -546,20 +545,15 @@ function startUpdateWatch() {
   window.addEventListener('focus', () => checkForUpdate());
 }
 
-// Exchange email + password for a server session token + access payload.
+// Exchange an email + emailed code for a server session token + access payload.
 // Stores the session, clears any stale sessionError, and returns the backend's
 // parsed {status,...} so the caller can surface the real rejection reason.
 // Uses _origFetch (not the intercepted fetch) so the login call isn't subject to
-// the session gate, and so a bad password can't trigger the auto-logout path.
+// the session gate, and so a rejected code can't trigger the auto-logout path.
 //
-// TWO-STAGE. Without `code`, a correct password does NOT buy a session: the
-// backend answers {status:'ok', otpRequired:true} and emails a 6-digit code. The
-// caller then calls again with the same password AND the code. The password is
-// re-sent rather than a half-open server-side conversation being kept, so a
-// signed-in session only ever exists at the end of a fully-verified exchange.
-//
-// A successful login on a temporary password returns mustChangePassword with NO
-// token — the caller must route to the password-change screen, not into the app.
+// TWO-STAGE, CODE ONLY. Without `code`, the backend answers
+// {status:'ok', otpRequired:true} and emails a 6-digit code; the caller then calls
+// again with that code. There is no password field anywhere in this flow.
 // A short description of this browser, for the sign-in audit (`reportRecentSignins`
 // in the backend prints it). The point is to make "this account signed in from two
 // places" visible, so it only has to be recognisable to a human — it is what the
@@ -605,16 +599,14 @@ function isInstalledMobileApp() {
   } catch (e) { return false; }
 }
 
-function loginBackend(email, password, code, resend) {
-  // The password may legitimately be EMPTY — that is the passwordless door, where
-  // stage 1 (no code) asks for a code and stage 2 (code) redeems it. Only the
-  // email is mandatory everywhere. `resend` asks for the LIVE code to be mailed
-  // again; it is the one flag that does not issue a second code.
+function loginBackend(email, code, resend) {
+  // Passwordless only: stage 1 (no code) asks for a code and stage 2 (code) redeems
+  // it. Only the email is mandatory everywhere. `resend` asks for the LIVE code to
+  // be mailed again; it is the one flag that does not issue a second code.
   if (!email) return Promise.resolve({ status: 'error', message: 'Enter your email.' });
   const fd = new FormData();
   fd.append('action', 'login');
   fd.append('email', email);
-  fd.append('password', password);
   if (code) fd.append('code', String(code).trim());
   if (resend) fd.append('resend', 'true');
   // Sent on both steps; the backend only records it on the one that mints the
@@ -646,18 +638,11 @@ function loginBackend(email, password, code, resend) {
         persistSession(data.sessionToken);
         return data;
       }
-      // Step 1 done: the password was right and a code is on its way. This has to
-      // pass through BEFORE the error branch below, like mustChangePassword —
-      // swallowing it there would report "Login failed." for a correct password.
+      // Step 1 done: a code is on its way. This has to pass through BEFORE the
+      // error branch below, otherwise a successful requested-code answer becomes
+      // a reported "Login failed.".
       if (data && data.status === 'ok' && data.otpRequired) return data;
-      // A temporary password is CORRECT but is not yet a session: the backend
-      // answers {status:'ok', mustChangePassword:true} with NO token, and the
-      // caller routes to the password-change screen. This has to pass through
-      // BEFORE the error branch below — swallowing it there is what made every
-      // first sign-in on a temp password report "Login failed." with the right
-      // password in the box.
-      if (data && data.status === 'ok' && data.mustChangePassword) return data;
-      // Pass the backend's own error message through (e.g. "Wrong password.").
+      // Pass the backend's own error message through.
       currentUser.sessionError = (data && data.message) ? data.message : 'Login failed.';
       return data && data.message
         ? { status: 'error', message: data.message }
@@ -698,7 +683,7 @@ function loginBackend(email, password, code, resend) {
 // So a reply that will not parse is retried ONCE, as a fresh request (following
 // the dead redirect again would only 404 again). A JSON reply is never retried,
 // including the backend's own errors: JSON proves the script ran, and re-sending
-// a redeemed code or a rejected password would be worse than reporting it.
+// a redeemed code would be worse than reporting it.
 //
 // The HTTP status is carried into the message. "Bad response from server" told
 // nobody which hop failed; "(HTTP 404)" says the edge, not the script, and turns
@@ -735,60 +720,26 @@ function postJson(fetchFn, fd, retries) {
 // off the backend's own rules (backend.gs, CODES):
 //   'login'  — 8h30m, REUSABLE inside the window, so a second attempt re-redeems the
 //              same code and cannot burn it. Deliberately NOT in this list.
-//   'reset'  — single use. IN this list.
-//   'google' — one-time, burned on the FIRST look whatever the outcome. IN this list.
+//   'google' - one-time, burned on the FIRST look whatever the outcome. IN this list.
 // A device token is not consumed, so deviceUnlock and the register/revoke pair are
-// safe to retry. changePassword has no code at all.
+// safe to retry.
 const CREDENTIAL_SPENDING_ACTIONS = {
   googleExchange: true,
-  resetPassword:  true,
-  // A retry here would issue a SECOND code and retire the first, so the mail the
-  // person is about to read could be the one that no longer works.
-  forgotPassword: true,
 };
 
-// POST helper for every self-authenticating auth call (the password lifecycle).
+// POST helper for every self-authenticating auth call.
 // Goes through _origFetch so it carries no session token and can never trip the
-// session gate — a wrong reset code must not look like an expired session.
+// session gate - a rejection here must not look like an expired session.
 function postAuth(action, fields) {
   const fd = new FormData();
   fd.append('action', action);
   // The installed app is the one class of client whose session must outlive the
   // shift. Sent on every self-authenticating POST; doors that do not mint a session
-  // (forgot/reset) simply ignore it.
+  // simply ignore it.
   const all = Object.assign({}, fields);
   if (isInstalledMobileApp()) all.persistent = 'true';
   Object.keys(all).forEach(k => fd.append(k, all[k]));
   return postJson(_origFetch, fd, CREDENTIAL_SPENDING_ACTIONS[action] ? 0 : 1);
-}
-
-// Set a new password. Used both for the forced first-login change (currentPassword
-// is the admin's temporary password) and for a password the user chose to change.
-// Returns a session token on success — the only path that mints one for an account
-// still flagged Must Change Password.
-function changePasswordBackend(email, currentPassword, newPassword) {
-  if (!email || !currentPassword || !newPassword) {
-    return Promise.resolve({ status: 'error', message: 'Enter your current and new password.' });
-  }
-  if (newPassword.length < 8) {
-    return Promise.resolve({ status: 'error', message: 'New password must be at least 8 characters.' });
-  }
-  return postAuth('changePassword', { email, currentPassword, newPassword });
-}
-
-function forgotPasswordBackend(email) {
-  if (!email) return Promise.resolve({ status: 'error', message: 'Enter your email.' });
-  return postAuth('forgotPassword', { email });
-}
-
-function resetPasswordBackend(email, code, newPassword) {
-  if (!email || !code || !newPassword) {
-    return Promise.resolve({ status: 'error', message: 'Enter the code and your new password.' });
-  }
-  if (newPassword.length < 8) {
-    return Promise.resolve({ status: 'error', message: 'New password must be at least 8 characters.' });
-  }
-  return postAuth('resetPassword', { email, code, newPassword });
 }
 
 // ─── GOOGLE SIGN-IN — the same backend, reached by NAVIGATION ─────────────────
@@ -987,7 +938,7 @@ window.fetch = function (input, init) {
     // left on the machine — and on a shared laptop that is the previous person's
     // session, which is the exact hole this door must not have. It also keeps a
     // spent handoff code from being answered as "your session expired".
-    const isAuthCall = /[?&]action=(login|changePassword|forgotPassword|resetPassword|logout|sessionCheck|ping|googleExchange|googleIdExchange|deviceUnlock)\b/.test(url);
+    const isAuthCall = /[?&]action=(login|logout|sessionCheck|ping|googleExchange|googleIdExchange|deviceUnlock)\b/.test(url);
 
     const sessionToken = (currentUser && currentUser.sessionToken) || null;
     const email = (currentUser && currentUser.email) || '';
@@ -2056,7 +2007,7 @@ function createDevUser() {
 // The profile + session token live in localStorage so reopening the app resumes
 // the session instead of demanding a sign-in. The server session token is the
 // real credential and is revocable; this profile is just the display name/email.
-// The raw password is NEVER stored.
+// No password or code is ever stored here — only the minted session token.
 function persistUser(user) {
   const safe = {
     name:    user.name,
@@ -2073,27 +2024,18 @@ function loadStoredUser() {
   } catch { return null; }
 }
 
-// ─── EMAIL + PASSWORD AUTH UI ────────────────────────────────────────────────
-// Four modes share one form: 'email' | 'login' | 'unlock' | 'pattern'. There is no
-// sign-up mode — accounts are provisioned by the admin — so the things a person can do
-// here are sign in with an address, sign in with the password an admin issued, and
-// unlock a device they already registered. The emailed code used to be a mode of this
-// form; it is a screen of its own now (`#code-view`), reached only by submitting this
-// one — see openCodeView.
+// ─── PASSWORDLESS AUTH UI ───────────────────────────────────────────────────
+// Three modes share one form: 'email' | 'unlock' | 'pattern'. There is no sign-up
+// mode (accounts are provisioned by the admin) and no password mode. The emailed
+// code is a screen of its own (`#code-view`), reached by submitting this one.
 let _authFormWired = false;
-let _authMode = 'email';     // 'email' | 'login' | 'unlock' | 'pattern'
+let _authMode = 'email';     // 'email' | 'unlock' | 'pattern'
 
 // ─── THE CODE STEP'S STATE ────────────────────────────────────────────────────
-// Which door asked for the code, the address it was sent to, and — on the password
-// door — the password from stage 1, because the backend verifies it AGAIN on the
-// second call rather than trusting a half-open conversation.
-//
-// `_codePassword` is in memory only, for the same reason `_pcTemp` is: a credential
-// must not outlive the screen that asked for it. It is empty on the code door, where
-// there was never a password to hold.
+// Which door asked for the code and the address it was sent to. The code is the
+// only credential; there is no password held here or anywhere else.
 let _codeDoor = '';          // 'employee' | 'customer'
 let _codeEmail = '';
-let _codePassword = '';
 // The resend control on the shared code screen. `_codeResendAt` is the start of the
 // server's 60-second gap, and `_codeResendCount` is how many times THIS code has been
 // re-mailed. The backend holds the real 3-per-code cap; this mirror is what stops the
@@ -2105,8 +2047,8 @@ let _codeResendCount = 0;
 let _codeResendTimer = null;
 let _codeResendStopMsg = '';
 
-// Establish a signed-in session from a backend payload. Shared by the login form
-// and the forced password change, so both land in exactly the same state.
+// Establish a signed-in session from a backend payload. Used by the emailed-code
+// door and Google sign-in, so both land in exactly the same state.
 function finishAuth(email, d) {
   const fallbackName = (email.split('@')[0] || 'User');
   currentUser = currentUser || {};
@@ -2505,11 +2447,8 @@ function showAuth() {
   // Here rather than in the boot handler, because showAuth() is the only route that ever
   // puts the panel on screen.
   paintBrandPanel();
-  const pc = document.getElementById('password-change');
-  if (pc) pc.style.display = 'none';
   document.body.classList.remove('view-detail');
   _codeEmail = '';
-  _codePassword = '';
 
   // Which of the two spaces is open. On the spotlight card exactly one is open (the
   // device's remembered one, or Employee for a new device); the old stacked-door screen
@@ -2543,18 +2482,11 @@ function showAuth() {
     if (emailEl) emailEl.value = storedUser.email;
   }
 
-  // Change: Removed 'auth-email' from clearing list so pre-fill persists
-  ['auth-password'].forEach(id => {
-    const el = document.getElementById(id); if (el) el.value = '';
-  });
-
   wireAuthForm();
   // The customer card's own state, which is deliberately NOT part of _authMode: the
   // two doors are two independent sign-ins on one screen, and folding the customer's
   // stage into the staff mode machine would let one door's step leak into the other.
   paintCustomerDoor();
-  wirePasswordToggles();
-  maskAllPasswords();
 }
 
 // ─── GOOGLE IDENTITY SERVICES (the modern Google door) ───────────────────────
@@ -2626,7 +2558,7 @@ function handleGoogleCredential(response) {
     .then(d => {
       if (d && d.status === 'ok' && d.sessionToken) { finishAuth(d.email, d); return; }
       showAuth();
-      setAuthError((d && d.message) || 'Google sign-in failed — use your email and password.');
+      setAuthError((d && d.message) || 'Google sign-in failed - use your email and a sign-in code.');
     })
     .catch(() => {
       showAuth();
@@ -2770,12 +2702,11 @@ function finishHandoff(h) {
     }
     if (btn) btn.disabled = false;
 
-    // Every refusal is actionable and says what to do instead — set your own
-    // password first, ask an admin, use your email and password. showAuth() puts the
-    // password form back and clears the wait screen with it, so the fallback is one
-    // tap away.
+    // Every refusal is actionable and says what to do instead — ask an admin,
+    // use your email and a sign-in code. showAuth() puts the email form back and
+    // clears the wait screen with it, so the fallback is one tap away.
     showAuth();
-    setAuthError((d && d.message) || 'Google sign-in failed — use your email and password.');
+    setAuthError((d && d.message) || 'Google sign-in failed — use your email and a sign-in code.');
   }).catch(() => {
     // The exchange is a POST whose failure postAuth() already turns into a payload,
     // so this is belt and braces — but it is load-bearing NOW, because without it a
@@ -2783,7 +2714,7 @@ function finishHandoff(h) {
     // a reload.
     if (btn) btn.disabled = false;
     showAuth();
-    setAuthError('Could not reach the backend — use your email and password, or try again.');
+    setAuthError('Could not reach the backend — use your email and a sign-in code, or try again.');
   });
 }
 
@@ -3504,8 +3435,6 @@ function maybeOfferQuickUnlock() {
   if (loadUnlock()) return;                       // already enrolled: never ask again
   if (document.getElementById('quick-unlock-offer')) return;
   if (document.getElementById('pattern-setup-overlay')) return;
-  const pc = document.getElementById('password-change');
-  if (pc && pc.style.display && pc.style.display !== 'none') return;
   if (Date.now() < unlockOfferUntil(currentUser.email)) return;
   // A toast (the legacy-archive notice is common at sign-in) sits above modals by
   // design, so wait for it to clear rather than stack a dialog under a message the
@@ -3594,290 +3523,57 @@ function maybePromptQuickUnlock(email) {
 }
 
 //
-// Modes, and there are FOUR — one per door on the employee's list, plus the two
-// quick-unlock screens. 'email' is the entry screen (address + Continue), which is
-// also where the quick-unlock pair lives; 'login' is the password field, revealed in
-// place for the ONE account state that has a password to type and no other way in; and
-// 'unlock' / 'pattern' are the two local gestures on a registered device.
-//
-// THE THREE RECOVERY MODES ARE GONE. 'otp', 'forgot' and 'reset' all lived in this
-// switch and none of them is a screen any more: the code step is now a SCREEN OF ITS
-// OWN outside this form (`#code-view`, driven by openCodeView), and the password-reset
-// flow behind "Forgot password?" was deleted with the control the owner removed —
-// "there is no space for forgot password now because we are not having any password
-// based login anyfurther." What survives of it is `showPasswordChange`, which is the
-// forced first-login change and a different thing wearing similar clothes.
+// Modes, and there are THREE: 'email', 'unlock' and 'pattern'. There is no
+// password mode - every account signs in with the emailed 6-digit code.
+// 'email' is the entry screen (address + Continue), which is also where the
+// quick-unlock pair lives; 'unlock' / 'pattern' are the two local gestures on a
+// registered device.
 function setAuthMode(mode) {
   _authMode = mode;
   const set = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
-  // The "this method is not on this device yet" note belongs to the screen it was opened
-  // on and to no other. Putting it away here rather than at each of the four places that
-  // change mode means there is one place to look, and a note that cannot outlive its tap.
   hideMethodInactiveNote();
 
-  // The password is the opt-in door — visible ONLY in 'login'. Everywhere else it
-  // stays hidden with the wrap that pads it, by the same explicit set the rest of
-  // the switches use, so there is exactly one place to look when a field shows.
-  const pwMode = (mode === 'login');
-  const pwWrap = document.querySelector('#auth-form .pw-wrap');
-  set('auth-password', pwMode);
-  if (pwWrap) pwWrap.style.display = pwMode ? '' : 'none';
-  const pwIn = document.getElementById('auth-password');
-  if (pwIn) pwIn.required = pwMode;
-
-  // ── ONE EMPLOYEE SCREEN, NOT TWO ──────────────────────────────────────────────
   // The owner, 2026-10-08: "instead of having two screens, one for email based login
   // and another for other options such as finger print etc, can we not have one?"
-  // So 'email' and 'unlock' are the SAME screen and render identically — the quick
-  // unlock pair moved ON to the entry screen, and the screen that existed only to
-  // hold it is gone. `entry` is that screen; `typed` is "a screen the email field and
-  // the primary button belong to", which is the entry screen plus the password door.
+  // So 'email' and 'unlock' are the SAME screen and render identically.
   const entry = (mode === 'email' || mode === 'unlock');
-  const typed = (entry || pwMode);
+  set('auth-signin-btn', entry);
 
-  set('auth-signin-btn',    typed);
-  // The password door's own way in, on the entry screen and nowhere else: on the
-  // password screen it would point at itself. Until this existed the door had NO
-  // entry point at all — the only caller of `setAuthMode('login')` was the end of the
-  // reset flow — so an account still on the password the admin issued had no way to
-  // type it from this screen.
-  //
-  // ⚠ IT IS ALSO THE ONE THING THAT KEEPS A BRAND-NEW HIRE ABLE TO SIGN IN. The
-  // backend REFUSES the emailed code to a temp-password account on purpose, and its
-  // own refusal message points at the password door — so this faint last line is not
-  // the general password login the owner removed, it is the only door that account
-  // has. See the note at the markup, and the two honest fixes on his side.
-  set('auth-pwd-link',      typed && !pwMode);
-  // The quick-unlock pair is on the ENTRY screen now — that is the merge above — and
-  // still on the pattern canvas, where the fingerprint button is the one-tap
-  // alternative to drawing.
-  //
-  // BOTH BUTTONS ARE ALWAYS DRAWN on the entry screen, whether or not this device has
-  // the method. That is the owner's call of 2026-10-08, and it reverses an earlier one
-  // of mine (*"offering a door that opens onto nothing is worse than not offering it"*)
-  // which was wrong for the same reason it was tidy: a person who has never heard of
-  // the feature cannot miss it. What a tap does now depends on the record — see the
-  // handlers in wireAuthForm — and the note beside them is the explanation.
-  //
-  // The record is read FRESH here rather than once at boot, because it changes while
-  // the page stays open (the setup overlay writes it, and so does removal).
   const quickOn = (entry || mode === 'pattern');
-  set('auth-quick',         quickOn);
+  set('auth-quick', quickOn);
   const quickNow = quickOn ? (loadUnlock() || {}) : {};
   if (quickOn) {
-    // On the pattern canvas the two are drawn for their real state: drawing already IS
-    // the pattern door, so a second "Continue with pattern" would be a control with
-    // nothing to do.
     const fp  = !!(quickNow.credentialId || quickNow.mode === 'fingerprint');
     const pat = !!quickNow.patternHash;
     set('auth-unlock-btn',   mode === 'pattern' ? fp : true);
     set('auth-pattern-link', mode === 'pattern' ? pat : true);
   }
   set('auth-pattern',       mode === 'pattern');
-  // "Back to sign in" undoes the last tap, so it belongs on every screen that IS one
-  // tap away from the entry screen — and on none of the ones that are the entry
-  // screen. 'unlock' used to show it; it is the entry screen now, so it cannot.
-  //
-  // The password door keeps it too, and used not to. That was right while the only
-  // way in was the end of the reset flow, which had nowhere to go back to; now that
-  // the door has its own line on the entry screen, a person who taps it and finds a
-  // password box they cannot fill must be able to get out — and its own label says
-  // what getting out means, because "Back to sign in" describes the screen they are
-  // already looking at.
   set('auth-back-link',     !entry);
   const backOut = document.getElementById('auth-back-link');
-  if (backOut) backOut.textContent = pwMode ? 'Use an email code instead' : 'Back to sign in';
-  // The email field feeds every typed door. Only the pattern canvas has none: that
+  if (backOut) backOut.textContent = 'Back to sign in';
+  // The email field feeds the entry screen. Only the pattern canvas has none: that
   // screen knows the email from the device's own record.
   set('auth-email',         mode !== 'pattern');
-  // The Google door belongs to the typed screens and nowhere else. It is the one
-  // control on this screen that ignores everything typed above it, so it must not sit
-  // beside the pattern canvas, where there is no form for it to ignore.
-  //
-  // Visibility is now just "is a second deployment configured". It used to depend on
-  // a silent probe's answer, which had to go: the probe was a background call, and
-  // Google refuses those to this deployment (see the GOOGLE SIGN-IN block). So a
-  // machine with no Google session shows the button too, and clicking it lands on
-  // Google's own page — which offers to sign in, and refuses a personal account with
-  // a sentence Google writes, before our code is reached. An absent button would
-  // have been tidier and less honest: it would tell a person the feature does not
-  // exist when the truth is that they are not signed in.
-  const firstStep = typed;
-  // GIS is the modern door and takes the slot; the custom button is the fallback
-  // for a deployment that has only the old domain-scoped URL configured.
+  const firstStep = entry;
   const gisOn = googleIdConfigured();
   set('auth-google-btn',    firstStep && !gisOn && !!CONFIG.SSO_URL);
   set('auth-google-slot',   firstStep && gisOn);
   if (firstStep && gisOn) renderGoogleIdButton();
-  // THE DIVIDER IS THE BLOCK'S, NOT GOOGLE'S. It used to be `!!CONFIG.SSO_URL` with
-  // the Google button, which was right while the button was the only thing under it.
-  // It now sits above three alternatives, and since 2026-10-08 two of them — the unlock
-  // pair — are drawn on every entry screen whether or not this device can use them. So
-  // "is there anything below me" and "is this the entry screen" are now the same
-  // question, and keying the line on one Google config would drop it between
-  // "Continue" and a pair that is still sitting right there. A lone "or" is the one
-  // thing this line must never be, and it now can never be one: the pair is
-  // unconditional.
   set('auth-or',            firstStep && (gisOn || !!CONFIG.SSO_URL || quickOn));
-  // The notice line carries one transient sentence at a time ("Taking you to
-  // Google…") and is EMPTY on every other screen — which is to say hidden, because a
-  // line that reserves its own height is a gap that reads as something failing to
-  // load. It is written by submitGoogleSignIn and put away by every mode change,
-  // which is this line and only this line.
   const hint = document.getElementById('auth-hint-text');
   if (hint) { hint.textContent = ''; hint.style.display = 'none'; }
   const signBtn = document.getElementById('auth-signin-btn');
-  if (signBtn) signBtn.textContent = pwMode ? tFloor('auth.signIn', 'Sign in') : tFloor('auth.continue', 'Continue');
+  if (signBtn) signBtn.textContent = tFloor('auth.continue', 'Continue');
   const err = document.getElementById('auth-error');
   if (err) { err.textContent = ''; err.style.display = 'none'; }
 }
 
-// ─── SHOW / HIDE A PASSWORD ──────────────────────────────────────────────────
-// Every password box in the app gets a reveal toggle. Four fields, one rule: the
-// button is a SIBLING of the input inside .pw-wrap, so the input is found by
-// walking to the wrapper rather than by keeping a second id in sync.
-//
-// These are the only glyphs in the app not seeded by initIcons(). initIcons runs
-// from showApp(), which is the SIGNED-IN screen — the auth card is up long before
-// it, so a toggle seeded there would be blank exactly when it is first needed.
-// maskAllPasswords() seeds them instead, from each screen's own show path.
-let _pwTogglesWired = false;
-
-function wirePasswordToggles() {
-  if (_pwTogglesWired) return;
-  _pwTogglesWired = true;
-  document.querySelectorAll('.pw-toggle').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const wrap = btn.closest('.pw-wrap');
-      const input = wrap && wrap.querySelector('input');
-      if (!input) return;
-      setPasswordRevealed(btn, input.type === 'password');
-      // The caret would otherwise jump to the end, because changing `type`
-      // re-creates the input's selection — which reads as the form losing your
-      // place in the middle of typing.
-      input.focus();
-      const n = input.value.length;
-      try { input.setSelectionRange(n, n); } catch { /* no selection on type=email */ }
-    });
-  });
-}
-
-// Show ↔ hide ONE field. The two glyph names are written as literals rather than
-// picked by a ternary, because smoke-ui.mjs cross-checks every ICON_PATHS key
-// against its references and a computed name would read as a dead entry.
-function setPasswordRevealed(btn, reveal) {
-  const wrap = btn.closest('.pw-wrap');
-  const input = wrap && wrap.querySelector('input');
-  if (input) input.type = reveal ? 'text' : 'password';
-  btn.setAttribute('aria-pressed', reveal ? 'true' : 'false');
-  btn.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
-  const icon = btn.querySelector('.pw-toggle-icon');
-  if (!icon) return;
-  if (reveal) icon.innerHTML = iconSvg('eye-off');
-  else        icon.innerHTML = iconSvg('eye');
-}
-
-// Put every toggle back to masked, and seed their glyphs. Called when a password
-// screen is SHOWN, not when it is left: a field left revealed must not come back
-// revealed the next time that screen appears, which on a shared machine is the
-// whole risk the mask is there for.
-function maskAllPasswords() {
-  document.querySelectorAll('.pw-toggle').forEach(btn => setPasswordRevealed(btn, false));
-}
-
-// The one error line on the sign-in screen. Named rather than inlined so a caller
-// outside wireAuthForm's scope (the Google door) reports a refusal in exactly the
-// same place, in the same style, as a wrong password does.
 function setAuthError(message) {
   const el = document.getElementById('auth-error');
   if (!el) return;
   el.textContent = message || '';
   el.style.display = message ? 'block' : 'none';
-}
-
-// ─── FORCED FIRST-LOGIN PASSWORD CHANGE ──────────────────────────────────────
-// A full-screen sibling of #app-container: while it is up, nothing in the shell
-// is reachable.
-//
-// It is presentation only. A temp-password sign-in returns NO session token (see
-// backend doLoginPassword), so there is nothing to skip TO — removing this screen
-// in devtools leaves you signed out with no way in. The temporary password is held
-// in a module-local variable and never touches storage.
-let _pcEmail = '';
-let _pcTemp = null;
-let _pcWired = false;
-
-function showPasswordChange(email, forced, tempPassword) {
-  _pcEmail = (email || '').toLowerCase().trim();
-  if (forced) _pcTemp = tempPassword || _pcTemp;
-  else _pcTemp = null;
-  // The code step is a third full-screen sibling; all three are mutually exclusive, and
-  // each one takes the other two down rather than trusting the route that reached it.
-  closeCodeView(false);
-  authCont.style.display = 'none';
-  appCont.style.display  = 'none';
-  const landingFilm = document.getElementById('landing-film');
-  if (landingFilm) landingFilm.style.display = 'none';
-  document.documentElement.classList.remove('boot-app');
-  pauseLandingVideos();
-  document.body.classList.remove('login-open');
-  if (typeof applyTheme === 'function') applyTheme();
-  document.body.classList.remove('view-detail');
-  const pc = document.getElementById('password-change');
-  if (!pc) { showAuth(); return; }
-  pc.style.display = 'flex';
-  const em = document.getElementById('pc-email');
-  if (em) em.textContent = _pcEmail;
-  const sub = document.getElementById('pc-sub');
-  if (sub) {
-    sub.textContent = forced
-      ? 'Welcome. Set your own password to finish setting up your account — you only do this once.'
-      : 'Choose a new password for your account.';
-  }
-  ['pc-new', 'pc-confirm'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-  const err = document.getElementById('pc-error');
-  if (err) { err.textContent = ''; err.style.display = 'none'; }
-  wirePasswordChange();
-  // Same rule as the auth card: this screen is shown fresh, so any field that was
-  // left revealed last time comes back masked, and the toggles get their glyphs
-  // (initIcons has not run for a first-login screen — there is no app yet).
-  wirePasswordToggles();
-  maskAllPasswords();
-  const first = document.getElementById('pc-new');
-  if (first) setTimeout(() => first.focus(), 60);
-}
-
-function wirePasswordChange() {
-  if (_pcWired) return;
-  _pcWired = true;
-  const form   = document.getElementById('pc-form');
-  const save   = document.getElementById('pc-save');
-  const out    = document.getElementById('pc-signout');
-  const errEl  = document.getElementById('pc-error');
-  const showErr = m => { if (errEl) { errEl.textContent = m; errEl.style.display = m ? 'block' : 'none'; } };
-
-  if (out) out.addEventListener('click', () => { _pcTemp = null; signOut(); });
-
-  const submit = () => {
-    const a = (document.getElementById('pc-new') || {}).value || '';
-    const b = (document.getElementById('pc-confirm') || {}).value || '';
-    if (a.length < 8) { showErr('Password must be at least 8 characters.'); return; }
-    if (a !== b) { showErr('The two passwords do not match.'); return; }
-    if (!_pcTemp) { showErr('Your sign-in expired — please sign in again.'); showAuth(); return; }
-    if (save) { save.disabled = true; save.textContent = 'Setting…'; }
-    showErr('');
-    changePasswordBackend(_pcEmail, _pcTemp, a).then(d => {
-      if (save) { save.disabled = false; save.textContent = 'Set password & continue'; }
-      if (d && d.status === 'ok' && d.sessionToken) {
-        _pcTemp = null;
-        finishAuth(_pcEmail, d);
-      } else {
-        showErr((d && d.message) || 'Could not set the password.');
-      }
-    });
-  };
-  if (save) save.addEventListener('click', submit);
-  if (form) form.addEventListener('submit', ev => { ev.preventDefault(); submit(); });
 }
 
 function wireAuthForm() {
@@ -3887,7 +3583,6 @@ function wireAuthForm() {
   _authFormWired = true;
 
   const emailIn    = document.getElementById('auth-email');
-  const passIn     = document.getElementById('auth-password');
   const signInBtn  = document.getElementById('auth-signin-btn');
   // The same line the Google door writes to — one definition, so a refusal from
   // either door appears in one place and in one style.
@@ -3896,63 +3591,24 @@ function wireAuthForm() {
 
   // STAGE 1 of the daily door (mode 'email'): the email alone earns the code.
   // There is no password here and none is sent; the response is the backend's own
-  // sentence — uniform in shape whether an account received a code or not, which is
-  // what keeps this step from being an oracle — and the ONLY thing this function does
-  // with `otpRequired` is move to the code screen. It does not repeat the message:
-  // the code screen's own sub-line says what was sent and where, in the owner's words.
+  // sentence - uniform in shape whether an account received a code or not - and the
+  // ONLY thing this function does with `otpRequired` is move to the code screen.
   const submitLogin = () => {
     const email = emailOf();
     if (!email) { showError('Enter your email.'); return; }
-    setBusy(signInBtn, tFloor('auth.sending', 'Sending…'));
+    setBusy(signInBtn, tFloor('auth.sending', 'Sending.'));
     showError('');
     currentUser = currentUser || {};
     currentUser.email = email;
-    loginBackend(email, '').then(d => {
+    loginBackend(email).then(d => {
       setIdle(signInBtn, tFloor('auth.continue', 'Continue'));
-      if (d && d.status === 'ok' && d.otpRequired) { openCodeView('employee', email, ''); return; }
-      // A temp-password account gets `ok` here too, from the backend's own uniform
-      // stage 1 — the refusal only lands on stage 2, and the code screen's error line
-      // is where it is said. So the only thing reachable here is a real failure.
+      if (d && d.status === 'ok' && d.otpRequired) { openCodeView('employee', email); return; }
       showError((d && d.message) || 'Could not send a sign-in code.');
     });
   };
 
-  // The password door (mode 'login'). A legacy shell's flow, and the ONLY door a
-  // first-login temp-password account has: changePassword is paid with the
-  // admin-issued password, so it can never go through here passwordless.
-  const submitPwd = () => {
-    const email = emailOf();
-    const password = (passIn && passIn.value) || '';
-    if (!email || !password) { showError('Enter your email and password.'); return; }
-    setBusy(signInBtn, tFloor('auth.signingIn', 'Signing in…'));
-    showError('');
-    currentUser = currentUser || {};
-    currentUser.email = email;
-    loginBackend(email, password).then(d => {
-      setIdle(signInBtn, tFloor('auth.signIn', 'Sign in'));
-      // A temporary password is correct but not yet a session — the change is the
-      // only way forward, and the password just typed is the credential for it.
-      if (d && d.mustChangePassword) { showPasswordChange(email, true, password); return; }
-      // Stage 1 of two: the password is right and a code is on its way. The password
-      // rides along to the code screen, because the backend checks it again there.
-      if (d && d.status === 'ok' && d.otpRequired) { openCodeView('employee', email, password); return; }
-      if (d && d.status === 'ok' && d.sessionToken) finishAuth(email, d);
-      else showError((d && d.message) || 'Sign in failed.');
-    });
-  };
-
-  // The password door has its own submit call: same handler for a click and for
-  // Enter, so the two doors cannot drift apart later.
-  if (signInBtn) signInBtn.addEventListener('click', () => (_authMode === 'login' ? submitPwd() : submitLogin()));
-  // The password door is a door INSIDE the one entry screen rather than a screen
-  // of its own — one line at the foot of the card, and `setAuthMode('login')` reveals
-  // the password box in place. It exists for the one account that has a password to
-  // type and no other way in: a new hire still holding the password their admin
-  // issued, who has not yet been through the change that replaces it.
-  const pwdLink = document.getElementById('auth-pwd-link');
-  if (pwdLink) pwdLink.addEventListener('click', () => setAuthMode('login'));
-  // The back door exists in every sub-mode: unlock, pattern, and the password field.
-  // 'email' is the screen every one of those is a variation of.
+  if (signInBtn) signInBtn.addEventListener('click', submitLogin);
+  // The back door exists on pattern; 'email' is the screen it is a variation of.
   const backLink = document.getElementById('auth-back-link');
   if (backLink) backLink.addEventListener('click', () => setAuthMode('email'));
   const googleBtn = document.getElementById('auth-google-btn');
@@ -3995,11 +3651,10 @@ function wireAuthForm() {
   const noteClose = document.getElementById('auth-method-note-close');
   if (noteClose) noteClose.addEventListener('click', hideMethodInactiveNote);
 
-  // Enter submits the CURRENT mode, not always login.
+  // Enter submits the CURRENT mode (unlock or email code).
   form.addEventListener('submit', ev => {
     ev.preventDefault();
-    if (_authMode === 'login') submitPwd();
-    else if (_authMode === 'unlock') submitUnlock('fingerprint');
+    if (_authMode === 'unlock') submitUnlock('fingerprint');
     else submitLogin();
   });
 }
@@ -4023,9 +3678,9 @@ function wireAuthForm() {
 // the staff shell on the way past. What is shared is the REQUEST — postAuth, the same
 // action names, the same retry rules — and nothing above it.
 //
-// The flow is the backend's, not ours. A password is checked and then still needs the
-// emailed code (second factor, backend.gs's doLoginPassword); no password at all IS
-// the code door. So both routes end in the same place: a code box, then a session.
+// The flow is the backend's, not ours: every sign-in ends in a code box, then a
+// session (backend.gs's doLoginPassword -> passwordlessLogin). There is no password
+// route on either door.
 
 function customerAuth(action, fields) {
   return postAuth(action, Object.assign({ device: deviceLabel(), version: APP_VERSION }, fields));
@@ -4056,9 +3711,8 @@ function wireCustomerForm() {
   // There is no password field on this card by the owner's instruction — "for
   // customers as well, there is no password method like of employee's, it is only
   // email OTP based login" — so this button does what the customer can actually do.
-  // `password: ''` is not an empty password: the backend reads the ABSENCE of a real
-  // one as the passwordless door, which is why the key is present and empty rather
-  // than missing (doLoginPassword's other branch would reject a blank string).
+  // `email` is the only identifier sent: doLoginPassword always runs the emailed
+  // code door and ignores any password field from a legacy client.
   const requestCustomerCode = () => {
     const email = emailOf();
     if (!email) { showError('Enter your email address.'); return; }
@@ -4074,22 +3728,12 @@ function wireCustomerForm() {
     // person sees WHILE THEY WAIT in the language they just chose to leave.
     setBusy(signBtn, tFloor('auth.sending', 'Sending…'));
     const idle = () => setIdle(signBtn, tFloor('cust.continue', 'Continue'));
-    customerAuth('login', { email: email, password: '' }).then(d => {
+    customerAuth('login', { email: email }).then(d => {
       idle();
       // The address is the credential and the code is the proof. The screen that
       // takes the code is the SAME one the employee's email door leads to: an
       // employee at this step and a customer at this step are in one state.
-      if (d && d.status === 'ok' && d.otpRequired) { openCodeView('customer', email, ''); return; }
-      // A brand-new invitee is on a temporary password, and the backend will not mint
-      // a login code for one. Saying "we emailed you a code" here would send them to
-      // an inbox that is empty and keep them there — customer.html learned the same
-      // lesson and says the same thing. The way out is the sentence already printed
-      // under this button: contact the desk. That address is on the panel for exactly
-      // this case as well as for someone who never onboarded at all.
-      if (d && d.status === 'ok' && d.mustChangePassword) {
-        showError(t('cust.tempPasswordNoCode'));
-        return;
-      }
+      if (d && d.status === 'ok' && d.otpRequired) { openCodeView('customer', email); return; }
       showError((d && d.message) || 'Could not send a sign-in code.');
     });
   };
@@ -4464,12 +4108,10 @@ function setCodeError(message) {
 }
 
 // Show the step. `door` is 'employee' | 'customer' (only for the way back and for which
-// request to make); `password` is the stage-1 credential on the password door, and ''
-// everywhere else.
-function openCodeView(door, email, password) {
+// request to make).
+function openCodeView(door, email) {
   _codeDoor = (door === 'customer') ? 'customer' : 'employee';
   _codeEmail = (email || '').trim().toLowerCase();
-  _codePassword = password || '';
   // Every arrival starts the server's 60-second gap. Even a code reused from earlier
   // in the day is subject to it, so the button must never fire into a throttle.
   _codeResendAt = Date.now();
@@ -4492,8 +4134,6 @@ function openCodeView(door, email, password) {
   appCont.style.display  = 'none';
   pauseLandingVideos();
   stopBrandTyping();
-  const pc = document.getElementById('password-change');
-  if (pc) pc.style.display = 'none';
   document.body.classList.remove('view-detail');
   const boxes = codeBoxes();
   // Focused on the next tick, not now: the screen has only just been shown and a
@@ -4571,8 +4211,8 @@ function resendCodeFromScreen() {
   btn.disabled = true;
   setCodeError('');
   const req = (_codeDoor === 'customer')
-    ? customerAuth('login', { email: _codeEmail, password: '', resend: true })
-    : loginBackend(_codeEmail, _codePassword, '', true);
+    ? customerAuth('login', { email: _codeEmail, resend: true })
+    : loginBackend(_codeEmail, '', true);
   req.then(d => {
     if (d && d.status === 'ok' && d.otpRequired) {
       _codeResendAt = Date.now();
@@ -4665,8 +4305,8 @@ function wireCodeView() {
 }
 
 // Verify. WHICH REQUEST IS MADE IS THE ONLY THING THE DOOR CHANGES: a customer's code is
-// checked by the same backend action the staff door uses (`login` with no password IS
-// the OTP door), but a customer's session must be written under the CUSTOMER's keys and
+// checked by the same backend action the staff door uses (`login`), but a customer's
+// session must be written under the CUSTOMER's keys and
 // hand off to the portal in place — which is finishCustomerAuth's job and not
 // finishAuth's. Since v112 that hand-off is a mode change, not a navigation: the URL
 // stays the one the customer typed.
@@ -4706,8 +4346,8 @@ function submitCode() {
     if (first) first.focus();
   };
   const req = (_codeDoor === 'customer')
-    ? customerAuth('login', { email: _codeEmail, password: '', code: code })
-    : loginBackend(_codeEmail, _codePassword, code);
+    ? customerAuth('login', { email: _codeEmail, code: code })
+    : loginBackend(_codeEmail, code);
   req.then(done);
 }
 
@@ -5870,9 +5510,8 @@ function startAppData() {
 }
 
 function showApp() {
-  // Before the temp-password guard below, not after: that guard DIVERTS to the
-  // password-change screen, and a diverted sign-in still has to lose the wait
-  // screen. Any route to a real screen clears it.
+  // Before the rest of showApp, not after: any route to a real screen clears the wait
+  // screen first.
   endSsoWait();
   // The landing head is about to be hidden, so its loop is stopped where it stands
   // rather than left running against a screen nobody is looking at — a timer chain
@@ -5880,19 +5519,10 @@ function showApp() {
   // payer. stopBrandTyping() also puts the words back to "finished", which is what a
   // later sign-out has to find.
   stopBrandTyping();
-  // …and the code step goes with it. Every route into the shell — the emailed code, the
-  // password door, a Google handoff — passes through here, so hiding it here is what
+  // …and the code step goes with it. Every route into the shell — the emailed code,
+  // a Google handoff — passes through here, so hiding it here is what
   // makes "signed in" and "still looking at a code box" impossible at the same time.
   closeCodeView(false);
-  // Guard: an account still holding a temporary password must never reach the
-  // shell. This is belt-and-braces — the backend mints no session in that state,
-  // so finishAuth() cannot be reached with mustChangePassword set — but a guard
-  // here means any future caller that gets it wrong diverts instead of showing a
-  // half-usable app whose every save would be rejected.
-  if (currentUser && currentUser.access && currentUser.access.mustChangePassword) {
-    showPasswordChange(currentUser.email, true);
-    return;
-  }
   authCont.style.display = 'none';
   appCont.style.display  = 'flex';
   // The film is a sibling of the auth container now, so hiding the container no longer
@@ -5903,12 +5533,10 @@ function showApp() {
   document.documentElement.classList.remove('boot-app');
   pauseLandingVideos();
   document.body.classList.remove('login-open');
-  const pc = document.getElementById('password-change');
-  if (pc) pc.style.display = 'none';
 
   // After the shell is on screen, introduce Quick unlock once per account. The
   // guards inside skip an enrolled device and a snoozed account; the landing never
-  // reaches here (no currentUser), and the temp-password diversion returned above.
+  // reaches here (no currentUser).
   scheduleQuickUnlockOffer();
 
   // Idempotent: this function binds click listeners to the avatar, the bell and
@@ -6217,39 +5845,33 @@ function copyText(text) {
 }
 
 // The owner's handover document. One block per person, to be pasted into a txt
-// and delivered individually. It contains the ONE moment the temporary password
-// is visible — the backend stores only its hash, so if this is lost the admin
-// issues a new one with Reset password.
-function credentialsTxt(email, tempPassword, name) {
+// and delivered individually. Passwordless: it carries the link and the steps to
+// request a 6-digit code; there is no secret in this text to keep or reissue.
+function credentialsTxt(email, name) {
   const link = location.origin + location.pathname;
   return [
-    'I-PASSBOOK — your sign-in details',
+    'I-PASSBOOK - your sign-in details',
     '=================================',
     '',
     (name ? 'Name:  ' + name : ''),
     'Email: ' + email,
-    'Temporary password: ' + tempPassword,
     '',
-    'How to get in (first time only)',
-    '-------------------------------',
+    'How to get in',
+    '-------------',
     '1. Open: ' + link,
-    '2. Sign in with the email and temporary password above.',
-    '3. You will be asked to set your OWN password. Do that — the temporary',
-    '   one stops working immediately afterwards.',
+    '2. Enter the email address above and press Continue.',
+    '3. We email you a 6-digit sign-in code. Enter it and you are in.',
+    '',
+    'There is no password - the sign-in code is the only credential.',
     '',
     'On a phone: open the link, then use your browser menu →',
     '"Add to Home screen" so it opens like an app.',
     '',
     'What you can do',
     '---------------',
-    '• You can VIEW every IR and COMMENT on any section right away.',
-    '• You can EDIT the sections your department owns. If you need edit',
-    '  access somewhere else, ask the admin — it is a department setting.',
-    '',
-    'Forgot your password?',
-    '---------------------',
-    'On the sign-in screen click "Forgot password?", enter this email, and a',
-    '6-digit code will arrive by email. Enter the code and choose a new one.',
+    ' You can VIEW every IR and COMMENT on any section right away.',
+    ' You can EDIT the sections your department owns. If you need edit',
+    '  access somewhere else, ask the admin - it is a department setting.',
     '',
     'Keep this safe and do not forward it.',
   ].filter(l => l !== '').join('\n');
@@ -6637,13 +6259,11 @@ function renderPeopleTab() {
     const badge = u.isAdmin
       ? '<span class="acc-badge acc-badge-admin">admin</span>'
       : (u.status === 'disabled' ? '<span class="acc-badge acc-badge-off">disabled</span>' : '');
-    const pending = u.mustChangePassword ? '<span class="acc-badge acc-badge-temp">temp password</span>' : '';
     return `<tr data-email="${escHtml(u.email)}">
       <td class="acc-matrix-name">
         <div class="access-email-line">${escHtml(u.email)}</div>
-        <div class="acc-matrix-sub">${escHtml(u.name || '')}${u.name ? ' · ' : ''}${escHtml(u.lastLoginAt || 'never signed in')} ${badge}${pending}</div>
+        <div class="acc-matrix-sub">${escHtml(u.name || '')}${u.name ? ' · ' : ''}${escHtml(u.lastLoginAt || 'never signed in')} ${badge}</div>
         <div class="acc-matrix-actions">
-          <button type="button" class="btn btn-sm btn-secondary acc-reset" data-email="${escHtml(u.email)}">Reset password</button>
           ${u.isAdmin ? '' : `<button type="button" class="btn btn-sm btn-secondary acc-toggle" data-email="${escHtml(u.email)}" data-status="${u.status === 'disabled' ? 'active' : 'disabled'}">${u.status === 'disabled' ? 'Enable' : 'Disable'}</button>`}
         </div>
       </td>
@@ -6664,7 +6284,6 @@ function renderPeopleTab() {
       <button type="button" class="btn" id="access-save-all" style="margin-top:0.75rem;">💾 Save all changes</button>
     </div>`;
 
-  panels.querySelectorAll('.acc-reset').forEach(b => b.addEventListener('click', () => resetPasswordAction(b.dataset.email)));
   panels.querySelectorAll('.acc-toggle').forEach(b => b.addEventListener('click', () => setStatusAction(b.dataset.email, b.dataset.status)));
   const save = document.getElementById('access-save-all');
   if (save) save.addEventListener('click', savePeopleMatrix);
@@ -6699,14 +6318,6 @@ function savePeopleMatrix() {
     if (btn) { btn.disabled = false; btn.textContent = '💾 Save all changes'; }
     showToast(failed ? `Saved ${results.length - failed}, ${failed} failed` : `Saved ${results.length} change${results.length === 1 ? '' : 's'}`);
     loadAccessData();
-  });
-}
-
-function resetPasswordAction(email) {
-  if (!confirm('Issue a NEW temporary password for ' + email + '?\n\nTheir current password stops working and their devices are signed out.')) return;
-  adminPost('resetUserPassword', { email: email }).then(d => {
-    if (d && d.status === 'ok') { showCredentials([{ email: d.email, tempPassword: d.tempPassword, name: '' }]); loadAccessData(); }
-    else showToast((d && d.message) || 'Could not reset the password.');
   });
 }
 
@@ -7013,7 +6624,7 @@ function companyFormToFields(f) {
 }
 
 // The handover text, in the same shape as credentialsTxt() — a customer has no
-// temporary password, so what they need instead is the link and the one button to
+// password, so what they need is the link and the one button to
 // press. This is what an admin sends when the invitation email could not go out, and
 // it is offered on success too, because "we emailed them" is not the same as "they
 // will find it".
@@ -7857,7 +7468,7 @@ function renderCreateTab() {
       if (d && d.status === 'ok') {
         if (inp) inp.value = '';
         if (nm) nm.value = '';
-        showCredentials([{ email: d.email, tempPassword: d.tempPassword, name: d.name }]);
+        showCredentials([{ email: d.email, name: d.name }]);
         loadAccessData();
       } else showToast((d && d.message) || 'Could not create the account.');
     });
@@ -7933,8 +7544,8 @@ function renderCreateTab() {
   });
 }
 
-// The credentials panel. This is the ONLY time a temporary password is visible —
-// the sheet holds its hash — so it warns, and offers both a human block and a CSV.
+// The accounts-created panel. No password is issued - it lists the new addresses
+// and offers the passwordless handover text to copy.
 function showCredentials(created, skipped) {
   const wrap = document.getElementById('access-creds');
   if (!wrap) return;
@@ -7944,31 +7555,23 @@ function showCredentials(created, skipped) {
       : '';
     return;
   }
-  const blocks = created.map(c => credentialsTxt(c.email, c.tempPassword, c.name)).join('\n\n' + '-'.repeat(60) + '\n\n');
-  const csv = created.map(c => c.email + ',' + c.tempPassword).join('\n');
+  const blocks = created.map(c => credentialsTxt(c.email, c.name)).join('\n\n' + '-'.repeat(60) + '\n\n');
   const cards = created.map(c => `
     <div class="cred-card">
       <div class="cred-email">${escHtml(c.email)}${c.name ? ' · ' + escHtml(c.name) : ''}</div>
-      <div class="cred-pw"><code>${escHtml(c.tempPassword)}</code>
-        <button type="button" class="btn btn-sm btn-secondary cred-copy-pw" data-pw="${escHtml(c.tempPassword)}">Copy password</button>
-      </div>
     </div>`).join('');
   wrap.innerHTML = `
     <div class="access-section">
-      <h3>${created.length} temporary password${created.length === 1 ? '' : 's'}</h3>
-      <p class="access-hint">${iconSvg('alert')} <strong>Shown once.</strong> Only the hash is stored — if you lose these, use <em>Reset password</em> to issue new ones. Nothing here has been written to the sheet or to any file.</p>
+      <h3>${created.length} account${created.length === 1 ? '' : 's'} created</h3>
+      <p class="access-hint">No password is issued. Each person signs in with their email address and a 6-digit code we mail them.</p>
       ${cards}
       <div class="access-add-row" style="margin-top:0.75rem;">
         <button type="button" class="btn" id="cred-copy-all">${iconSvg('copy')} Copy all handover texts</button>
-        <button type="button" class="btn btn-secondary" id="cred-copy-csv">Copy as CSV (email,password)</button>
       </div>
       ${skipped && skipped.length ? skippedHtml(skipped) : ''}
     </div>`;
   const all = document.getElementById('cred-copy-all');
   if (all) all.addEventListener('click', () => copyText(blocks));
-  const csvBtn = document.getElementById('cred-copy-csv');
-  if (csvBtn) csvBtn.addEventListener('click', () => copyText(csv));
-  wrap.querySelectorAll('.cred-copy-pw').forEach(b => b.addEventListener('click', () => copyText(b.dataset.pw)));
 }
 function skippedHtml(skipped) {
   return `<div class="access-hint" style="margin-top:0.6rem;"><strong>Skipped:</strong><ul>` +
@@ -8095,7 +7698,7 @@ function signOut() {
   location.reload();
 }
 
-// ─── (Reconnect to Google removed — auth is now email + password) ────────────
+// ─── (Reconnect to Google removed — auth is now email + sign-in code) ────────
 
 // ─── MASTER INDEX ────────────────────────────────────────────────────────────
 function showIndex() {
@@ -20188,9 +19791,8 @@ const ICON_PATHS = {
   help:           '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 0 1 4.9.7c0 1.7-2.5 2.1-2.5 3.6"/><path d="M12 17.2h.01"/>',
   users:          '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0"/><path d="M16.2 6.2a3.2 3.2 0 0 1 0 6.1"/><path d="M17.5 14.4A6 6 0 0 1 21 19.5"/>',
   moon:           '<path d="M20.5 14.3A8.5 8.5 0 0 1 9.7 3.5a8.5 8.5 0 1 0 10.8 10.8z"/>',
-  // Password reveal. Two glyphs, not one: `eye` shows, `eye-off` hides, and the
-  // slash is what tells a user the password is CURRENTLY visible — a single eye
-  // that never changes leaves them unable to tell which state they are in.
+  // Legacy eye glyphs, unused since the password field was retired. Kept so the
+  // icon map's shape test stays stable.
   eye:            '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   'eye-off':      '<path d="M10.6 6.1A8.5 8.5 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3 3.7"/><path d="M6.4 7.6A16.6 16.6 0 0 0 2.5 12S6 18 12 18a9 9 0 0 0 3.4-.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3.5 3.5l17 17"/>',
   sun:            '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2"/><path d="M12 19.5v2"/><path d="M2.5 12h2"/><path d="M19.5 12h2"/><path d="M5.2 5.2l1.4 1.4"/><path d="M17.4 17.4l1.4 1.4"/><path d="M18.8 5.2l-1.4 1.4"/><path d="M6.6 17.4l-1.4 1.4"/>',

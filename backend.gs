@@ -393,14 +393,11 @@ var CONFIG = {
   // remains logged in as long as they do not logout themself." A browser keeps
   // SESSION_HOURS above; a session minted for an installed app gets this lifetime
   // (100 years, i.e. no practical expiry) and is not retired by a later browser
-  // sign-in. Sign Out, password change/reset and a disabled account still revoke it.
+  // sign-in. Sign Out and a disabled account still revoke it.
   SESSION_HOURS_MOBILE: 24 * 365 * 100,
 
-  // A temporary password handed over by the admin stops being a credential after
-  // this many days, whether or not it was ever used. The forced first-login change
-  // handles "it lives forever"; this handles "it was read off a WhatsApp message".
-  TEMP_PW_TTL_DAYS: 14,
-
+  // Every account signs in the same way: email  a 6-digit code  session.
+  // There are no passwords and no temporary passwords.
   // NON-Indrones addresses that are allowed to exist as accounts. There is no
   // self-signup any more, so this is NOT an allowlist — it exists so the
   // @indrones.com recipient guard in sendNudgeEmail doesn't silently lock these
@@ -445,8 +442,8 @@ function isTerminalStatus(value) {
 // ENTRY POINTS
 // ──────────────────────────────────────────────────────────────────────────────
 // AUTH — verify the caller by a server-issued, revocable session token.
-// The token is minted at sign-in (doLoginPassword) or after the forced first
-// password change (changePassword) and stored in the session store; the frontend
+// The token is minted at sign-in (doLoginPassword -> passwordlessLogin) and stored
+// in the session store; the frontend
 // persists it and attaches it to every call. The caller's email is read FROM the
 // token (never from a client param), so an identity can't be spoofed by passing a
 // known email. No Google ID token is involved anywhere — this backend makes no
@@ -646,7 +643,8 @@ function rootFolderId() {
 // The id is a Script Property, not a source literal: this repository is public. It
 // is separate from STORE_ROOT_FOLDER_ID because the evidence root is a different
 // folder with a different audience (Indrones staff + the client's own contacts),
-// while `_store/` holds hashes and session tokens and stays private.
+// while `_store/` holds account records, session tokens and any legacy password
+// hashes, and stays private.
 var BY_ID_FOLDER_PROPERTY = 'BY_ID_FOLDER_ID';
 var FORM_EVIDENCE_FOLDER_PROPERTY = 'FORM_RESPONSE_EVIDENCE_FOLDER_ID';
 var EMAIL_IMPORT_SHEET_PROPERTY = 'EMAIL_IMPORT_SHEET_ID';
@@ -2442,8 +2440,9 @@ function initializeStore() {
   var store = it.hasNext() ? it.next() : root.createFolder(CONFIG.STORE_FOLDER_NAME);
 
   // `_store/` must NOT be link-shared. The upload folders beside it are, and the
-  // upload FILES are shared individually — but this folder holds password hashes,
-  // salts and session tokens, so a link on it would hand them to anyone.
+  // upload FILES are shared individually — but this folder holds account records,
+  // session tokens and any legacy password hashes/salts, so a link on it would hand
+  // them to anyone.
   store.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
 
   getStoreSubfolder(STORE_SECTIONS_DIR, true);
@@ -2771,10 +2770,9 @@ function asDate(v) {
   return isNaN(d.getTime()) ? null : d;
 }
 
-// USERS — one record per account, keyed by lowercase email.
-// { "someone@indrones.com": { hash, salt, createdAt, createdBy, mustChange,
-//                             passwordChangedAt, status, name, lastLoginAt,
-//                             appVersion, tempPwIssuedAt } }
+// USERS - one record per account, keyed by lowercase email.
+// { "someone@indrones.com": { createdAt, createdBy, status, name, lastLoginAt,
+//                             appVersion } }
 //
 // `appVersion` is the build the account last SIGNED IN with (see stampSignin),
 // which is what powers the admin's "who is still on the old one?" list. It is a
@@ -2782,12 +2780,10 @@ function asDate(v) {
 // yesterday's number until they sign in again, and the record's own lastLoginAt
 // is what says how old that answer is.
 //
-// There is NO self-signup. The admin creates every account from the app, which
-// returns a one-time temporary password the admin hands over out-of-band. On
-// first sign-in the user is FORCED to set their own password before any session
-// is minted (see changePassword). Passwords are stored as SHA-256(salt+password)
-// with a per-account random salt — the plain password is never stored, and a
-// temporary password reaches the store only as a hash plus an issued-at stamp.
+// There is NO self-signup and NO password. The admin creates every account from
+// the app; the person signs in with their email and a 6-digit code we mail them.
+// Older records may still carry hash/salt/mustChange fields from the retired
+// temp-password scheme - they are ignored everywhere.
 //
 // Everyone who signs in gets VIEW + COMMENT on every section by default; EDIT
 // comes only from department membership (see getEffectiveAccess).
@@ -2907,16 +2903,6 @@ function revokeSessionsForIn(store, email) {
     n++;
   });
   return n;
-}
-
-// SHA-256 digest of (salt + password), returned as a lowercase hex string.
-// Utilities.computeDigest returns signed-byte arrays, so normalize to hex.
-function hashPassword(password, salt) {
-  var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(salt) + String(password));
-  return raw.map(function (b) {
-    var h = (b < 0 ? b + 256 : b).toString(16);
-    return h.length < 2 ? '0' + h : h;
-  }).join('');
 }
 
 // Mint a fresh session token for an email and record it in the session store.
@@ -3206,18 +3192,13 @@ function doDeviceUnlock(params) {
     return { status: 'error', message: 'Unlock failed — sign in with your email and code.' };
   }
 
-  // The account gates, in mintGoogleSession's order (exists → enabled → temp).
+  // The account gates, in mintGoogleSession's order (exists → enabled).
   // A verified token has proved itself; these refusals are allowed to be
   // specific, because this caller is authenticated on the device axis.
   var u = findUser(email);
   if (!u) return { status: 'error', message: 'No account found for this email — ask an admin to create one.' };
   if (userField(u, 'status').toLowerCase() === 'disabled') {
     return { status: 'error', message: 'This account has been disabled. Ask an admin to re-enable it.' };
-  }
-  if (isTempPasswordAccount(u)) {
-    var stale = tempPasswordExpired(u);
-    if (stale) return stale;
-    return { status: 'error', message: 'This account starts with its admin-issued password once — sign in with it to set your real one.' };
   }
 
   try {
@@ -3262,24 +3243,10 @@ function doDeviceRevoke(params, email) {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// TEMPORARY PASSWORDS (admin hands these over; the sheet only ever sees a hash)
+// ACCOUNTS (admin-provisioned, passwordless)
 // ──────────────────────────────────────────────────────────────────────────────
-// 5 letters + '-' + 4 digits, e.g. "Kx7Qm-4392". The alphabet drops I, O, 0 and 1
-// because these are read off a screen and typed by hand — the ambiguous glyphs
-// are the ones that produce "wrong password" support calls.
-var TEMP_PW_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz';
-var TEMP_PW_DIGITS  = '23456789';
-
-function makeTempPassword() {
-  var out = '';
-  for (var i = 0; i < 5; i++) out += TEMP_PW_LETTERS.charAt(Math.floor(Math.random() * TEMP_PW_LETTERS.length));
-  out += '-';
-  for (var j = 0; j < 4; j++) out += TEMP_PW_DIGITS.charAt(Math.floor(Math.random() * TEMP_PW_DIGITS.length));
-  return out;
-}
-
-// Create an account with a temp password. Returns the plaintext ONCE — it is
-// never written anywhere and cannot be recovered afterwards.
+// Create an account. No password is generated or stored; the person signs in
+// with this email address and a 6-digit code mailed on demand.
 //
 // Adds ONE key to users.json. The alternative — writing a fresh object holding
 // just this account — would delete every other account in the company, which is
@@ -3287,31 +3254,22 @@ function makeTempPassword() {
 function createUserRow(email, name, createdBy) {
   var k    = usersKey(email);
   if (!k) throw new Error('An account needs an email address.');
-  var pw   = makeTempPassword();
-  var salt = Utilities.getUuid();
   var now  = Date.now();
   return withRowLockOrThrow(function () {
     var store = readJsonLocked('users.json') || {};
     store[k] = {
-      hash:              hashPassword(pw, salt),
-      salt:              salt,
       createdAt:         now,
       createdBy:         createdBy || '',
-      mustChange:        'yes',
-      passwordChangedAt: null,
       status:            'active',
       name:              name || '',
       lastLoginAt:       null,
       // The app version this account last signed in with, as `v<digits>` — or ''
-      // for an account that has not signed in since the field existed. Read-only
-      // in the admin UI; nothing but a sign-in writes it (stampSignin).
-      appVersion:        '',
-      // The stamp the temp-password TTL is measured from. Null on an account
-      // whose password was set properly, and then the TTL never applies.
-      tempPwIssuedAt:    now
+      // for an account that has not signed in the field existed. Read-only in the
+      // admin UI; nothing but a sign-in writes it (stampSignin).
+      appVersion:        ''
     };
     writeJsonLocked('users.json', store);
-    return pw;
+    return k;
   });
 }
 
@@ -3336,15 +3294,12 @@ var CODE_MAX_PER_HOUR_GLOBAL_LOGIN = 120;  // throttle: LOGIN codes across ALL e
 var CODE_MAX_ATTEMPTS   = 5;           // wrong guesses before the code is burned
 var MAIL_DAILY_CAP      = 400;         // ceiling on ALL app-sent mail per day (see mailQuotaOk)
 
-// The global ceiling is PER PURPOSE, and the two differ by 10x on purpose.
-//
-// `reset` is unauthenticated — anyone can ask for a code for any address — so it
-// keeps the tight 12/hour that stops a caller walking the staff list and spending
-// the day's mail budget. `login` is issued only AFTER a correct password, so it
-// cannot be walked that way, and it has to absorb the morning: with twenty people
-// signing in between 9 and 10am, a shared ceiling of 12 would refuse a code to
-// everyone after the twelfth and the app would look broken at exactly the moment
-// the whole company is trying to start work.
+// The global ceiling is PER PURPOSE and login keeps its own, larger budget.
+// A login code is reusable for the whole day and is issued to active accounts only,
+// so it has to absorb the morning: with twenty people signing in between 9 and 10am,
+// the reset-sized ceiling of 12 would refuse a code to everyone after the twelfth
+// and the app would look broken at exactly the moment the whole company is trying
+// to start work.
 function globalCodeCap(purpose) {
   return purpose === 'login' ? CODE_MAX_PER_HOUR_GLOBAL_LOGIN : CODE_MAX_PER_HOUR_GLOBAL;
 }
@@ -3366,7 +3321,7 @@ function globalCodeCap(purpose) {
 //              CODE, not by email (the app knows the code and not yet the address),
 //              and it is deliberately invisible to the emailed-code throttle below:
 //              counting it would let three Google sign-ins in an hour spend a
-//              person's budget for a password reset. See issueHandoff / redeemHandoff.
+//              person's email-code budget. See issueHandoff / redeemHandoff.
 function codesEntries() {
   var c = readJson('codes.json');
   return (c && c.entries instanceof Array) ? c.entries : [];
@@ -3403,8 +3358,8 @@ function makeResetCode() {
 }
 
 // ── ONE ISSUE PATH FOR EVERY EMAILED CODE ────────────────────────────────────
-// Shared by forgotPassword (purpose 'reset') and the sign-in OTP (purpose
-// 'login'). Both want the same shape — a per-email budget, a resend gap, a global
+// Shared by the sign-in OTP (purpose 'login') and any other emailed-code purpose.
+// All want the same shape — a per-email budget, a resend gap, a global
 // ceiling, and only the newest live code redeemable — and two copies of a
 // security throttle is how one of them quietly stops working.
 //
@@ -3421,8 +3376,8 @@ function issueAuthCode(email, purpose, ttlMin) {
       // A Google handoff code is not an emailed code and must not be counted here.
       // It costs no mail, it is not guessable, and it is not something a person
       // "asks for" — so spending the hourly budget on it would mean three Google
-      // sign-ins silently refusing a colleague their password reset, which is the
-      // one path back into a locked account.
+      // sign-ins silently refusing a colleague their emailed sign-in code, which is
+      // the primary way into the app.
       if (String(e.purpose) === 'google') return;
       var at = asDate(e.createdAt);
       var createdMs = at ? at.getTime() : 0;
@@ -3541,12 +3496,9 @@ function resendLoginCode(email) {
 }
 
 // The REDEEM itself, lock-free: the caller holds the lock and owns the write.
-//
-// It is split out because resetPassword redeems inside a bigger lock that covers
-// codes.json, users.json AND sessions.json together — a reset is one event, and
-// splitting it across locks would let a second redeem of the same code slip
-// between them. Sign-in has no such coupling, so it uses verifyAuthCode below,
-// which takes its own lock. Nested locks are forbidden, hence the split.
+// It is split out because verifyAuthCode wraps it in its own lock, while a wider
+// multi-file operation could hold the lock across callers without nesting locks.
+// Nested locks are forbidden, hence the split.
 //
 // Returns null when the code is good, or an error envelope to return verbatim.
 // Mutates `entries` (attempts / used); the caller persists.
@@ -3612,11 +3564,11 @@ function verifyAuthCode(email, purpose, code, consume) {
 
 // Daily mail ceiling, covering EVERY mail this script sends. MailApp quota is
 // per-script and shared, so an uncapped path does not merely annoy — it burns the
-// day's quota and silently disables every OTHER mail, including the reset code
+// day's quota and silently disables every OTHER mail, including the sign-in code
 // that is the only way back into a locked account.
 //
 // `kind` is the caller's class, and it exists so that a busy comment day cannot
-// starve password resets: 'nudge' (comment notifications, the high-volume path)
+// starve sign-in codes: 'nudge' (comment notifications, the high-volume path)
 // stops short of the ceiling, leaving MAIL_AUTH_RESERVE slots that only auth mail
 // may spend. Everything else — auth, and any future caller that forgets to pass a
 // kind — may use the whole ceiling.
@@ -4072,207 +4024,6 @@ function noticeLabel(raw, fallback) {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// PASSWORD LIFECYCLE — forced first change, forgot, reset
-// ──────────────────────────────────────────────────────────────────────────────
-
-// ── TEMP-PASSWORD FRESHNESS: ONE GATE, EVERY ENTRY POINT ─────────────────────
-// A temp password is a credential the admin reads off a screen and sends by chat,
-// so it must stop working on a clock. That check lives here, in ONE place, and is
-// called from every endpoint that accepts a temp password as proof of identity:
-// doLoginPassword AND changePassword.
-//
-// It used to live only in doLoginPassword. changePassword is unauthenticated and
-// takes the same credential, so an expired temp password could be posted straight
-// to it: it verified the hash, then minted a full session. The TTL was
-// decorative — it closed the login door while the change-password door stood open
-// beside it. If a third endpoint ever accepts this credential, call these too.
-function isTempPasswordAccount(u) {
-  return userField(u, 'mustChange').toLowerCase() === 'yes';
-}
-
-// Returns an error object when the temp password is past its life, else null.
-function tempPasswordExpired(u) {
-  var issued = userField(u, 'tempPwIssuedAt');
-  if (!issued) return null;                 // never stamped → never expires
-  var at = asDate(issued);
-  if (!at) return null;                     // unreadable stamp → never expires
-  var ageDays = (Date.now() - at.getTime()) / 86400000;
-  if (ageDays > CONFIG.TEMP_PW_TTL_DAYS) {
-    return { status: 'error', message: 'That temporary password has expired — ask an admin to issue a new one.' };
-  }
-  return null;
-}
-
-// POST changePassword — the forced first-login change, and the ordinary one.
-// Unauthenticated by design: a temp-password holder has NO session token (see
-// doLoginPassword), so the credential being presented IS the password itself.
-// That makes this endpoint exactly as guessable as login, so it shares login's
-// lockout rather than inventing a second, weaker throttle.
-function changePassword(params) {
-  var email    = usersKey(params.email);
-  var current  = (params.currentPassword || '').toString();
-  var next     = (params.newPassword || '').toString();
-  if (!email || !current || !next) return { status: 'error', message: 'Enter your email, current password and a new password.' };
-  if (next.length < 8) return { status: 'error', message: 'New password must be at least 8 characters.' };
-  if (next === current) return { status: 'error', message: 'New password must be different from the current one.' };
-
-  var locked = lockoutRemaining(email);
-  if (locked) return locked;
-
-  var u = findUser(email);
-  // Generic on purpose: "no account" and "wrong password" must be the same
-  // response, or this endpoint enumerates who has an I-PASSBOOK account.
-  if (!u) { recordFailedLogin(email); return { status: 'error', message: 'Email or password is incorrect.' }; }
-  if (userField(u, 'status').toLowerCase() === 'disabled') {
-    return { status: 'error', message: 'This account has been disabled. Ask an admin to re-enable it.' };
-  }
-  // The temp-password clock applies HERE TOO — see the note above. Without this
-  // line an expired temp password still buys a session through this door.
-  if (isTempPasswordAccount(u)) {
-    var stale = tempPasswordExpired(u);
-    if (stale) return stale;
-  }
-  if (hashPassword(current, String(u.salt)) !== String(u.hash)) {
-    var until = recordFailedLogin(email);
-    if (until) return { status: 'error', message: 'Wrong password. Account locked for ' + Math.round(LOGIN_LOCK_MS / 60000) + ' min after too many attempts.' };
-    return { status: 'error', message: 'Email or password is incorrect.' };
-  }
-
-  var salt = Utilities.getUuid();
-  var now  = Date.now();
-  // ONE locked read-merge-write covering the account and the sessions. Written
-  // as one key assignment per store, and the account's identity fields (created
-  // at, created by) are carried over rather than re-derived — this is the same
-  // account, not a new one.
-  withRowLockOrThrow(function () {
-    var users = readJsonLocked('users.json') || {};
-    var rec = users[email];
-    if (!rec) throw new Error('Your account could not be read — try again in a moment.');
-    rec.hash              = hashPassword(next, salt);
-    rec.salt              = salt;
-    rec.mustChange        = '';
-    rec.passwordChangedAt = now;
-    rec.status            = rec.status || 'active';
-    rec.tempPwIssuedAt    = null;
-    writeJsonLocked('users.json', users);
-
-    // Any session the temp password ever minted dies here. (It shouldn't have
-    // been able to mint one, but a revoked-anything is cheaper than trusting
-    // that.) Done in the SAME lock so the revoke cannot interleave with a
-    // concurrent sign-in's mint.
-    var sess = readJsonLocked('sessions.json');
-    if (sess && sess.tokens) {
-      if (revokeSessionsForIn(sess, email)) writeJsonLocked('sessions.json', sess);
-    }
-    // …and the quick-unlock devices. Same lock, same reason: another user's
-    // password change must not leave a standing device token alive.
-    var devs = readJsonLocked('devices.json');
-    if (devs && devs.devices) {
-      if (revokeDevicesForIn(devs, email)) writeJsonLocked('devices.json', devs);
-    }
-  });
-
-  clearFailedLogin(email);
-  var token = mintSession(email, params.persistent);
-  return { status: 'ok', sessionToken: token, email: email, mustChangePassword: false, access: getMyAccess(email) };
-}
-
-// POST forgotPassword — email a 6-digit reset code. Deliberately GENERIC: the
-// response is byte-identical whether or not the account exists, so this cannot be
-// used to enumerate who has an I-PASSBOOK account.
-function forgotPassword(params) {
-  var email = (params.email || '').toString().toLowerCase().trim();
-  var generic = { status: 'ok', message: 'If that email has an account, a reset code is on its way.' };
-  if (!email) return { status: 'error', message: 'Enter your email.' };
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return generic;
-
-  try {
-    var u = findUser(email);
-    if (!u) return generic;                         // no enumeration
-    if (userField(u, 'status').toLowerCase() === 'disabled') return generic;
-
-    // The throttle and the lock both live in issueAuthCode now — this endpoint
-    // and the sign-in OTP were carrying two copies of the same judgement, and the
-    // second copy is where a security throttle rots. A null here means throttled,
-    // which is answered with the SAME generic message (see above) rather than an
-    // error, so the throttle is not itself an oracle.
-    var issued = issueAuthCode(email, 'reset', CODE_TTL_MIN);
-
-    if (issued) {
-      sendAuthMail(email, 'Your I-PASSBOOK password reset code',
-        'Your I-PASSBOOK password reset code is ' + issued + '.\n\n' +
-        'It expires in ' + CODE_TTL_MIN + ' minutes. If you did not ask to reset your password, ' +
-        'you can ignore this email — your current password still works.');
-    }
-  } catch (e) { /* never reveal a failure — same generic answer */ }
-  return generic;
-}
-
-// POST resetPassword — redeem a reset code and set a new password. Returns NO
-// session token: the user signs in with the password they just chose, which is
-// what proves it was typed correctly (and matches what they'll type next time).
-function resetPassword(params) {
-  var email = (params.email || '').toString().toLowerCase().trim();
-  var code  = (params.code || '').toString().trim();
-  var next  = (params.newPassword || '').toString();
-  if (!email || !code || !next) return { status: 'error', message: 'Enter your email, the code and a new password.' };
-  if (next.length < 8) return { status: 'error', message: 'New password must be at least 8 characters.' };
-
-  // ONE locked read-merge-write covering codes.json, users.json and sessions.json
-  // together, because a redeem is a single event: the code is consumed, the
-  // password changes, and every other device is signed out. Split across separate
-  // locks, a second redeem of the same code could slip between them.
-  var outcome = withRowLockOrThrow(function () {
-    var now = Date.now();
-    var raw = readJsonLocked('codes.json');
-    var entries = (raw && raw.entries instanceof Array) ? raw.entries : [];
-    var saveCodes = function () { writeJsonLocked('codes.json', { entries: entries }); };
-
-    // Lock-free redeem (see redeemCodeIn) — it is called HERE rather than through
-    // verifyAuthCode precisely because this lock is the wide one: taking the
-    // one-file lock inside this one would nest, and nesting is what deadlocks.
-    // consume=true: a reset code is spent by the reset it performs.
-    var badCode = redeemCodeIn(entries, email, 'reset', code, true);
-    if (badCode) { saveCodes(); return badCode; }
-
-    var users = readJsonLocked('users.json') || {};
-    var rec = users[email];
-    if (!rec) return { status: 'error', message: 'No account found for this email.' };
-    // A disabled account stays disabled. Without this, "Disable" was reversible
-    // by the person it was aimed at: forgotPassword refuses to ISSUE a code to a
-    // disabled account, but a code issued shortly BEFORE the disable is still
-    // live for its full window — redeeming it used to flip Status back to
-    // 'active' and hand them a working password. Offboarding a person mid-reset
-    // is exactly the case that hits this, so the guard is on the redeem, not
-    // just the issue.
-    if (userField(rec, 'status').toLowerCase() === 'disabled') {
-      return { status: 'error', message: 'This account has been disabled. Ask an admin to re-enable it.' };
-    }
-
-    var salt = Utilities.getUuid();
-    rec.hash              = hashPassword(next, salt);
-    rec.salt              = salt;
-    rec.mustChange        = '';
-    rec.passwordChangedAt = now;
-    rec.tempPwIssuedAt    = null;
-    // Status is PRESERVED, never written as a literal 'active' — the guard above
-    // has already refused the only case where that would matter, and this
-    // endpoint has no business changing whether an account is enabled.
-    writeJsonLocked('users.json', users);
-    saveCodes();   // persist the consume=true above — the code is spent by this reset
-
-    var sess = readJsonLocked('sessions.json');
-    if (sess && sess.tokens && revokeSessionsForIn(sess, email)) writeJsonLocked('sessions.json', sess);
-    var devs = readJsonLocked('devices.json');
-    if (devs && devs.devices && revokeDevicesForIn(devs, email)) writeJsonLocked('devices.json', devs);
-    return { status: 'ok', message: 'Password set. Sign in with your new password.' };
-  });
-
-  clearFailedLogin(email);
-  return outcome;
-}
-
-// ──────────────────────────────────────────────────────────────────────────────
 // LOGIN LOCKOUT — brute-force guard (matters on a shared/handed-off device).
 // ──────────────────────────────────────────────────────────────────────────────
 // After MAX wrong passwords within a rolling window, the account is locked for
@@ -4330,8 +4081,8 @@ function clearFailedLogin(email) {
 }
 
 // Shared lockout gate. Returns a ready-to-return error object while the account
-// is locked, else null. Used by BOTH login and changePassword — the forced
-// first-login change takes a password too, so it must be throttled identically.
+// is locked, else null. Used by the sign-in and device-unlock doors, which must
+// be throttled identically.
 function lockoutRemaining(email) {
   var rec = attemptsStore()[usersKey(email)];
   if (!rec) return null;
@@ -4345,22 +4096,17 @@ function lockoutRemaining(email) {
 
 // ── THE PASSWORDLESS DOOR ─────────────────────────────────────────────────────
 // The daily sign-in: email → emailed 6-digit code → session. No password at any
-// step. Dispatched from doLoginPassword whenever the password comes up empty, and
-// the password path above is untouched, so legacy shells and the "Use password
-// instead" link keep working unchanged.
+// step. This is the ONLY way in: doLoginPassword dispatches here unconditionally,
+// and any `password` field from an older cached client is ignored.
 //
-// The enumeration rule here matches forgotPassword, not doLoginPassword's: an
-// account that cannot receive a session (unknown email, disabled, temp-password)
-// is answered with ONE and the same response — an `otpRequired` success whose
-// message says a code will only arrive for an onboarded account. A differing
+// The enumeration rule: an account that cannot receive a session (unknown email,
+// disabled) is answered with ONE and the same response — an `otpRequired` success
+// whose message says a code will only arrive for an onboarded account. A differing
 // message would turn this unauthenticated step into an oracle for "is this a
 // real account", and the whole point of the uniform shape is that it cannot be.
-// The temp-password guidance in the message is generic on purpose: it names no
-// one, and it is the sentence a new hire needs to find the password door.
 var PWLESS_GENERIC_STAGE1 =
   'If this email has an onboarded account, a 6-digit sign-in code is on its way. ' +
-  'Otherwise no code will arrive — if you were given a temporary password, use ' +
-  '"Use password instead" below.';
+  'Otherwise no code will arrive - ask your admin to check that your account is set up.';
 
 function passwordlessLogin(email, suppliedCode, device, version, wantResend, persistent) {
   var locked = lockoutRemaining(email);
@@ -4368,65 +4114,33 @@ function passwordlessLogin(email, suppliedCode, device, version, wantResend, per
 
   var u = findUser(email);
 
-  // ── A CUSTOMER IS NEVER "ON A TEMPORARY PASSWORD" ────────────────────────────
-  // The temp-password gate below exists for STAFF: an account an admin creates has a
-  // one-use password the person must replace. A customer has no password at all by
-  // design — "there is no password based login for customers and only one standard
-  // OTP based login method" — and their account is created by inviteCustomer, which
-  // left them flagged exactly like a new hire. The result was the bug the owner hit
-  // on 2026-10-22: a freshly invited customer pressed Continue, no code was sent, and
-  // nothing on the screen could tell them why.
-  //
-  // The test is the COMPANY SCOPE, read from access.json, and not a new column in
-  // users.json. A flag would have to be written by the invite AND by every path that
-  // ever creates an account, and the one path that forgot it would recreate the same
-  // silent failure. The scope is already the thing that makes an account a customer.
-  var scope = '';
-  try { scope = customerCompany(email); } catch (e) { /* unreadable store → no exemption */ }
-  var isCustomer = !!scope;
-
-  // STAGE 1 — email only, no code. Reuse the live reusable code if there is one;
+  // STAGE 1 - email only, no code. Reuse the live reusable code if there is one;
   // otherwise issue + mail, all of it loginOtpStep's existing behaviour.
   if (!suppliedCode) {
     // A RESEND asks for the code that is already out to be sent AGAIN, and it is the
-    // only thing that can put the same six digits in an inbox twice. The owner,
-    // 2026-10-22: "When a code is sent and resend button is clicked, the same code is
-    // to be sent again." Without this the stage below answers "one is already live"
-    // and mails nothing — correct for an accidental double-press, useless for a
-    // person whose mail genuinely did not arrive.
+    // only thing that can put the same six digits in an inbox twice.
     if (wantResend) {
       var again = resendLoginCode(email);
       if (again) return again;
     }
-    if (!u || userField(u, 'status').toLowerCase() === 'disabled' ||
-        (!isCustomer && isTempPasswordAccount(u))) {
+    if (!u || userField(u, 'status').toLowerCase() === 'disabled') {
       return { status: 'ok', otpRequired: true, codeSent: false, message: PWLESS_GENERIC_STAGE1 };
     }
     return loginOtpStep(email, '', userField(u, 'Name'), {});
   }
 
-  // STAGE 2 — email + code. The code IS the credential, so the account gates run
-  // here exactly where the password door runs them: a disabled or temp-password
-  // account gets no session through this door either. A wrong / expired / burned
-  // code is answered by verifyAuthCode (inside loginOtpStep) — uniform for both a
+  // STAGE 2 - email + code. The code IS the credential. A wrong / expired / burned
+  // code is answered by verifyAuthCode (inside loginOtpStep) - uniform for both a
   // real and an unknown email, since neither can hold a live code.
   if (userField(u || {}, 'status').toLowerCase() === 'disabled') {
     recordFailedLogin(email);
     return { status: 'error', message: 'This account has been disabled. Ask an admin to re-enable it.' };
   }
-  if (!isCustomer && isTempPasswordAccount(u)) {
-    var stale = tempPasswordExpired(u);
-    if (stale) return stale;
-    return { status: 'error', message: 'This account starts with its admin-issued password once — use "Use password instead" to set your real one.' };
-  }
   var otpInfo = {};
   var otpStep = loginOtpStep(email, suppliedCode, userField(u, 'Name'), otpInfo);
   if (otpStep) return otpStep;      // a refusal, not a verification
 
-  // From here the closing is the password door's last mile, word for word:
-  // last-login stamp, the audit line (the default one, carrying the code's age),
-  // then the mint. Shared deliberately rather than copied, so the two doors
-  // cannot drift on what a session means.
+  // Last-login stamp, then the audit line (carrying the code's age), then the mint.
   try {
     withRowLockOrThrow(function () {
       var users = readJsonLocked('users.json');
@@ -4448,114 +4162,14 @@ function passwordlessLogin(email, suppliedCode, device, version, wantResend, per
   return { status: 'ok', sessionToken: token, email: email, access: getMyAccess(email) };
 }
 
-// Sign in: verify email + password against the USERS tab, then mint a session.
-//
-// A user whose row still says "Must Change Password" gets NO session token back —
-// only the flag. That is what makes the forced first change unskippable: there is
-// no credential to skip to, so deleting the screen in devtools buys nothing.
+// POST login - ALWAYS the emailed-code door. There is no password login.
+// A `password` field from an older cached client is ignored: the account is
+// identified by email and proved by the 6-digit code only.
 function doLoginPassword(params) {
   var email    = usersKey(params.email);
-  var password = (params.password || '').toString();
   var supplied = (params.code || '').toString().trim();
-  if (!email) return { status: 'error', message: 'Enter your email and password.' };
-
-  // ── THE PASSWORDLESS DOOR (2026-09-30) ──────────────────────────────────────
-  // The daily sign-in carries NO password: step one is an email that earns the
-  // 8h reusable code, step two is that code. The password path below is left
-  // byte-for-byte as it was, for legacy shells and for the "Use password instead"
-  // link — which is also the only door a temp-password (first-login) account has,
-  // so it is not dead code.
-  //
-  // Everything about which account state is which lives in passwordlessLogin; this
-  // split is only "did the caller bring a password".
-  if (!password) return passwordlessLogin(email, supplied, params.device, params.version, params.resend, params.persistent);
-
-  // Lockout check (applies whether or not the account exists — avoids leaking
-  // which emails have accounts, and stops password guessing on a shared device).
-  var locked = lockoutRemaining(email);
-  if (locked) return locked;
-
-  var u = findUser(email);
-  if (!u) {
-    recordFailedLogin(email);
-    // Deliberately specific, and the one place this app enumerates. There is no
-    // self-signup, so a new hire who mistypes their address has NO other way to
-    // learn why they cannot get in — "wrong password" would send them to retry a
-    // password that cannot work, and then to the admin anyway. The cost is that an
-    // unauthenticated caller can learn which @indrones.com addresses have accounts,
-    // in a domain whose addresses are guessable anyway. Judged worth it for a
-    // 20-person internal tool; revisit if the staff list ever becomes sensitive.
-    // NOTE changePassword is generic — only this human-facing door is specific.
-    return { status: 'error', message: 'No account found for this email — ask an admin to create one.' };
-  }
-
-  var salt     = String(u.salt);
-  var expected = String(u.hash);
-  if (hashPassword(password, salt) !== expected) {
-    var until = recordFailedLogin(email);
-    if (until) {
-      var mins2 = Math.max(1, Math.round(LOGIN_LOCK_MS / 60000));
-      return { status: 'error', message: 'Wrong password. Account locked for ' + mins2 + ' min after too many attempts.' };
-    }
-    return { status: 'error', message: 'Wrong password.' };
-  }
-
-  if (userField(u, 'status').toLowerCase() === 'disabled') {
-    recordFailedLogin(email);
-    return { status: 'error', message: 'This account has been disabled. Ask an admin to re-enable it.' };
-  }
-
-  // First sign-in on an admin-issued temporary password: stop here and force the
-  // change. A temp password also EXPIRES, so one read off a chat message stops
-  // being a credential after TEMP_PW_TTL_DAYS whether or not it was ever used.
-  if (isTempPasswordAccount(u)) {
-    var stale = tempPasswordExpired(u);
-    if (stale) return stale;
-    clearFailedLogin(email);
-    return { status: 'ok', mustChangePassword: true, email: email, name: userField(u, 'Name') };
-  }
-
-  clearFailedLogin(email);
-
-  // ── SECOND FACTOR: the emailed sign-in code ────────────────────────────────
-  // Sign-in is two steps. The password is verified above; the caller then has to
-  // redeem a 6-digit code that was emailed. A caller who reaches here has already
-  // proved the password, so everything below runs on a VERIFIED identity — which
-  // is exactly why the code's throttle can be far looser than the reset code's
-  // (see globalCodeCap).
-  //
-  // Placed AFTER the temp-password branch on purpose: a temp-password holder is
-  // being sent to the forced-change screen and has no session anyway, so asking
-  // them for an emailed code first would be a step that buys nothing.
-  var otpInfo = {};
-  var otpStep = loginOtpStep(email, params.code, userField(u, 'Name'), otpInfo);
-  if (otpStep) return otpStep;
-
-  // Last-login stamp. Best-effort: a failure to record it must never fail a
-  // sign-in that has already been verified.
-  try {
-    withRowLockOrThrow(function () {
-      var users = readJsonLocked('users.json');
-      if (!users || !users[email]) return;
-      stampSignin(users[email], params.version);
-      writeJsonLocked('users.json', users);
-    });
-  } catch (e) { /* non-fatal */ }
-
-  // The sign-in audit, in its OWN try so that a failure to write the log can never
-  // reach the caller as a failed login. This is the whole contract of the record: a
-  // log that sometimes blocks the door it is meant to watch is worse than no log,
-  // so nothing here is allowed to throw outward.
-  try {
-    var signinAt = Date.now();
-    withRowLockOrThrow(function () {
-      appendAuditLinesLocked(SIGNIN_AUDIT_SUBJECT,
-        [signinAuditLine(email, otpInfo.codeIssuedAt, params.device, signinAt)]);
-    });
-  } catch (e) { /* non-fatal */ }
-
-  var token = mintSession(email, params.persistent);
-  return { status: 'ok', sessionToken: token, email: email, access: getMyAccess(email) };
+  if (!email) return { status: 'error', message: 'Enter your email.' };
+  return passwordlessLogin(email, supplied, params.device, params.version, params.resend, params.persistent);
 }
 
 // ── GOOGLE SIGN-IN — A SECOND DOOR, NEVER A REPLACEMENT ───────────────────────
@@ -4568,10 +4182,10 @@ function doLoginPassword(params) {
 // first-class door — the recovery path for a machine with no Google session (a
 // shared laptop, a lab PC, a phone signed into a personal account), and the ONLY
 // door for the external address in `_store/ids.json` → externalEmails, which no domain-
-// restricted deployment will admit. The forced first-login change still stands in
-// password mode, and this door REFUSES a temp-password account and points it at
-// that door rather than quietly handing it a session: minting one here would be the
-// exact bypass the no-token rule in doLoginPassword exists to prevent.
+// restricted deployment will admit. Every account, including legacy rows carrying a
+// mustChange flag from the retired temp-password era, is admitted here: the code door
+// is the only credential and there is no password change to force. A disabled account
+// is still refused.
 //
 // getActiveUser, NEVER getEffectiveUser. The latter returns the SCRIPT OWNER, so
 // under "Execute as: Me" it would report monish.raza for every caller on earth and
@@ -4606,11 +4220,11 @@ function googleDoorCheck() {
 function googleAccountFor(rawEmail) {
   var email = usersKey(rawEmail);
   if (!email) {
-    return { error: { status: 'error', message: 'Google did not report an account for this browser. Use your email and password instead.' } };
+    return { error: { status: 'error', message: 'Google did not report an account for this browser. Use your email and a sign-in code instead.' } };
   }
   var at = email.lastIndexOf('@');
   if ((at === -1 ? '' : email.slice(at + 1)) !== CONFIG.ALLOWED_DOMAIN) {
-    return { error: { status: 'error', message: 'Sign in with your @' + CONFIG.ALLOWED_DOMAIN + ' Google account, or use your email and password instead.' } };
+    return { error: { status: 'error', message: 'Sign in with your @' + CONFIG.ALLOWED_DOMAIN + ' Google account, or use your email and a sign-in code instead.' } };
   }
   // There is still NO self-signup. A Google account is an identity, not a
   // membership: the admin provisions the row exactly as before, and this door
@@ -4621,11 +4235,6 @@ function googleAccountFor(rawEmail) {
   }
   if (userField(u, 'status').toLowerCase() === 'disabled') {
     return { error: { status: 'error', message: 'This account has been disabled. Ask an admin to re-enable it.' } };
-  }
-  if (isTempPasswordAccount(u)) {
-    var stale = tempPasswordExpired(u);
-    if (stale) return { error: stale };
-    return { error: { status: 'error', message: 'Set your own password first: sign in with your temporary password, then use Google from then on.' } };
   }
   return { email: email, user: u };
 }
@@ -4841,10 +4450,9 @@ function handoffPage(code, email, message) {
   // Both branches get it, and both need it for a real case: the account that
   // arrived is the wrong one. On the code branch that means "you picked A, you
   // wanted B"; on a refusal it means the account was fine but has no I-PASSBOOK
-  // row, or is disabled, or still holds a temporary password — all of which are
-  // things the OTHER indrones account on the same phone may not share. Without
-  // this, the only way back to the picker is the browser's back button, which
-  // lands on the picker only by luck.
+  // row or is disabled — all of which are things the OTHER indrones account on the
+  // same phone may not share. Without this, the only way back to the picker is the
+  // browser's back button, which lands on the picker only by luck.
   var sw = googleSwitchUrl();
   var alt = sw
     ? '<a class="alt" target="_top" href="' + htmlEscape(sw) + '">Not you? Choose a different account</a>'
@@ -5168,8 +4776,8 @@ function loginOtpStep(email, supplied, name, info) {
     if (!issued) {
       // No live code AND we could not issue one. It is a throttle: the per-email
       // hourly budget, the 60s resend gap, or the global hourly ceiling. Note the
-      // gap counts codes of ANY purpose, so a password reset requested a moment
-      // ago is enough to land here.
+      // gap counts codes of ANY purpose, so a code for another purpose requested a
+      // moment ago is enough to land here.
       //
       // This is the one place the sign-in path answers with an ERROR rather than a
       // prompt, and it has to: telling the user to "enter the code we emailed you"
@@ -5325,9 +4933,6 @@ function doPost(e) {
     var preAuth = {
       // Self-authenticating: the credential is in the body, not a session token.
       login:          function () { return doLoginPassword(params); },
-      changePassword: function () { return changePassword(params); },
-      forgotPassword: function () { return forgotPassword(params); },
-      resetPassword:  function () { return resetPassword(params); },
       // logout revokes the session it is handed, so it authenticates itself.
       logout:         function () { return doLogout(params.sessionToken); },
       // The Google door, half two. Self-authenticating for the same reason logout
@@ -5422,7 +5027,6 @@ function doPost(e) {
       // sender supplies the ids; this endpoint never invents one.
       recordIRThread:    function () { requireAdmin(email); return recordIRConfirmationThread(params.irNumber, params.threadId, params.messageId); },
       bulkCreateUsers:   function () { return bulkCreateUsers(params, email); },
-      resetUserPassword: function () { return resetUserPassword(params, email); },
       setUserStatus:     function () { return setUserStatus(params, email); },
       listUsers:         function () { return listUsers(email); },
       saveDepartment:    function () { return saveDepartment(params, email); },
@@ -5897,10 +5501,6 @@ function canEdit(perms, sec)    { return !!(perms && perms[sec] === 'edit'); }
 function getMyAccess(email) {
   email = usersKey(email);
   var access = getEffectiveAccess(email);
-  var mustChange = false;
-  try {
-    mustChange = isTempPasswordAccount(findUser(email));
-  } catch (e) { /* ignore */ }
   return {
     status: 'ok',
     role: access.role,
@@ -5917,7 +5517,6 @@ function getMyAccess(email) {
     // '' for everyone who is not a customer. The portal reads this to decide it is
     // talking to the right backend at all — see the v8 note on API_VERSION.
     customerOf: access.customerOf || '',
-    mustChangePassword: mustChange,
     apiVersion: CONFIG.API_VERSION
   };
 }
@@ -6079,8 +5678,8 @@ function validEmail(email) {
 
 // The team roster, for the Allot panel's "Assigned to" picker.
 //
-// Deliberately NOT listUsers. That action is requireAdmin because it carries password
-// state, temp-password flags and the whole permission matrix; the people who allot
+// Deliberately NOT listUsers. That action is requireAdmin because it carries the
+// whole permission matrix and account state; the people who allot
 // tickets are ordinary CR accounts, so the picker needed a read they are allowed to
 // make. This one answers with TWO fields per person — a name and a mailbox — which is
 // the whole of what an assignee picker needs, and it is safe for exactly that reason.
@@ -6130,7 +5729,6 @@ function listUsers(authEmail) {
       email: email,
       name: userField(u, 'name'),
       status: userField(u, 'status') || 'active',
-      mustChangePassword: isTempPasswordAccount(u),
       createdAt: created ? Utilities.formatDate(created, 'Asia/Kolkata', 'dd-MMM-yyyy') : '',
       lastLoginAt: saw ? Utilities.formatDate(saw, 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm') : '',
       // The build this account last signed in with. '' means "never reported" —
@@ -6229,11 +5827,11 @@ function listUsers(authEmail) {
 // Nothing here is a new door. The invitation deliberately reuses the ordinary
 // passwordless machinery the app already has, because every alternative is a second
 // copy of a tested security path: the account is created exactly as a staff account is
-// (createUserRow, mustChange='yes', no password anyone knows), and the invitation
-// carries a one-time sign-in code. So the only mail that ever reaches a customer is
-// mail Indrones chose to send, no password ever travels, and the first thing they do
-// is choose their own credentials. If the code has expired by the time they read the
-// mail, the portal's own "Forgot password" door is the same machinery again.
+// (createUserRow, passwordless), and the invitation carries a one-time sign-in code.
+// So the only mail that ever reaches a customer is mail Indrones chose to send, no
+// password ever travels, and they sign in with their email and a 6-digit code. If the
+// code has expired by the time they read the mail, the portal's own sign-in door is
+// the same machinery again.
 
 // Where the portal lives. Built from CONFIG.APP_URL and nothing else — the same rule
 // irDeepLink follows, and for the same reason: a URL that arrives in a request body is
@@ -7036,7 +6634,7 @@ function inviteCustomer(params, authEmail) {
 
   if (!validEmail(email)) return { status: 'error', message: 'Enter a valid email address.' };
   if (isAdminEmail(email)) return { status: 'error', message: 'That address is already an admin.' };
-  if (findUser(email))     return { status: 'error', message: 'An account already exists for ' + email + '. Use "Set company" to give it a scope, or reset its password.' };
+  if (findUser(email))     return { status: 'error', message: 'An account already exists for ' + email + '. Use "Set company" to give it a scope.' };
   if (!company)            return { status: 'error', message: 'Choose the company this customer belongs to — it is what decides which tickets they can see.' };
 
   // 1. The scope, first. See the note above.
@@ -7547,7 +7145,8 @@ function sendPostmaster(params, authEmail) {
   });
 }
 
-// POST createUser (admin) — one account + a one-time temporary password.
+// POST createUser (admin) - one passwordless account. They sign in with this
+// email address and a 6-digit code mailed on demand; there is no password.
 function createUser(params, authEmail) {
   requireAdmin(authEmail);
   var email = usersKey(params.email);
@@ -7555,9 +7154,9 @@ function createUser(params, authEmail) {
   if (!validEmail(email)) return { status: 'error', message: 'Enter a valid email address.' };
   if (findUser(email)) return { status: 'error', message: 'An account already exists for ' + email + '.' };
   if (isAdminEmail(email)) return { status: 'error', message: 'That address is already an admin.' };
-  var pw = createUserRow(email, name, authEmail);
-  return { status: 'ok', email: email, name: name, tempPassword: pw,
-           message: 'Account created. Copy the temporary password now — it cannot be shown again.' };
+  createUserRow(email, name, authEmail);
+  return { status: 'ok', email: email, name: name,
+           message: 'Account created. They sign in with this email address and a 6-digit code - there is no password.' };
 }
 
 // POST bulkCreateUsers (admin) — paste a list of emails.
@@ -7588,47 +7187,14 @@ function bulkCreateUsers(params, authEmail) {
     if (isAdminEmail(em))         { skipped.push({ email: em, reason: 'already an admin' }); return; }
     if (findUser(em))             { skipped.push({ email: em, reason: 'account already exists' }); return; }
     try {
-      created.push({ email: em, name: nameMap[em] || '', tempPassword: createUserRow(em, nameMap[em] || '', authEmail) });
+      createUserRow(em, nameMap[em] || '', authEmail);
+      created.push({ email: em, name: nameMap[em] || '' });
     } catch (err) {
       skipped.push({ email: em, reason: (err && err.message) || 'failed' });
     }
   });
   return { status: 'ok', created: created, skipped: skipped,
            message: created.length + ' account(s) created' + (skipped.length ? ', ' + skipped.length + ' skipped' : '') + '.' };
-}
-
-// POST resetUserPassword (admin) — issue a fresh temporary password and force the
-// change again. Also signs the user's existing devices out.
-//
-// ONE locked read-merge-write over users.json + sessions.json. Created At/By are
-// carried over, not re-derived — this is not a new account.
-function resetUserPassword(params, authEmail) {
-  requireAdmin(authEmail);
-  var email = usersKey(params.email);
-  var pw    = makeTempPassword();
-  var salt  = Utilities.getUuid();
-  var now   = Date.now();
-  return withRowLockOrThrow(function () {
-    var users = readJsonLocked('users.json');
-    var rec = users ? users[email] : null;
-    if (!rec) return { status: 'error', message: 'No account found for ' + email + '.' };
-    rec.hash           = hashPassword(pw, salt);
-    rec.salt           = salt;
-    rec.mustChange     = 'yes';
-    rec.status         = 'active';
-    rec.passwordChangedAt = null;
-    rec.tempPwIssuedAt = now;
-    writeJsonLocked('users.json', users);
-
-    var sess = readJsonLocked('sessions.json');
-    if (sess && sess.tokens && revokeSessionsForIn(sess, email)) writeJsonLocked('sessions.json', sess);
-
-    var att = readJsonLocked('attempts.json');
-    if (att && att[email]) { delete att[email]; writeJsonLocked('attempts.json', att); }
-
-    return { status: 'ok', email: email, tempPassword: pw,
-             message: 'New temporary password issued. Copy it now — it cannot be shown again.' };
-  });
 }
 
 // POST setUserStatus (admin) — enable/disable without deleting the account.
@@ -8896,7 +8462,8 @@ function saveSection(irNumber, sectionId, fields, files, savedBy, mode) {
       var blob     = Utilities.newBlob(Utilities.base64Decode(file.base64), mime, file.name);
       var uploaded = sectionFolder.createFile(blob);
       // Per FILE, never on the folder: the upload folders stay browsable by link,
-      // while `_store/` — password hashes, salts, session tokens — is Restricted.
+      // while `_store/` — account records, session tokens, legacy password hashes —
+      // is Restricted.
       uploaded.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
       if (!fileLinks[file.fieldId]) fileLinks[file.fieldId] = [];
       fileLinks[file.fieldId].push(uploaded.getUrl());
@@ -10359,8 +9926,8 @@ function clipRow(cells) {
 //   initializeStore()      creates _store/ and seeds the empty files
 //   seedDepartments()      creates any MISSING department (ADD ONLY — never changes one)
 //   seedMemberships()      adds one department edge per person
-//   bootstrapAdmin()       creates the admin account, prints its temp password
-//   seedAccounts()         creates one account per seeded member, prints temp passwords
+//   bootstrapAdmin()       creates the admin account (passwordless)
+//   seedAccounts()         creates one account per seeded member (passwordless)
 //
 // There is no cutover ordering problem any more, and that is worth stating plainly
 // because the previous version of this file had a long comment explaining why there
@@ -10768,7 +10335,7 @@ function seedMemberships() {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// seedAccounts() — one account per seeded member, each with a temporary password.
+// seedAccounts() — one passwordless account per seeded member.
 // ──────────────────────────────────────────────────────────────────────────────
 // Run AFTER seedDepartments() and seedMemberships(), and after bootstrapAdmin().
 //
@@ -10778,15 +10345,8 @@ function seedMemberships() {
 // seedMemberships() cannot do, and why it prints the addresses that have none.
 //
 // ADD ONLY, like the other seeds: an existing account is SKIPPED, never rewritten.
-// Rewriting one would be worse than useless — it would issue a fresh temp password
-// to somebody who is already using theirs, and silently invalidate the password
-// they have.
-//
-// The temp passwords are printed ONCE, to the execution log, and are stored
-// nowhere: only the hash, the salt and `tempPwIssuedAt` reach users.json, so there
-// is no way to recover one afterwards. Copy the log into the local credentials txt
-// at the time. The log is not a private place — anyone with editor access to this
-// project can read it, and it does not last forever.
+// There is no password to issue or copy out of the log: every account signs in
+// with its email and a 6-digit code mailed on request.
 function seedAccounts() {
   // Unique addresses, sorted, so the report reads identically on every run.
   var emails = [];
@@ -10803,46 +10363,38 @@ function seedAccounts() {
   var created = [], skipped = [];
   emails.forEach(function (email) {
     if (isAdminEmail(email)) {
-      skipped.push(email + ' — admin; bootstrapAdmin() creates this one');
+      skipped.push(email + ' - admin; bootstrapAdmin() creates this one');
       return;
     }
     if (!validEmail(email)) {
-      skipped.push(email + ' — not a valid email address');
+      skipped.push(email + ' - not a valid email address');
       return;
     }
     if (findUser(email)) {
-      skipped.push(email + ' — account already exists, password left untouched');
+      skipped.push(email + ' - account already exists');
       return;
     }
     // createUserRow takes its own lock and adds ONE key to users.json, so this
-    // loop must NOT hold the lock itself — a nested lock is refused, not queued.
+    // loop must NOT hold the lock itself - a nested lock is refused, not queued.
     try {
-      created.push({ email: email, pw: createUserRow(email, displayNameFor(email), 'seedAccounts') });
+      createUserRow(email, displayNameFor(email), 'seedAccounts');
+      created.push({ email: email });
     } catch (err) {
-      skipped.push(email + ' — ' + ((err && err.message) || 'failed'));
+      skipped.push(email + ' - ' + ((err && err.message) || 'failed'));
     }
   });
 
   var lines = [];
-  lines.push('Created ' + created.length + ' account(s). Each must set their own password on first sign-in.');
-  lines.push('Email' + '\t' + 'Temporary password');
-  created.forEach(function (c) { lines.push(c.email + '\t' + c.pw); });
+  lines.push('Created ' + created.length + ' passwordless account(s). Each signs in with their email and a 6-digit code.');
+  created.forEach(function (c) { lines.push(c.email); });
   if (skipped.length) {
     lines.push('');
     lines.push('Skipped (' + skipped.length + '):');
     skipped.forEach(function (s) { lines.push('  ' + s); });
   }
-  lines.push('');
-  lines.push('⚠ Shown ONCE and stored nowhere — copy this log into the local credentials txt');
-  lines.push('  now, hand each person only their own line, then clear this from the log.');
   return report(lines.join('\n'));
 }
 
-// A display name derived from an address, when the address is a person's:
-// "first.last" → "First Last". Role addresses ("purchase@") and bare names
-// ("ravi@") have no derivable full name and stay BLANK rather than being guessed
-// at — the admin can set any of them in User Access. Cosmetic only: nothing in the
-// app authorises on a name.
 function displayNameFor(email) {
   var local = String(email).split('@')[0];
   if (local.indexOf('.') < 0) return '';
@@ -10852,32 +10404,24 @@ function displayNameFor(email) {
 }
 
 
-// Ensure the admin has a usable account. If the record is missing it is created
-// with a temporary password (returned ONCE — copy it out of the execution log); if
-// it exists, its password is left alone and only the flags are normalised so the
-// admin isn't forced through the first-login change.
+// Ensure the admin has a passwordless account. If the record is missing it is
+// created through createUserRow; if it exists, only its status is ensured active.
 function bootstrapAdmin() {
   var email = (CONFIG.ADMIN_EMAILS[0] || '').toLowerCase().trim();
   if (!email) return report('No CONFIG.ADMIN_EMAILS configured.');
   if (findUser(email)) {
     return report(withRowLockOrThrow(function () {
-      // readJsonLocked, NOT findUser: findUser reads through the memoised readJson,
-      // and that copy may predate the lock. Writing it back would undo a password
-      // reset or a disable that landed in between — the whole reason the read has
-      // to be inside the lock.
       var users = readJsonLocked('users.json') || {};
       var rec = users[usersKey(email)];
       if (!rec) return 'Admin ' + email + ' vanished mid-run.';
-      rec.mustChange = '';
-      rec.status     = 'active';
+      rec.status = 'active';
       users[usersKey(email)] = rec;
       writeJsonLocked('users.json', users);
-      return 'Admin ' + email + ' already exists — flags normalised, existing password untouched.';
+      return 'Admin ' + email + ' already exists - ensured active.';
     }));
   }
-  var pw = createUserRow(email, 'Monish Raza', 'bootstrap');
-  return report('Created admin ' + email + '.\nTEMPORARY PASSWORD: ' + pw +
-         '\nSign in with it, set your own password, and delete this log line afterwards.');
+  createUserRow(email, 'Monish Raza', 'bootstrap');
+  return report('Created admin ' + email + '. They sign in with their email and a 6-digit code - there is no password.');
 }
 
 // Delete long-expired session records. Safe anytime; nothing calls it automatically

@@ -264,7 +264,7 @@ ok('...which is the opposite of t(), and that is the point of having both',
 // The landing page's own two buttons, and the four view titles: every label app.js writes
 // by hand on a screen a reader sees BEFORE signing in. A hard-coded English literal here
 // is invisible in testing and obvious the moment the picker is switched.
-const handWritten = ['auth.continue', 'auth.signIn', 'auth.sending', 'auth.signingIn'];
+const handWritten = ['auth.continue', 'auth.sending'];
 ok('the sign-in buttons\' four labels are asked for through the table, not written by hand',
   handWritten.every(k => appJs.includes(`'${k}'`)) &&
   !/signBtn\.textContent = pwMode \? 'Sign in' : 'Continue'/.test(appJs) &&
@@ -312,7 +312,7 @@ const fake = (attrs) => {
 };
 const textEl  = fake({ 'data-i18n': 'list.title' });
 const noKeyEl = fake({ 'data-i18n': 'nope.nope' });
-const ariaEl  = fake({ 'data-i18n-aria': 'auth.showPassword' });
+const ariaEl  = fake({ 'data-i18n-aria': 'auth.continue' });
 const slotEl  = fake({ 'data-i18n': 'section.close', 'data-i18n-var-letter': 'E' });
 const holder = { textEl, noKeyEl, ariaEl, slotEl };
 const dom = {
@@ -326,7 +326,7 @@ D.I18N.applyStatic();
 ok('applyStatic fills an element whose key it holds', textEl.textContent === 'IRs', textEl.textContent);
 ok('...and LEAVES ALONE one whose key it does not, so the markup\'s own English stands',
   noKeyEl.textContent === null, noKeyEl.textContent);
-ok('it fills an aria-label as readily as text', ariaEl.getAttribute('aria-label') === 'Show password');
+ok('it fills an aria-label as readily as text', ariaEl.getAttribute('aria-label') === 'Continue');
 ok('it fills {slots} from data-i18n-var-*, so one string covers six buttons',
   slotEl.textContent === 'Mark Section E completed', slotEl.textContent);
 // A translation is data a translator writes. Writing it as markup would let a
@@ -442,12 +442,14 @@ ok('...and the section letter stays Latin, because the tab above the button says
     .every(([key, L]) => String(hi['section.' + key]).includes(L)),
   [['b', 'A'], ['c', 'B'], ['d', 'C'], ['cost', 'D'], ['e', 'E'], ['f', 'F'], ['g', 'G']]
     .filter(([key, L]) => !String(hi['section.' + key]).includes(L)));
-// The desk's address, in the two sentences that carry it. It reaches a reader ONLY
-// through this table (app.js is asserted free of it), so a translation that dropped it
-// would leave a person with an instruction and no address.
-ok('the desk\'s address survives in both Hindi sentences that carry it',
-  (hi['cust.unregistered'].match(/customer\.relations@indrones\.com/g) || []).length === 1 &&
-  (hi['cust.tempPasswordNoCode'].match(/customer\.relations@indrones\.com/g) || []).length === 1);
+// The desk's address reaches a reader ONLY through this table (app.js is asserted
+// free of it), so a translation that dropped it would leave a person with an
+// instruction and no address.
+ok('the desk\'s address survives in the Hindi sentence that carries it',
+  (hi['cust.unregistered'].match(/customer\.relations@indrones\.com/g) || []).length === 1);
+ok('and the retired password strings are gone from both tables',
+  !('cust.tempPasswordNoCode' in hi) && !('cust.tempPasswordNoCode' in STRINGS) &&
+  !('auth.usePassword' in hi) && !('auth.usePassword' in STRINGS));
 // The menu row it names is a literal in app.js and is not translated, so the instruction
 // has to quote the English.
 ok('the unlock guidance still quotes the menu row by its real, English label',

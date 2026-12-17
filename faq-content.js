@@ -43,7 +43,7 @@ window.FAQ_CONTENT = {
     },
     {
       "id": "passwords",
-      "title": "Codes & passwords"
+      "title": "Sign-in codes"
     },
     {
       "id": "finding",
@@ -97,7 +97,7 @@ window.FAQ_CONTENT = {
           "blocks": [
             {
               "t": "p",
-              "html": "You sign in with the temporary password you were given, and the app asks you to\nset a password of your own before it lets you any further. Until you do, the\napp is presentation only — it holds no session for you and there is nothing\nbehind that screen to reach."
+              "html": "You enter the email address your administrator set up for you and press\nContinue. We email you a 6-digit sign-in code; type it and you are in. There is\nno password to choose or remember."
             }
           ]
         },
@@ -106,7 +106,7 @@ window.FAQ_CONTENT = {
           "blocks": [
             {
               "t": "p",
-              "html": "No. Day to day you give your email address, the app emails you a six-digit code,\nand you type that. The password door is still there if you would rather use it."
+              "html": "No. Every sign-in uses your email address and a six-digit code we email you.\nThere is no password at all."
             }
           ]
         },
@@ -132,7 +132,7 @@ window.FAQ_CONTENT = {
     },
     {
       "id": "passwords",
-      "title": "Codes & passwords",
+      "title": "Sign-in codes",
       "items": [
         {
           "q": "How long does the emailed code last?",
@@ -160,15 +160,6 @@ window.FAQ_CONTENT = {
             {
               "t": "p",
               "html": "The code burns itself out after five wrong attempts, whatever time is left on it.\nRequest a new one. Repeated wrong attempts also lock that email's door for\nfifteen minutes — if you are certain the code is right and it still refuses, wait\na quarter of an hour rather than trying again and again."
-            }
-          ]
-        },
-        {
-          "q": "I have forgotten my password.",
-          "blocks": [
-            {
-              "t": "p",
-              "html": "Use the reset link on the sign-in screen. If you normally sign in with a code\ninstead, you can simply keep doing that — the password is an optional door, not\nthe front one."
             }
           ]
         },

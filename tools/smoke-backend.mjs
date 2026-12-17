@@ -197,7 +197,8 @@ r.ok('...and read/send/write happen under the script lock',
 r.ok('the session is one working day, 8h30m', /SESSION_HOURS:\s*8\.5\b/.test(code), (code.match(/SESSION_HOURS:[^\n]*/) || [''])[0]);
 r.ok('the session does NOT slide on use — an absolute expiry',
   !/SESSION_SLIDE_HOURS/.test(code) && !/lastSeenAt/.test(code));
-r.ok('temporary passwords expire', /TEMP_PW_TTL_DAYS:\s*\d+/.test(code), (code.match(/TEMP_PW_TTL_DAYS:[^\n]*/) || [''])[0]);
+r.ok('no temporary-password TTL survives - accounts are passwordless',
+  !/TEMP_PW_TTL_DAYS|tempPasswordExpired|isTempPasswordAccount/.test(code));
 
 r.head('exactly one admin');
 const admins = (code.match(/ADMIN_EMAILS:\s*\[([^\]]*)\]/) || [])[1] || '';
@@ -307,7 +308,7 @@ r.ok('no captcha image is generated', !/createCaptcha|svgChallenge|captchaAnswer
 // to the caller — the response is the same whether or not the account exists.
 // resendLoginCode is an INTERNAL helper: it hands the live digits back to its caller,
 // which mails them. What must never happen is a CLIENT-facing response carrying them.
-const authReplies = ['forgotPassword', 'resetPassword', 'passwordlessLogin', 'doLoginPassword'];
+const authReplies = ['passwordlessLogin', 'doLoginPassword'];
 const leakingReply = authReplies
   .map(name => fnBody(name))
   .find(body => /return\s*\{[^}]*\bcode\b\s*:/.test(body)) || '';
@@ -375,15 +376,18 @@ r.head('the new actions are dispatched');
 // the `googleIdExchange` pre-auth entry was added. If a name reports absent again,
 // check this number before you go looking for a missing line.
 const dispatchers = [code.slice(doPostAt, doPostAt + 5200), code.slice(doGetAt, doGetAt + 5200)].join('\n');
-['ping', 'sessionCheck', 'login', 'logout', 'changePassword', 'forgotPassword',
- 'resetPassword', 'getMyAccess', 'getMyCustomer', 'listUsers', 'listTeam',
+['ping', 'sessionCheck', 'login', 'logout',
+ 'getMyAccess', 'getMyCustomer', 'listUsers', 'listTeam',
  'createUser', 'bulkCreateUsers', 'inviteCustomer', 'setCustomerCompany',
- 'resetUserPassword', 'setUserStatus', 'saveDepartment', 'deleteDepartment',
+ 'setUserStatus', 'saveDepartment', 'deleteDepartment',
  'setUserDepartments', 'purgeUsers', 'googleExchange', 'googleIdExchange', 'deviceUnlock',
  'deviceRegister', 'deviceRevoke']
   .forEach(a => r.ok('"' + a + '" is dispatched',
     new RegExp('\\b' + a + '\\s*:').test(dispatchers),
     (dispatchers.match(new RegExp('.{0,30}\\b' + a + '\\s*:')) || ['absent'])[0]));
+['changePassword', 'forgotPassword', 'resetPassword', 'resetUserPassword']
+  .forEach(a => r.ok('"' + a + '" is NOT dispatched - password lifecycle retired',
+    !new RegExp('\\b' + a + '\\s*:').test(dispatchers)));
 
 // ── The team roster ────────────────────────────────────────────────────────────
 // `listTeam` exists so the Allot panel's "Assigned to" picker can offer the real
@@ -641,85 +645,28 @@ r.ok('the locked intake keys are still stripped from a sec-a payload',
 r.ok('a_crmOwner and a_contactPhone are NOT stripped (CRM owns them)',
   !/'a_crmOwner'/.test(sv) && !/'a_contactPhone'/.test(sv));
 
-// ── The forced password change ────────────────────────────────────────────────
-r.head('a temporary password cannot become a session');
+// ── The email-code door is the only credential ───────────────────────────────
+r.head('sign-in is passwordless: the emailed code is the only credential');
 const dlp = fnBody('doLoginPassword');
-r.ok('doLoginPassword exists', dlp.length > 200, dlp.length);
-r.ok('it returns mustChangePassword', /mustChangePassword/.test(dlp));
-// Delegated, not inlined: the clock lives in one helper so both doors that accept
-// a temp password (login and changePassword) cannot drift apart. The helper
-// itself is asserted in the block below.
-r.ok('it checks the temp-password expiry via the shared helper',
-  /tempPasswordExpired\(/.test(dlp) && /isTempPasswordAccount\(/.test(dlp));
-r.ok('it checks the disabled status', /disabled/i.test(dlp));
-// The whole security argument for the forced change: no token on that path.
-// Isolate the must-change return statement and assert it carries no token.
-const mcReturns = dlp.split('\n').filter(l => /mustChangePassword/.test(l) && /return/.test(l));
-r.ok('a must-change return exists', mcReturns.length > 0, mcReturns);
-r.ok('and it carries NO sessionToken',
-  mcReturns.every(l => !/sessionToken/.test(l)), mcReturns);
-// The branch must return BEFORE any mint — that ordering is the whole security
-// argument. (It cannot be "no mintSession anywhere", because the normal path
-// below it does mint.)
-const mcAt = dlp.indexOf('mustChangePassword: true');
-r.ok('the must-change branch returns before any session is minted',
-  mcAt > 0 && mcAt < dlp.indexOf('mintSession'),
-  { mustChangeAt: mcAt, mintAt: dlp.indexOf('mintSession') });
-
-r.head('changePassword is as guarded as login');
-const cp = fnBody('changePassword');
-r.ok('it re-verifies the current password', /hashPassword/.test(cp));
-r.ok('it shares the login attempt limiter', /recordFailedLogin|clearFailedLogin/.test(cp));
-r.ok('it refuses a disabled account', /disabled/i.test(cp));
-// The flag is cleared as one key of the account record. There is no positional
-// block any more — the record IS the row, so the identity fields (createdAt,
-// createdBy) are carried over by not being touched.
-r.ok('it clears the flag as a key of the same account record',
-  /rec\.mustChange\s*=\s*''/.test(cp), (cp.match(/[^\n]*mustChange[^\n]*/) || [''])[0]);
-r.ok('and it re-reads the record INSIDE the lock, so a concurrent change cannot be clobbered',
-  cp.indexOf('readJsonLocked(\'users.json\')') > -1 &&
-  cp.indexOf('withRowLockOrThrow') < cp.indexOf('readJsonLocked(\'users.json\')'),
-  { lock: cp.indexOf('withRowLockOrThrow'), read: cp.indexOf("readJsonLocked('users.json')") });
-r.ok('it revokes before minting', cp.indexOf('revokeAllSessions') < cp.indexOf('mintSession') ||
-  cp.indexOf('revokeSessionsForIn') < cp.indexOf('mintSession'),
-  { revoke: Math.max(cp.indexOf('revokeAllSessions'), cp.indexOf('revokeSessionsForIn')),
-    mint: cp.indexOf('mintSession') });
-r.ok('the revoke and the password write share ONE lock',
-  /writeJsonLocked\('users\.json'[\s\S]{0,700}revokeSessionsForIn/.test(cp),
-  (cp.match(/[^\n]*revokeSessionsForIn[^\n]*/) || [''])[0]);
-r.ok('it never writes a literal status, so a disabled account stays disabled',
-  !/status\s*=\s*'active'/.test(cp), (cp.match(/[^\n]*status\s*=[^\n]*/) || [''])[0]);
-r.ok('it tells the client the flag is cleared',
-  /mustChangePassword:\s*false/.test(cp), (cp.match(/mustChangePassword:[^,]*/) || [''])[0]);
-
-r.head('a temporary password stops working on a clock — on BOTH doors that take it');
-// The TTL originally lived only in doLoginPassword. changePassword is
-// unauthenticated and accepts the same credential, so an expired temp password
-// could be POSTed straight to it: it verified the hash and minted a full session.
-// The expiry closed the front door and left the side door open.
-const ttl = fnBody('tempPasswordExpired');
-r.ok('the expiry is one named helper', ttl.length > 100, ttl.length);
-r.ok('it uses TEMP_PW_TTL_DAYS', /TEMP_PW_TTL_DAYS/.test(ttl),
-  (ttl.match(/TEMP_PW_TTL_DAYS[^\n]*/) || [''])[0]);
-r.ok('an unstamped temp password is treated as non-expiring, not as expired',
-  /if \(!issued\) return null/.test(ttl), (ttl.match(/if \(!issued\)[^\n]*/) || [''])[0]);
-r.ok('an unreadable stamp is treated as non-expiring too',
-  /if \(!at\) return null/.test(ttl), (ttl.match(/if \(!at\)[^\n]*/) || [''])[0]);
-// The epoch-milliseconds decision, asserted where it bites: a stored DISPLAY
-// string would make `ageDays` NaN and never expire anything — and the same shape
-// in lookupSession would accept an expired session.
-r.ok('the age is computed through asDate, not by trusting the stored type',
-  /asDate\(issued\)/.test(ttl), (ttl.match(/[^\n]*asDate\(issued\)[^\n]*/) || [''])[0]);
-const tmpFlag = fnBody('isTempPasswordAccount');
-r.ok('the must-change flag is read in one place too',
-  /userField\(u, 'mustChange'\)/.test(tmpFlag), tmpFlag.slice(0, 160));
-r.ok('doLoginPassword enforces it', /tempPasswordExpired\(/.test(dlp));
-r.ok('changePassword enforces it', /tempPasswordExpired\(/.test(cp));
-r.ok('...before it mints anything, so no session escapes the check',
-  cp.indexOf('tempPasswordExpired') >= 0 && cp.indexOf('tempPasswordExpired') < cp.indexOf('mintSession'),
-  { check: cp.indexOf('tempPasswordExpired'), mint: cp.indexOf('mintSession') });
-r.ok('neither door tells an attacker which address exists',
-  !/No account found/.test(cp), (cp.match(/No account found[^\n]*/) || [''])[0]);
+const pl = fnBody('passwordlessLogin');
+r.ok('doLoginPassword exists', dlp.length > 100, dlp.length);
+r.ok('doLoginPassword never reads or verifies a password',
+  !/params\.password/.test(dlp) &&
+  !/hashPassword|verifyPassword|tempPasswordExpired|isTempPasswordAccount|mustChangePassword/.test(dlp),
+  (dlp.match(/[^\n]*password[^\n]*/i) || [''])[0]);
+r.ok('it ignores any password field and delegates to passwordlessLogin',
+  /passwordlessLogin\(email, supplied, params\.device, params\.version, params\.resend, params\.persistent\)/.test(dlp));
+r.ok('passwordlessLogin exists', pl.length > 400, pl.length);
+r.ok('it checks the disabled status', /disabled/i.test(pl));
+r.ok('stage 1 without a code is its own branch before any verification',
+  pl.indexOf('if (!suppliedCode)') > -1 && pl.indexOf('if (!suppliedCode)') < pl.lastIndexOf('loginOtpStep('));
+r.ok('the session is minted only after the code verifies',
+  pl.lastIndexOf('loginOtpStep(') > -1 && pl.indexOf('var token = mintSession') > pl.lastIndexOf('loginOtpStep('));
+r.ok('an unknown or disabled email gets the same generic stage-1 answer',
+  /PWLESS_GENERIC_STAGE1/.test(pl) && /if \(!u \|\| userField\(u, 'status'\)\.toLowerCase\(\) === 'disabled'\)/.test(pl));
+r.ok('the retired password lifecycle helpers are gone from backend.gs',
+  !/function\s+(changePassword|forgotPassword|resetPassword|resetUserPassword|hashPassword|tempPasswordExpired|isTempPasswordAccount)\b/.test(code) &&
+  !/TEMP_PW_TTL_DAYS/.test(code));
 
 // ── Mail and sessions ─────────────────────────────────────────────────────────
 r.head('mail uses the already-granted scope');
@@ -855,17 +802,10 @@ r.ok('a malformed labels blob degrades to the ids instead of failing the restore
   /try \{ labels = JSON\.parse\(params\.labels \|\| '\{\}'\) \|\| \{\}; \} catch/.test(code),
   (code.match(/[^\n]*params\.labels[^\n]*/) || [''])[0]);
 
-r.head('forgotPassword cannot be used to enumerate');
-const fp = fnBody('forgotPassword');
-r.ok('the response is generic and identical either way',
-  /generic/.test(fp) && (fp.match(/generic/g) || []).length >= 2,
-  (fp.match(/generic/g) || []).length);
-r.ok('it delegates the throttle to the shared issuer', /issueAuthCode\(email, 'reset'/.test(fp),
-  (fp.match(/[^\n]*issueAuthCode[^\n]*/) || [''])[0]);
-r.ok('it never reveals a failure', /catch/.test(fp));
-r.ok('it sends through sendAuthMail', /sendAuthMail/.test(fp));
-r.ok('and the send is outside the lock, so mail never holds the store',
-  !/withRowLockOrThrow/.test(fp));
+r.head('no password-recovery endpoint survives');
+['forgotPassword', 'resetPassword', 'resetUserPassword', 'changePassword'].forEach(name => {
+  r.ok(name + ' is not defined in backend.gs', !new RegExp('function\\s+' + name + '\\b').test(code));
+});
 
 // ── the shared emailed-code machinery ────────────────────────────────────────
 // forgotPassword and the sign-in OTP were carrying two copies of the same
@@ -905,8 +845,9 @@ const rci = fnBody('redeemCodeIn');
 r.ok('redeemCodeIn is the ONE redeem, and is lock-FREE by design',
   rci.length > 200 && !/withRowLock/.test(rci),
   (rci.match(/[^\n]*withRowLock[^\n]*/) || [''])[0] || 'lock-free');
-r.ok('...because resetPassword calls it inside a wider lock — nesting deadlocks',
-  /redeemCodeIn\(entries, email, 'reset'/.test(fnBody('resetPassword')));
+r.ok('...and verifyAuthCode is the ONLY caller, from inside its own lock',
+  (code.match(/redeemCodeIn\(/g) || []).length === 2 &&
+  /redeemCodeIn\(entries, email, purpose, code, consume\)/.test(fnBody('verifyAuthCode')));
 r.ok('it caps guessing', /CODE_MAX_ATTEMPTS/.test(rci), (rci.match(/[^\n]*CODE_MAX_ATTEMPTS[^\n]*/) || [''])[0]);
 r.ok('it burns the code on the last wrong guess',
   /found\.used = true[\s\S]{0,400}Too many wrong codes/.test(rci),
@@ -918,33 +859,17 @@ r.ok('consume is the caller\'s choice — a sign-in code is NOT spent by signing
   /if \(consume\) found\.used = true/.test(rci) &&
   /verifyAuthCode\(email, 'login', code, false\)/.test(src),
   (src.match(/[^\n]*'login', code, false[^\n]*/) || [''])[0]);
-r.ok('...while a RESET code IS spent by the reset it performs',
-  /redeemCodeIn\(entries, email, 'reset', code, true\)/.test(fnBody('resetPassword')));
+r.ok('...and a CONSUMING caller does spend it',
+  /if \(consume\) found\.used = true/.test(rci));
 
 const vac = fnBody('verifyAuthCode');
 r.ok('verifyAuthCode wraps it in its own lock for callers that have none',
   /withRowLockOrThrow/.test(vac) && /redeemCodeIn/.test(vac));
 
-r.head('resetPassword');
-const rp = fnBody('resetPassword');
-r.ok('resetPassword exists', rp.length > 200, rp.length);
-r.ok('resetPassword returns NO token', !/sessionToken/.test(rp));
-r.ok('resetPassword revokes every session', /revokeSessionsForIn\(sess, email\)/.test(rp));
-r.ok('it persists the consume, so the code is spent by the reset',
-  /saveCodes\(\)/.test(rp), (rp.match(/[^\n]*saveCodes\(\)[^\n]*/) || [''])[0]);
-r.ok('the whole redeem is ONE lock — code, password and sessions together',
-  /withRowLockOrThrow\(function[\s\S]{0,200}readJsonLocked\('codes\.json'\)/.test(rp) &&
-  /revokeSessionsForIn\(sess, email\)/.test(rp),
-  (rp.match(/[^\n]*withRowLockOrThrow[^\n]*/) || [''])[0]);
-// A reset may not change whether an account is enabled. It originally wrote the
-// literal 'active' into the Status column, so resetting the password of a
-// deliberately disabled account silently re-enabled it — an admin action leaking
-// authority into a user-facing flow.
-r.ok('resetPassword PRESERVES Status instead of forcing it active',
-  /userField\(rec, 'status'\)/.test(rp) && !/status\s*=\s*'active'/.test(rp),
-  (rp.match(/[^\n]*status[^\n]*/) || [''])[0] || 'literal active restored');
-r.ok('and refuses a disabled account outright', /disabled/i.test(rp),
-  (rp.match(/[^\n]*disabled[^\n]*/i) || [''])[0]);
+r.head('the retired password endpoints have no bodies left');
+['resetPassword', 'forgotPassword', 'resetUserPassword', 'changePassword'].forEach(name => {
+  r.ok(name + ' has no body left', fnBody(name).length === 0, fnBody(name).slice(0, 80));
+});
 
 r.head('sessions');
 const ls = fnBody('lookupSession');
@@ -989,7 +914,7 @@ r.ok('requireAuth documents the throw rather than swallowing it',
 
 r.head('user provisioning is admin-only');
 ['createUser', 'bulkCreateUsers', 'inviteCustomer', 'setCustomerCompany',
- 'resetUserPassword', 'setUserStatus',
+ 'setUserStatus',
  'saveDepartment', 'deleteDepartment', 'setUserDepartments', 'purgeUsers', 'listUsers']
   .forEach(fn => {
     const body = fnBody(fn);
@@ -1094,12 +1019,11 @@ r.ok('mintSession uses it, so a lock failure can never be mistaken for a token',
 r.head('every store mutation is inside a lock, and reads into it');
 // The read snapshot must be INSIDE the lock or the lock buys nothing: a read taken
 // before it would be merged over whatever landed in between.
-// forgotPassword is deliberately absent: it no longer touches the store itself,
-// it delegates both the throttle and the write to issueAuthCode (asserted above).
+// the retired password endpoints are absent: they no longer exist to take a lock.
 const LOCKED = ['saveSection', 'mintSession', 'doLogout', 'revokeAllSessions', 'pruneSessions',
-  'recordFailedLogin', 'clearFailedLogin', 'changePassword', 'resetPassword',
+  'recordFailedLogin', 'clearFailedLogin',
   'issueAuthCode', 'verifyAuthCode',
-  'createUserRow', 'resetUserPassword', 'setUserStatus',
+  'createUserRow', 'setUserStatus',
   'inviteCustomer', 'setCustomerCompany',
   'saveDepartment', 'deleteDepartment', 'setUserDepartments', 'purgeUsers',
   'seedDepartments', 'seedMemberships', 'maintenancePruneAuditLog',
@@ -1159,11 +1083,12 @@ r.ok('the roster is the union of SEED_MEMBERSHIPS, not a second copy of it',
   (sa.match(/[^\n]*@indrones[^\n]*/) || ['no hardcoded address — correct'])[0]);
 r.ok('and it iterates SEED_GRANTS for a deterministic order, so two runs report alike',
   /Object\.keys\(SEED_GRANTS\)/.test(sa) && /\.sort\(\)/.test(sa));
-// The plaintext password must not reach the store or any file — only the log.
-r.ok('the temp passwords are printed, and the report says they are shown once',
-  /report\(/.test(sa) && /Shown ONCE/.test(src) && /stored nowhere/.test(src));
-r.ok('and the report tells the operator to copy it to the local credentials txt',
-  /local credentials txt/.test(sa));
+// The handover is passwordless: there is no secret to copy out of the log.
+r.ok('the report says the accounts are passwordless and how they sign in',
+  /report\(/.test(sa) && /passwordless account\(s\)/.test(sa) && /6-digit code/.test(sa),
+  (sa.match(/[^\n]*passwordless[^\n]*/) || [''])[0]);
+r.ok('and it prints no temporary password and names no credentials file',
+  !/TEMPORARY PASSWORD|tempPassword|local credentials txt|Shown ONCE/i.test(sa));
 // A derived display name must not become a guess. "ravi@"/"purchase@" have no full
 // name in them, so they stay blank rather than being invented.
 r.ok('displayNameFor invents nothing for an address with no dot in it',
@@ -2621,9 +2546,8 @@ r.ok('unlock refuses a token that belongs to another email or is revoked',
   /rec\.revokedAt \|\| usersKey\(rec\.email\) !== email/.test(duBody),
   (duBody.match(/[^\n]*rec\.revokedAt[^\n]*/) || ['absent'])[0]);
 r.ok('and mintSession comes strictly after the account gates, never before',
-  duBody.indexOf('disabled') < mintDeviceAt && mintDeviceAt > 0 &&
-  duBody.indexOf('isTempPasswordAccount') < mintDeviceAt,
-  { disabled: duBody.indexOf('disabled'), temp: duBody.indexOf('isTempPasswordAccount'), mint: mintDeviceAt });
+  duBody.indexOf('disabled') > -1 && duBody.indexOf('disabled') < mintDeviceAt && mintDeviceAt > 0,
+  { disabled: duBody.indexOf('disabled'), mint: mintDeviceAt });
 r.ok('deviceRegister is authed: the email is the verified one, never the body',
   /devices\[[^\]]+\]\s*=\s*\{ email: email,/.test(drBody) ||
   /store\.devices\[token\] = \{ email: email,/.test(drBody),
@@ -2657,19 +2581,16 @@ r.ok('...but a browser sign-in leaves an installed-app token alive',
 r.ok('...and a persistent app token stores its 100-year lifetime',
   /persistent: persistent/.test(msBody) && /SESSION_HOURS_MOBILE/.test(msBody));
 
-// Every door forwards the flag, so a new hire's first password change, a phone
-// quick-unlock and the Google door all mint the same long-lived app session.
+// Every door forwards the flag, so the code sign-in, a phone quick-unlock and
+// the Google doors all mint the same long-lived app session.
 r.head('every door forwards the mobile-persistent flag');
-r.ok('the password door forwards it',
-  /mintSession\(email, params\.persistent\)/.test(fnBody('doLoginPassword')));
+r.ok('the code sign-in forwards it into passwordlessLogin',
+  /passwordlessLogin\([^)]*params\.persistent\)/.test(fnBody('doLoginPassword')));
 r.ok('device unlock forwards it',
   /mintSession\(email, params\.persistent\)/.test(fnBody('doDeviceUnlock')));
-r.ok('changePassword forwards it',
-  /mintSession\(email, params\.persistent\)/.test(fnBody('changePassword')));
-r.ok('passwordless takes and forwards it',
+r.ok('passwordlessLogin takes and forwards it',
   /function passwordlessLogin\(email, suppliedCode, device, version, wantResend, persistent\)/.test(src) &&
-  /mintSession\(email, persistent\)/.test(fnBody('passwordlessLogin')) &&
-  /passwordlessLogin\([^)]*params\.persistent\)/.test(fnBody('doLoginPassword')));
+  /mintSession\(email, persistent\)/.test(fnBody('passwordlessLogin')));
 r.ok('the Google exchange forwards it into mintGoogleSession',
   /function mintGoogleSession\(email, device, version, persistent\)/.test(src) &&
   /mintGoogleSession\(res\.email, params\.device, params\.version, params\.persistent\)/.test(fnBody('doGoogleExchange')));
@@ -2678,10 +2599,10 @@ r.ok('prune drops a revoked token after the 7-day tombstone window',
 r.ok('and there is still no lastSeenAt — the expiry stays absolute',
   !/lastSeenAt/.test(msBody));
 
-// Every credential-retiring path revokes the devices too — a password change
-// must not leave a stolen phone with its quick unlock.
-r.head('every password path revokes the devices as well as the sessions');
-['changePassword', 'resetPassword', 'revokeAllSessions'].forEach(fn => {
+// The revoke-all path retires the devices too, so a sign-out or admin revoke
+// does not leave a stolen phone with its quick unlock.
+r.head('the revoke-all path revokes the devices as well as the sessions');
+['revokeAllSessions'].forEach(fn => {
   const b = fnBody(fn);
   r.ok(fn + ' revokes the account\'s devices',
     /revokeDevicesForIn\(devs, email\)/.test(b) && /writeJsonLocked\('devices\.json', devs\)/.test(b),
@@ -2902,17 +2823,15 @@ r.ok('report() is called for the refusal paths too, not just the happy path',
   /No audit\/ folder — nothing to prune/.test(fnBody('maintenancePruneAuditLog')),
   'a swallowed "no admin email configured" is the message that matters most');
 
-r.head('the admin bootstrap does not silently reuse an unknown password');
-// If the record is missing it CREATES one and prints a one-time temporary password
-// — the only place that password exists, so the log line is the delivery mechanism.
+r.head('the admin bootstrap creates a passwordless account, never a temporary password');
 const ba = fnBody('bootstrapAdmin');
-r.ok('it prints the temporary password to the log',
-  /TEMPORARY PASSWORD:/.test(ba), (ba.match(/[^\n]*TEMPORARY PASSWORD[^\n]*/) || [''])[0]);
-r.ok('and says to delete that log line afterwards',
-  /delete this log line/.test(ba), (ba.match(/[^\n]*log line[^\n]*/) || [''])[0]);
-r.ok('an existing admin keeps its password — only the flags are normalised',
-  /existing password untouched/.test(ba) && /rec\.mustChange\s*=\s*''/.test(ba),
-  (ba.match(/[^\n]*untouched[^\n]*/) || [''])[0]);
+r.ok('it creates the admin through createUserRow', /createUserRow\(/.test(ba));
+r.ok('and says the admin signs in with an emailed code - no password',
+  /6-digit code/.test(ba) && /no password/i.test(ba));
+r.ok('it prints no temporary password and leaves no log-line secret',
+  !/TEMPORARY PASSWORD|tempPassword|delete this log line/i.test(ba));
+r.ok('an existing admin is only ensured active - no password fields are touched',
+  /rec\.status = 'active'/.test(ba) && !/mustChange|hash|salt/.test(ba));
 r.ok('the normalising write is inside the lock',
   /withRowLockOrThrow/.test(ba));
 
@@ -3076,12 +2995,12 @@ r.head('every sign-in leaves a record, and nothing about that record can refuse 
 r.ok('a sign-in audit stream exists, named rather than inlined',
   /var SIGNIN_AUDIT_SUBJECT = 'signins';/.test(code), (code.match(/SIGNIN_AUDIT_SUBJECT = [^\n]*/) || [''])[0]);
 r.ok('the successful sign-in path writes it',
-  /appendAuditLinesLocked\(SIGNIN_AUDIT_SUBJECT/.test(fnBody('doLoginPassword')));
+  /appendAuditLinesLocked\(SIGNIN_AUDIT_SUBJECT/.test(fnBody('passwordlessLogin')));
 // `code` has its comments stripped, so this has to be structural: the audit write
 // must sit inside a try that OPENS after the previous catch (its own, not the
 // last-login stamp's) and CLOSES before the session is minted. Both halves matter —
 // sharing the stamp's try is the same as having no protection at all.
-const loginBody = fnBody('doLoginPassword');
+const loginBody = fnBody('passwordlessLogin');
 const auditAt = loginBody.indexOf('appendAuditLinesLocked(SIGNIN_AUDIT_SUBJECT');
 const mintAt = loginBody.indexOf('var token = mintSession');
 r.ok('the audit write sits in its OWN try, not the last-login stamp\'s',
@@ -3155,13 +3074,11 @@ r.ok('a non-domain address is refused against CONFIG.ALLOWED_DOMAIN',
 r.ok('an address with no account is refused — there is still no self-signup',
   /findUser\(email\)/.test(gdoor) && /No account found/.test(gdoor));
 r.ok('a disabled account is refused', /disabled/.test(gdoor));
-r.ok('a temp-password account is refused and sent to the password door',
-  /isTempPasswordAccount\(u\)/.test(gdoor) && /temporary password/i.test(gdoor));
-r.ok('...and it reuses tempPasswordExpired rather than inventing a second TTL',
-  /tempPasswordExpired\(u\)/.test(gdoor));
+r.ok('a legacy mustChange flag no longer refuses the Google door',
+  !/isTempPasswordAccount|tempPasswordExpired|mustChange/.test(gdoor));
 r.ok('...and every refusal precedes the admit, so no code escapes the ladder',
-  gdoor.indexOf('isTempPasswordAccount') < gdoor.lastIndexOf('return { email: email'),
-  { check: gdoor.indexOf('isTempPasswordAccount'), admit: gdoor.lastIndexOf('return { email: email') });
+  gdoor.indexOf('disabled') < gdoor.lastIndexOf('return { email: email'),
+  { check: gdoor.indexOf('disabled'), admit: gdoor.lastIndexOf('return { email: email') });
 // The counter belongs to the password door. Reading OR WRITING it here would give a
 // probe a way to lock a legitimate user out of their own recovery path — and
 // CLEARING it here would let someone wash away their own failed-password count by

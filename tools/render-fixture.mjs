@@ -410,7 +410,7 @@ console.log(`  door ${doorBlock.length} bytes`);
 const landingBlock = (() => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const start = html.indexOf('<div id="auth-container">');
-  const end = html.indexOf('<div id="password-change">');
+  const end = html.indexOf('<div id="app-container">');
   if (start === -1 || end === -1 || end < start) throw new Error('cannot slice the landing page out of index.html');
   // `display:none` is the shipped state; `flex` is what showAuth() sets on it.
   // The mark is referenced RELATIVELY in index.html and this page lives in the OS

@@ -682,8 +682,8 @@ ok('and NOT a filter that begins with a bare invert(1), which would turn the bra
 // exactly the failure the old form of this line could no longer see: it pinned the
 // treatment to a screen whose ground had moved out from under it. base.css carries the
 // whole argument above `#sso-wait`.
-ok('the sign-in handoff mark does NOT take the dark-screen silhouette, which is now white on white',
-  !/\.sso-wait-mark\s*\{[^}]*filter:\s*brightness\(0\)\s+invert\(1\)/.test(baseFlat),
+ok('the sign-in handoff mark takes the dark-screen silhouette on the new cool dark wait screen',
+  /\.sso-wait-mark\s*\{[^}]*filter:\s*brightness\(0\)\s+invert\(1\)/.test(baseFlat),
   (baseCss.match(/\.sso-wait-mark\s*\{[^}]*\}/) || ['none'])[0]);
 
 const manifest = JSON.parse(read('../manifest.json'));

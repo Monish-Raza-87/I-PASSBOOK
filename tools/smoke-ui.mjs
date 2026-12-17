@@ -1630,8 +1630,8 @@ r.ok('the mark is drawn from a height with width:auto — a square box squashes 
   /height: \d+px;/.test(waitMarkRule) && /width: auto;/.test(waitMarkRule), waitMarkRule);
 r.ok('...and no width: with a px value, which is the squash itself',
   !/width: \d+px;/.test(waitMarkRule));
-r.ok('...and it carries NO filter at all, because the ground under it is no longer black',
-  !/filter:/.test(waitMarkRule), waitMarkRule);
+r.ok('...and it takes the flat-white dark-ground silhouette, because the wait screen now wears the cool dark launch theme',
+  /filter: brightness\(0\) invert\(1\);/.test(waitMarkRule), waitMarkRule);
 // 3. REWRITTEN 2026-10-11, FROM TWO NAMED MARKS TO THREE. This pinned the literal
 //    two-selector list — `.brand-mark img` and `.landing-mark` — and the day a THIRD
 //    in-app mark arrived (`.ph-mark`, the big faded logo in the empty-detail panel) it
@@ -1648,9 +1648,14 @@ r.ok('...while every in-app mark keeps the dark-theme silhouette, which is still
   darkMarkRule || 'the dark-theme mark list is missing');
 r.ok('...and it sits on the splash\'s LAYER, so a real screen cannot paint underneath the handover',
   /#sso-wait \{[\s\S]*?z-index: var\(--z-splash\)/.test(baseSrc));
-r.ok('...and on the app\'s own ground rather than a #0b0b0b literal, so a light theme does not get a black interstitial',
-  /#sso-wait \{[\s\S]*?background: var\(--ind-ground\)/.test(baseSrc) &&
+r.ok('...and it wears the cool dark launch theme rather than the old app ground',
+  /#sso-wait \{[\s\S]*?#0b0d0c/.test(baseSrc) &&
+  /#sso-wait \{[\s\S]*?color: #f4f6f8/.test(baseSrc) &&
+  !/#sso-wait \{[\s\S]*?background: var\(--ind-ground\)/.test(baseSrc) &&
   !/#sso-wait \{[\s\S]*?background: #0b0b0b/.test(baseSrc));
+r.ok('...and its progress bar uses the launch yellow on cool glass',
+  /\.sso-wait-sweep \{[\s\S]*?background: #ffc400/.test(baseSrc) &&
+  /\.sso-wait-track \{[\s\S]*?border: 1px solid rgba\(233, 237, 242, \.16\)/.test(baseSrc));
 // The sweep's own rule, not the whole file: base.css has other `transition: width`
 // declarations (the legacy progress bar), and a global scan would be testing those.
 const sweepRule = (baseSrc.match(/\.sso-wait-sweep \{[\s\S]*?\n\}/) || [''])[0];

@@ -2160,6 +2160,12 @@ r.head('the IIRA header billboard greets by time and name, then welcomes');
     indexSrc.indexOf('id="iira-billboard"') > indexSrc.indexOf('id="header-title"') &&
     indexSrc.indexOf('id="iira-billboard"') < indexSrc.indexOf('class="header-actions"') &&
     /id="iira-billboard-text"/.test(indexSrc) && /id="iira-billboard-sr"[^>]*aria-live="polite"/.test(indexSrc));
+  r.ok('on standby it parks right of the title — left of the bell on desktop, left of the avatar on mobile with the title back',
+    /\.iira-billboard\.is-standby \{[^}]*margin-left:\s*auto/.test(baseCode) &&
+    /#workspace header:has\(\.iira-billboard\.is-standby\) #header-title/.test(baseCode) &&
+    /#workspace header:has\(\.iira-billboard\.is-standby\) \.header-actions \{ display: contents; \}/.test(baseCode) &&
+    /#workspace header:has\(\.iira-billboard\.is-standby\) \.iira-billboard \{[\s\S]*?order:\s*3/.test(baseCode) &&
+    /#workspace header:has\(\.iira-billboard\.is-standby\) #user-avatar \{ order:\s*4; \}/.test(baseCode));
   r.ok('it starts on entering the app and stops on sign-out, and types then slides',
     /function startIiraBillboard\(\)/.test(appCode) &&
     /startIiraBillboard\(\);/.test(appCode) &&

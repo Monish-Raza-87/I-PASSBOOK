@@ -2983,6 +2983,8 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   width: auto;
   max-width: none;
   height: auto;
+  margin-left: auto;
+  margin-right: 0;
   padding: 0;
   border: 0;
   background: none;
@@ -3008,7 +3010,25 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   }
   .iira-billboard-label { font-size: 8px; letter-spacing: .08em; }
   .iira-billboard-text { font-size: 9.5px; }
-  .iira-billboard.is-standby { flex: 0 0 auto; width: auto; }
+  /* On standby the billboard parks itself just left of the profile photo, and
+     the I-PASSBOOK header label returns on the left. The header-actions box is
+     dissolved for that state so the bell + avatar + IIRA can be ordered. */
+  #workspace header:has(.iira-billboard.is-standby) #header-title {
+    display: block;
+    flex: 1 1 auto;
+    max-width: none;
+    order: 1;
+  }
+  #workspace header:has(.iira-billboard.is-standby) .header-actions { display: contents; }
+  #workspace header:has(.iira-billboard.is-standby) #nudge-bell { order: 2; }
+  #workspace header:has(.iira-billboard.is-standby) .iira-billboard {
+    flex: 0 0 auto;
+    width: auto;
+    order: 3;
+    margin-left: 0;
+    margin-right: 0;
+  }
+  #workspace header:has(.iira-billboard.is-standby) #user-avatar { order: 4; }
 }
 @media (prefers-reduced-motion: reduce) {
   .iira-billboard.is-speaking .iira-billboard-wave i { animation: none; transform: scaleY(1); }

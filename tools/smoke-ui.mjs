@@ -1347,7 +1347,7 @@ r.ok('SSO_URL is its own deployment — empty (the off switch) or a /exec that i
 // ZERO Google calls — there is nothing to probe and nothing to fetch.
 r.ok('a plain load makes no Google call at all — the door is opened by a CLICK, not a probe',
   gPosts.length === 0, gPosts.map(p => p.url));
-r.ok('an EMPTY SSO_URL hides the legacy button; the divider stays for the quick-unlock pair',
+r.ok('an EMPTY SSO_URL hides the whole Google option, leaving OTP and the unlock option',
   (() => {
     const realSso = G.T.CONFIG.SSO_URL;
     const realGis = G.T.CONFIG.GOOGLE_CLIENT_ID;
@@ -1355,11 +1355,12 @@ r.ok('an EMPTY SSO_URL hides the legacy button; the divider stays for the quick-
     G.T.CONFIG.GOOGLE_CLIENT_ID = '';
     G.T.setAuthMode('email');
     const btnHidden = G.byId.get('auth-google-btn').style.display === 'none';
-    const dividerShown = G.byId.get('auth-or').style.display === '';
+    const optionHidden = G.byId.get('auth-google-option').style.display === 'none';
+    const unlockShown = G.byId.get('auth-quick').style.display === '';
     G.T.CONFIG.SSO_URL = realSso;
     G.T.CONFIG.GOOGLE_CLIENT_ID = realGis;
     G.T.setAuthMode('email');
-    return btnHidden && dividerShown;
+    return btnHidden && optionHidden && unlockShown;
   })());
 r.ok('...and a set SSO_URL is what reveals it, when GIS is not configured',
   (() => {
@@ -1369,7 +1370,7 @@ r.ok('...and a set SSO_URL is what reveals it, when GIS is not configured',
     G.T.CONFIG.SSO_URL = 'https://sso.example.invalid/exec';
     G.T.setAuthMode('email');
     const shown = G.byId.get('auth-google-btn').style.display === '' &&
-                  G.byId.get('auth-or').style.display === '';
+                  G.byId.get('auth-google-option').style.display === '';
     G.T.CONFIG.SSO_URL = realSso;
     G.T.CONFIG.GOOGLE_CLIENT_ID = realGis;
     G.T.setAuthMode('email');
@@ -1383,16 +1384,17 @@ r.ok('...but a configured GIS client takes the slot, and the legacy button gives
     const swapped = G.T.CONFIG.GOOGLE_CLIENT_ID !== '' &&
                     G.byId.get('auth-google-btn').style.display === 'none' &&
                     G.byId.get('auth-google-slot').style.display === '' &&
-                    G.byId.get('auth-or').style.display === '';
+                    G.byId.get('auth-google-option').style.display === '';
     G.T.CONFIG.SSO_URL = realSso;
     G.T.setAuthMode('email');
     return swapped;
   })());
-r.ok('...and the button is not merely hidden — its markup ships hidden',
+r.ok('...and the Google option and button are not merely hidden — their markup ships hidden',
+  /id="auth-google-option"[^>]*style="display:none"/.test(indexSrc) &&
   /id="auth-google-btn"[^>]*style="display:none"/.test(indexSrc),
-  (indexSrc.match(/.*auth-google-btn.*/) || [])[0]);
-r.ok('...and the separator with it, so there is no orphan "or" line',
-  /id="auth-or"[^>]*style="display:none"/.test(indexSrc));
+  (indexSrc.match(/.*auth-google-(?:option|btn).*/) || [])[0]);
+r.ok('...and the old "or" separator is gone from the markup too',
+  !/id="auth-or"/.test(indexSrc));
 r.ok('the door is never posted to — SSO_URL is only ever OPENED',
   !/action=googleSignIn/.test(appSrc) && !/SSO_URL[^\n]*postAuth/.test(appCode));
 
@@ -2101,7 +2103,7 @@ r.ok('...and the picked account\'s credential is posted to the new action',
   /postAuth\('googleIdExchange'/.test(appCode));
 r.ok('...while the old domain-scoped button stays as the unconfigured fallback',
   /function submitGoogleSignIn/.test(appCode) &&
-  /firstStep && !gisOn && !!CONFIG\.SSO_URL/.test(appCode));
+  /entry && !gisOn && !!CONFIG\.SSO_URL/.test(appCode));
 r.ok('...and the exchange is an auth call, so no session token is attached to it',
   /googleExchange\|googleIdExchange\|deviceUnlock/.test(appCode));
 r.ok('...and the slot is styled where the custom button used to sit',

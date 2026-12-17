@@ -825,7 +825,7 @@ head('the new sign-in path is present');
 // GONE in the head above, and `auth-login-code-*` no longer exists at all: the code moved
 // to a screen of its own, which is why the list now names that screen instead.
 ['auth-form', 'auth-email', 'auth-signin-btn',
- 'cust-form', 'cust-email', 'cust-signin-btn', 'auth-or', 'auth-quick',
+ 'cust-form', 'cust-email', 'cust-signin-btn', 'auth-otp-option', 'auth-google-option', 'auth-quick',
  'code-view', 'code-form', 'code-boxes', 'code-email', 'code-different',
  'code-resend-wrap', 'code-resend', 'code-resend-note',
  'lang-select', 'door-employee-toggle', 'door-customer-toggle']

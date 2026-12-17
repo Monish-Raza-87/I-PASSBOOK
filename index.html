@@ -562,55 +562,34 @@
                  and hidden until app.js has something transient to say in it ("Taking you
                  to Google…"), which is why it carries no i18n key. A permanent instruction
                  would be a fifth voice on a list that already says everything. -->
-            <h2 class="door-title" id="auth-title" data-i18n="auth.loginTitle">Log in to I-PASSBOOK</h2>
+            <h2 class="door-title" id="auth-title" data-i18n="auth.loginTitle">LOG IN TO I-PASSBOOK</h2>
             <p class="auth-hint" id="auth-hint-text" style="display:none" aria-live="polite"></p>
 
-            <input class="form-input" type="email" id="auth-email" placeholder="you@indrones.com" autocomplete="email" required data-i18n-placeholder="auth.email" />
-            <button type="submit" class="btn" id="auth-signin-btn" data-i18n="auth.continue">Continue</button>
+            <!-- THREE CLEAR DOORS, NUMBERED IN THE ORDER THE OWNER GAVE THEM:
+                 1. OTP (email + code), 2. Google, 3. fingerprint / passkey.
+                 No divider, no pattern option - the three labelled groups carry
+                 the hierarchy on their own. -->
+            <div class="auth-option" id="auth-otp-option">
+              <p class="auth-option-label" data-i18n="auth.optOtp">Option 1: OTP Based Login</p>
+              <input class="form-input" type="email" id="auth-email" placeholder="you@indrones.com" autocomplete="email" required data-i18n-placeholder="auth.email" />
+              <button type="submit" class="btn" id="auth-signin-btn" data-i18n="auth.continue">Continue</button>
+            </div>
 
-            <!-- SHIPS HIDDEN, and shown by app.js only when there is something under it.
-                 Both of the things below are hidden in this markup — the Google button
-                 until a second deployment exists, and the unlock pair until this device
-                 holds a registration — so with JS off there is nothing for this line to
-                 divide, and a lone "or" over an empty space is worse than no line. app.js
-                 reveals it for the alternatives block as a whole; see the note there. -->
-            <div class="auth-or" id="auth-or" style="display:none"><span data-i18n="auth.or">or</span></div>
+            <!-- Option 2: Google. The legacy domain-scoped button and the GIS slot
+                 are both owned by this option; setAuthMode hides the whole option
+                 when neither is configured. -->
+            <div class="auth-option" id="auth-google-option" style="display:none">
+              <p class="auth-option-label" data-i18n="auth.optGoogle">Option 2: Sign in With Google Authentication</p>
+              <button type="button" class="btn btn-secondary" id="auth-google-btn" style="display:none" data-i18n="auth.sso">Sign in with Google Authentication</button>
+              <div id="auth-google-slot" class="auth-google-slot" style="display:none"></div>
+            </div>
 
-            <!-- Shown only when a second deployment is configured (CONFIG.SSO_URL). It is
-                 a NAVIGATION, not a background call: it leaves the page for Google's own
-                 account picker and comes straight back with a one-time code. See app.js's
-                 GOOGLE SIGN-IN block — the owner asked for this to behave like the same
-                 button on vercel.com, in the SAME tab, and that is what it now does.
-
-                 ⚠ `.btn-secondary`, NOT a bare `.btn`, and the same for the two lock
-                 buttons below. A bare `.btn` on this screen takes industrial.css's accent
-                 rule, which exists so a door's ONE action reads as the door — and with four
-                 bare buttons stacked in one list there is no longer one action, there are
-                 four yellow buttons and a hierarchy of none. This is also what the page he
-                 pointed at actually does: vercel.com's own list is one filled "Continue
-                 with Email" over four neutral alternatives. The divider above them says the
-                 same thing in markup. -->
-            <button type="button" class="btn btn-secondary" id="auth-google-btn" style="display:none" data-i18n="auth.sso">Continue with Indrones’ official email</button>
-            <!-- Google Identity Services renders its own account-picker button here
-                 when CONFIG.GOOGLE_CLIENT_ID is set. It replaces the custom button
-                 above, which remains the fallback for the old domain-scoped door. -->
-            <div id="auth-google-slot" class="auth-google-slot" style="display:none"></div>
-
-            <!-- THE QUICK-UNLOCK PAIR, AND IT IS ALWAYS DRAWN.
-                 It used to be shown only on a device that already held a registered
-                 unlock, on the reasoning that a door opening onto nothing is worse than
-                 no door. The owner, 2026-10-08, overruled that with a better one: *"to
-                 the users who have not so far activated fingerprint/passkey and pattern
-                 method, it would still show it to them but when they try to click on it
-                 and use that method it would say to them that 'This login method
-                 activates after you enable it from your login.'"*
-                 A person who has never heard of the feature cannot miss it, and the
-                 sign-in screen is the only place they will ever look. So both buttons
-                 are always here; what changes is what a tap does, and the note below is
-                 what it does when the method is not on this device yet. -->
-            <div id="auth-quick" style="display:none">
+            <!-- Option 3: fingerprint / passkey quick unlock. Shown on every entry
+                 screen; a tap on a device without an enrolment explains how to add
+                 one. The old "Continue with pattern" option is gone from this list. -->
+            <div id="auth-quick" class="auth-option" style="display:none">
+              <p class="auth-option-label" data-i18n="auth.optPasskey">Option 3: Fingerprint / Passkey Based Login</p>
               <button type="button" class="btn btn-secondary" id="auth-unlock-btn" data-i18n="auth.unlock">Continue with fingerprint / passkey</button>
-              <button type="button" class="btn btn-secondary" id="auth-pattern-link" data-i18n="auth.usePattern">Continue with pattern</button>
               <!-- The explanation, IN THE PAGE rather than in a tooltip or a toast: it
                    is four steps long, and a toast that has gone before it is read is the
                    same as no explanation at all.
@@ -710,9 +689,7 @@
           </div>
 
           <form id="cust-form" autocomplete="on">
-            <p class="cust-welcome" data-i18n="cust.welcome">Welcome! This is I-PASSBOOK</p>
-            <p class="cust-tagline" data-i18n="cust.tagline">For everything related to Indrones’ after-sales</p>
-            <p class="cust-lead" data-i18n="cust.login">Log in to your I-PASSBOOK account.</p>
+            <h2 class="door-title" id="cust-title" data-i18n="auth.loginTitle">LOG IN TO I-PASSBOOK</h2>
 
             <input class="form-input" type="email" id="cust-email" placeholder="you@company.com" autocomplete="email" required data-i18n-placeholder="cust.email" />
             <!-- THE HELPER LINE, "in not so highlighted way". It is a real element under
@@ -730,7 +707,7 @@
                  registered has no other way to find the desk, and the sentence reads as
                  one thought. See the note on cust.unregistered in i18n.js for why this
                  address may live here and must never be added to app.js. -->
-            <p class="cust-unregistered" data-i18n="cust.unregistered">if you are not registered with us so far, contact customer.relations@indrones.com for onboarding. See you there!</p>
+            <p class="cust-unregistered" data-i18n="cust.unregistered">If you are not yet registered with us, please contact customer.relations@indrones.com for onboarding. See you there!</p>
           </form>
           <p id="cust-error" class="auth-error" style="display:none"></p>
           </div>

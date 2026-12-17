@@ -622,7 +622,7 @@
   <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="signin-title">
     <button type="button" class="sheet-x" id="signin-close" aria-label="Close">&#10005;</button>
 
-    <h2 id="signin-title">Sign in to your reports</h2>
+    <h2 id="signin-title">LOG IN TO I-PASSBOOK</h2>
     <p class="msg" id="signin-msg" aria-live="polite"></p>
 
     <div class="field">
@@ -4399,7 +4399,7 @@
   function paintFlow() {
     const second = flow.step === 2;
 
-    $('signin-title').textContent = second ? 'Enter your code' : 'Log in to your I-PASSBOOK account';
+    $('signin-title').textContent = second ? 'Enter your code' : 'LOG IN TO I-PASSBOOK';
     $('code-field').hidden = !second;
     $('signin-email').readOnly = second;
     $('signin-go').textContent = goLabel();

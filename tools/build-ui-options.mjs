@@ -87,9 +87,9 @@ const REQUIRED = [
   'landing-full', 'wa-corner', 'wa-glyph',
   'doors', 'door', 'door-bar', 'door-role', 'door-chev', 'door-body', 'door-title',
   'landing-terms', 'landing-lang', 'landing-foot', 'auth-hint',
-  'cust-welcome', 'cust-tagline', 'cust-lead', 'cust-helper', 'cust-unregistered',
+  'auth-option', 'auth-option-label', 'auth-or', 'cust-helper', 'cust-unregistered',
   'code-card', 'code-title', 'code-sub', 'code-email', 'code-boxes', 'code-box',
-  'form-input', 'btn', 'btn-ghost', 'btn-secondary', 'link-btn', 'link-sm', 'auth-or',
+  'form-input', 'btn', 'btn-ghost', 'btn-secondary', 'link-btn', 'link-sm',
   'banner-main', 'banner-pills', 'banner-actions',
   'tabs-container', 'tab', 'section-content', 'section-title',
   'ir-progress', 'ir-progress-bar', 'ir-progress-text',
@@ -194,27 +194,31 @@ const screenSignIn = () => `
           <section class="door glass-card">
             ${doorBar('Employee', true)}
             <div class="door-body">
-              <h2 class="door-title">Log in to I-PASSBOOK</h2>
-              <input class="form-input" type="email" value="raza@indrones.com" readonly />
-              <button type="button" class="btn">Continue</button>
-              <div class="auth-or"><span>or</span></div>
-              <button type="button" class="btn btn-secondary">Continue with Indrones&rsquo; official email</button>
-              <button type="button" class="btn btn-secondary">Continue with fingerprint / passkey</button>
-              <button type="button" class="btn btn-secondary">Continue with pattern</button>
-              <button type="button" class="link-btn link-sm">First sign-in with a temporary password</button>
+              <h2 class="door-title">LOG IN TO I-PASSBOOK</h2>
+              <div class="auth-option">
+                <p class="auth-option-label">Option 1: OTP Based Login</p>
+                <input class="form-input" type="email" value="raza@indrones.com" readonly />
+                <button type="button" class="btn">Continue</button>
+              </div>
+              <div class="auth-option">
+                <p class="auth-option-label">Option 2: Sign in With Google Authentication</p>
+                <button type="button" class="btn btn-secondary">Sign in with Google Authentication</button>
+              </div>
+              <div class="auth-option">
+                <p class="auth-option-label">Option 3: Fingerprint / Passkey Based Login</p>
+                <button type="button" class="btn btn-secondary">Continue with fingerprint / passkey</button>
+              </div>
             </div>
           </section>
           <section class="door glass-card">
             ${doorBar('Customer', false)}
             <div class="door-body">
-              <p class="cust-welcome">Welcome! This is I-PASSBOOK</p>
-              <p class="cust-tagline">For Everything Related To Indrones&rsquo; After-Sales</p>
-              <p class="cust-lead">Log in to your I-PASSBOOK account.</p>
+              <h2 class="door-title">LOG IN TO I-PASSBOOK</h2>
               <input class="form-input" type="email" value="you@company.com" readonly />
               <p class="cust-helper">Use your official email registered with us while onboarding as a customer</p>
               <button type="button" class="btn">Continue</button>
               <div class="auth-or"><span>or</span></div>
-              <p class="cust-unregistered">if you are not registered with us so far, contact customer.relations@indrones.com for onboarding. See you there!</p>
+              <p class="cust-unregistered">If you are not yet registered with us, please contact customer.relations@indrones.com for onboarding. See you there!</p>
             </div>
           </section>
         </div>
@@ -472,8 +476,10 @@ html { -webkit-text-size-adjust: 100%; }
 .pv-app .landing-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; }
 .pv-app .landing-terms { max-width: 420px; text-align: center; }
 .pv-app .landing-lang { display: flex; justify-content: center; }
-.pv-app .cust-welcome, .pv-app .cust-tagline, .pv-app .cust-lead,
 .pv-app .cust-helper, .pv-app .cust-unregistered { text-align: left; }
+.pv-app .auth-option { display: flex; flex-direction: column; gap: 0.45rem; }
+.pv-app .auth-option-label { margin: 0; font-size: var(--text-2xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-gray-6); }
+.pv-app .cust-unregistered { text-align: justify; }
 /* The corner, drawn in the preview at the size it is on a phone. */
 .pv-app .wa-corner { position: absolute; top: 0.85rem; right: 0.85rem; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; }
 .pv-app .wa-glyph { width: 22px; height: 22px; }

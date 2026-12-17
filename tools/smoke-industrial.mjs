@@ -459,10 +459,10 @@ for (const v of ['btn-ghost', 'btn-secondary']) {
 r.ok('...and .btn-quick is gone from the markup AND from this file\'s :not() chain',
   !/class="[^"]*\bbtn-quick\b/.test(html) && !/:not\(\.btn-quick\)/.test(css),
   (html.match(/[^\n]*btn-quick[^\n]*/) || [''])[0]);
-r.ok('...so the three alternatives are .btn-secondary and the door action is the only accent',
+r.ok('...so the two alternatives are .btn-secondary and the door action is the only accent',
   /class="btn btn-secondary" id="auth-google-btn"/.test(html) &&
   /class="btn btn-secondary" id="auth-unlock-btn"/.test(html) &&
-  /class="btn btn-secondary" id="auth-pattern-link"/.test(html),
+  !/auth-pattern-link/.test(html),
   (html.match(/[^\n]*auth-(?:google|unlock|pattern-link)[^\n]*/g) || []));
 
 const doorRule = (css.match(new RegExp(doorBtn.replace(/[.()]/g, '\\$&') + ',\\n[\\s\\S]{0,200}?\\{([^}]*)\\}')) || [])[1] || '';

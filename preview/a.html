@@ -9,7 +9,7 @@
      serves same-origin subresources stale-while-revalidate, so without it a
      rebuilt preview.css would be answered from the cache once and the review
      would be of the previous build. A new hash is a new URL. -->
-<link rel="stylesheet" href="preview.css?v=2d6aaf42" />
+<link rel="stylesheet" href="preview.css?v=d7387f1b" />
 <style>
 
 .pv { background: var(--surface-base); color: var(--ink-gray-9); }
@@ -156,14 +156,20 @@
               <span class="door-role">Employee</span><span class="door-chev"></span>
             </div>
             <div class="door-body">
-              <h2 class="door-title">Log in to I-PASSBOOK</h2>
-              <input class="form-input" type="email" value="raza@indrones.com" readonly />
-              <button type="button" class="btn">Continue</button>
-              <div class="auth-or"><span>or</span></div>
-              <button type="button" class="btn btn-secondary">Continue with Indrones&rsquo; official email</button>
-              <button type="button" class="btn btn-secondary">Continue with fingerprint / passkey</button>
-              <button type="button" class="btn btn-secondary">Continue with pattern</button>
-              <button type="button" class="link-btn link-sm">First sign-in with a temporary password</button>
+              <h2 class="door-title">LOG IN TO I-PASSBOOK</h2>
+              <div class="auth-option">
+                <p class="auth-option-label">Option 1: OTP Based Login</p>
+                <input class="form-input" type="email" value="raza@indrones.com" readonly />
+                <button type="button" class="btn">Continue</button>
+              </div>
+              <div class="auth-option">
+                <p class="auth-option-label">Option 2: Sign in With Google Authentication</p>
+                <button type="button" class="btn btn-secondary">Sign in with Google Authentication</button>
+              </div>
+              <div class="auth-option">
+                <p class="auth-option-label">Option 3: Fingerprint / Passkey Based Login</p>
+                <button type="button" class="btn btn-secondary">Continue with fingerprint / passkey</button>
+              </div>
             </div>
           </section>
           <section class="door glass-card">
@@ -172,14 +178,12 @@
               <span class="door-role">Customer</span><span class="door-chev"></span>
             </div>
             <div class="door-body">
-              <p class="cust-welcome">Welcome! This is I-PASSBOOK</p>
-              <p class="cust-tagline">For Everything Related To Indrones&rsquo; After-Sales</p>
-              <p class="cust-lead">Log in to your I-PASSBOOK account.</p>
+              <h2 class="door-title">LOG IN TO I-PASSBOOK</h2>
               <input class="form-input" type="email" value="you@company.com" readonly />
               <p class="cust-helper">Use your official email registered with us while onboarding as a customer</p>
               <button type="button" class="btn">Continue</button>
               <div class="auth-or"><span>or</span></div>
-              <p class="cust-unregistered">if you are not registered with us so far, contact customer.relations@indrones.com for onboarding. See you there!</p>
+              <p class="cust-unregistered">If you are not yet registered with us, please contact customer.relations@indrones.com for onboarding. See you there!</p>
             </div>
           </section>
         </div>
@@ -190,7 +194,7 @@
           <span class="link-btn">Help &amp; FAQ</span>
         </p>
         </div>
-        <p class="pv-version">v189</p>
+        <p class="pv-version">v190</p>
       </div>
     </div></div>
     </div>

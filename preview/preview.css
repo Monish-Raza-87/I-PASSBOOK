@@ -1683,8 +1683,10 @@ html { -webkit-text-size-adjust: 100%; }
 .pv-app .landing-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; }
 .pv-app .landing-terms { max-width: 420px; text-align: center; }
 .pv-app .landing-lang { display: flex; justify-content: center; }
-.pv-app .cust-welcome, .pv-app .cust-tagline, .pv-app .cust-lead,
 .pv-app .cust-helper, .pv-app .cust-unregistered { text-align: left; }
+.pv-app .auth-option { display: flex; flex-direction: column; gap: 0.45rem; }
+.pv-app .auth-option-label { margin: 0; font-size: var(--text-2xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-gray-6); }
+.pv-app .cust-unregistered { text-align: justify; }
 /* The corner, drawn in the preview at the size it is on a phone. */
 .pv-app .wa-corner { position: absolute; top: 0.85rem; right: 0.85rem; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; }
 .pv-app .wa-glyph { width: 22px; height: 22px; }

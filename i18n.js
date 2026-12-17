@@ -211,13 +211,12 @@
     // are alternatives to it, which is why the divider sits BETWEEN them and not above
     // the whole list.
     //
-    // EVERY ALTERNATIVE IS PREFIXED "Continue with", including the two that are not
-    // really "continuing" anything. That is the point of the phrasing: four doors that
-    // read as four answers to one question, so the person picks a mechanism instead of
-    // working out which of four differently-shaped controls is the real one.
-    'auth.loginTitle':     'Log in to I-PASSBOOK',
+    'auth.loginTitle':     'LOG IN TO I-PASSBOOK',
     'auth.email':          'you@indrones.com',
     'auth.continue':       'Continue',
+    'auth.optOtp':         'Option 1: OTP Based Login',
+    'auth.optGoogle':      'Option 2: Sign in With Google Authentication',
+    'auth.optPasskey':     'Option 3: Fingerprint / Passkey Based Login',
     // The same button in its other two states, and both are written by app.js rather
     // than by the markup — which is why neither was translated until 2026-10-08 and why
     // they are called out here. `auth.signIn` is the password door's label; the other two
@@ -225,21 +224,14 @@
     // `tFloor` in app.js, not `t`, so a device where i18n.js never loaded still reads
     // "Continue" instead of a dotted key.
     'auth.sending':        'Sending…',
-    // The divider. It replaced "or get a code by email", which named the thing ABOVE
-    // it rather than the fork between the two halves of the list.
-    'auth.or':             'or',
-    // THE GOOGLE DOOR. Still named for Indrones rather than for Google, and now for a
-    // second reason as well: the owner's 2026-10-08 note that this must behave like the
-    // same button on vercel.com — same tab, straight into Google's own account picker,
-    // no pop-up and no wait. See app.js's GOOGLE SIGN-IN block.
-    'auth.sso':            'Continue with Indrones’ official email',
+    // THE GOOGLE DOOR, in the owner's three-option layout.
+    'auth.sso':            'Sign in with Google Authentication',
     'auth.unlock':         'Continue with fingerprint / passkey',
     // The busy label for that button. It existed only as a hardcoded English literal in
     // app.js, written over a button that carries data-i18n="auth.unlock" — so under Hindi
     // the door flipped to English mid-tap, and it never came back (the restore wrote
     // 'Unlock with fingerprint', a string this button has never had in any language).
     'auth.unlocking':      'Unlocking…',
-    'auth.usePattern':     'Continue with pattern',
     // Said when the button is tapped on a device that has not enrolled the method yet.
     // The first line is the owner's own sentence, verbatim. The steps after it are the
     // REAL path through this app and nothing else: the avatar in the top right corner is
@@ -370,9 +362,6 @@
     // here on purpose: the employee's panel is a list of mechanisms and carries no
     // welcome, because a staff member signing in for the fourth time today does not want
     // one. A customer arriving for the first time does.
-    'cust.welcome':       'Welcome! This is I-PASSBOOK',
-    'cust.tagline':       'For everything related to Indrones’ after-sales',
-    'cust.login':         'Log in to your I-PASSBOOK account.',
     'cust.email':         'you@company.com',
     // The helper line under the field, "in not so highlighted way" — it is a hint, so it
     // is muted and it is NOT a placeholder: a placeholder vanishes the moment someone
@@ -387,7 +376,7 @@
     // as an authority — but index.html is a different file with a different job, and this
     // is the address a would-be customer is meant to write to. It must never be added to
     // app.js, ADMIN_EMAILS, or TEAM_DIRECTORY_DEFAULTS.
-    'cust.unregistered':  'if you are not registered with us so far, contact customer.relations@indrones.com for onboarding. See you there!',
+    'cust.unregistered':  'If you are not yet registered with us, please contact customer.relations@indrones.com for onboarding. See you there!',
     // The one other place the desk's address is said, and the reason it lives HERE and
     // not in the message app.js raises: a literal in app.js is asserted against (see the
     // "appears nowhere in app.js" check in tools/smoke-access.mjs), so the sentence has to
@@ -663,12 +652,13 @@
     'auth.loginTitle':     'I-PASSBOOK में लॉग इन करें',
     'auth.email':          'you@indrones.com',
     'auth.continue':       'जारी रखें',
+    'auth.optOtp':         'विकल्प 1: OTP आधारित लॉगिन',
+    'auth.optGoogle':      'विकल्प 2: Google प्रमाणीकरण से साइन इन करें',
+    'auth.optPasskey':     'विकल्प 3: फ़िंगरप्रिंट / पासकी आधारित लॉगिन',
     'auth.sending':        'भेजा जा रहा है…',
-    'auth.or':             'या',
-    'auth.sso':            'Indrones के आधिकारिक ईमेल से जारी रखें',
+    'auth.sso':            'Google प्रमाणीकरण से साइन इन करें',
     'auth.unlock':         'फ़िंगरप्रिंट / पासकी से जारी रखें',
     'auth.unlocking':      'अनलॉक हो रहा है…',
-    'auth.usePattern':     'पैटर्न से जारी रखें',
     'auth.methodInactive.say':     'यह लॉगिन तरीका तब चालू होता है जब आप इसे अपने लॉगिन से सक्षम करते हैं।',
     'auth.methodInactive.step1':   'अपने ईमेल और हमारे भेजे कोड से I-PASSBOOK में साइन इन करें।',
     'auth.methodInactive.step2':   'ऐप के ऊपर दाएँ कोने में अपने अवतार पर टैप करें।',
@@ -726,9 +716,6 @@
     'door.whatsappCta':   'संपर्क करें',
 
     // ── The customer's panel ─────────────────────────────────────────────────
-    'cust.welcome':       'स्वागत है! यह I-PASSBOOK है',
-    'cust.tagline':       'इंड्रोन्स के बिक्री-पश्चात हर काम के लिए',
-    'cust.login':         'अपने I-PASSBOOK खाते में लॉग इन करें।',
     'cust.email':         'you@company.com',
     'cust.emailHelper':   'वही आधिकारिक ईमेल इस्तेमाल करें जो ग्राहक के रूप में ऑनबोर्डिंग के समय हमारे पास पंजीकृत था',
     'cust.continue':      'जारी रखें',

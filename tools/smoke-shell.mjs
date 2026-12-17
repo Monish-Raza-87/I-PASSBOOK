@@ -1179,70 +1179,44 @@ head('the landing page offers two doors, stacked, each of them collapsible');
   ok('...measured on every entry to the landing screen, not only the first',
     /reserveBrandBox\(\);\s*[\s\S]{0,400}?if \(_btRun\) return;/.test(appCode));
 
-  // ── THE EMPLOYEE PANEL: ONE LIST, FOUR DOORS ──────────────────────────────────
-  // The owner, 2026-10-08: *"it should see all 4 login options like vercel where all options
-  // are listed in a single list where at the top is 'Log in to I-PASSBOOK' then is a box for
-  // entering email, below it is a button 'Continue', below it is a line which separates next
-  // below option which is 'continue with indrones' official email' then below it 'continue
-  // with fingerprint/passkey' then below it 'continue with pattern'. there is no space for
-  // forgot password now because we are not having any password based login anyfurther."*
+  // ── THE EMPLOYEE PANEL: THREE LABELLED OPTIONS ─────────────────────────────
+  // The owner's current list: Option 1: OTP Based Login, Option 2: Sign in With
+  // Google Authentication, Option 3: Fingerprint / Passkey Based Login. The old
+  // "Continue with pattern" option is gone.
   const empCard = (doorsBlock.match(/<section class="door [^"]*" id="door-employee"[\s\S]*?<\/section>/) || [''])[0];
   const empForm = (empCard.match(/<form id="auth-form"[\s\S]*?<\/form>/) || [''])[0];
   ok('the employee door still owns the one #auth-form',
     (doorsBlock.match(/<form id="auth-form"/g) || []).length === 1 && empForm.length > 200);
-  ok('...headed by the owner’s own first line, over a field, over Continue',
-    /<h2 class="door-title" id="auth-title" data-i18n="auth\.loginTitle">Log in to I-PASSBOOK<\/h2>/.test(empForm) &&
-    /<input class="form-input" type="email" id="auth-email"/.test(empForm) &&
-    /<button type="submit" class="btn" id="auth-signin-btn" data-i18n="auth\.continue">Continue<\/button>/.test(empForm));
-  ok('...in that order, with the divider after Continue and the alternatives under it',
-    empForm.indexOf('id="auth-title"') < empForm.indexOf('id="auth-email"') &&
-    empForm.indexOf('id="auth-email"') < empForm.indexOf('id="auth-signin-btn"') &&
-    empForm.indexOf('id="auth-signin-btn"') < empForm.indexOf('id="auth-or"') &&
-    empForm.indexOf('id="auth-or"') < empForm.indexOf('id="auth-google-btn"'));
-  // THE DIVIDER IS THE BLOCK'S, NOT GOOGLE'S. It used to be keyed on `!!CONFIG.SSO_URL`
-  // from when the Google button was the only thing under it. It sits above three
-  // alternatives, and since 2026-10-08 two of them — the unlock pair — are drawn on every
-  // entry screen whether or not this device can use them, so "is there anything below me"
-  // and "is this the entry screen" are the same question.
-  ok('...and the divider is shown for the whole alternatives block, not for Google alone',
-    /set\('auth-or',\s*firstStep && \(gisOn \|\| !!CONFIG\.SSO_URL \|\| quickOn\)\)/.test(appCode));
-  ok('...and it ships hidden, so a JS-off page never shows a lone "or"',
-    /<div class="auth-or" id="auth-or" style="display:none">/.test(empForm));
-  // ── FOUR ANSWERS TO ONE QUESTION, AND ONE OF THEM IS THE ACCENT ───────────────
-  // `.btn-secondary`, NOT a bare `.btn`, on all three alternatives. industrial.css gives a
-  // bare `.btn` on this screen the accent, so that a door's ONE action reads as the door —
-  // and four bare buttons stacked in one list is four yellow buttons and a hierarchy of
-  // none. It is also what the page he pointed at does: vercel.com's own list is one filled
-  // "Continue with Email" over four neutral alternatives.
-  ok('...and the three alternatives are .btn-secondary, leaving one accent on the panel',
-    /class="btn btn-secondary" id="auth-google-btn"/.test(empForm) &&
-    /class="btn btn-secondary" id="auth-unlock-btn"/.test(empForm) &&
-    /class="btn btn-secondary" id="auth-pattern-link"/.test(empForm) &&
-    (empForm.match(/class="btn btn-secondary"/g) || []).length === 3 &&
+  ok('...headed by LOG IN TO I-PASSBOOK in capitals, then the three labelled options',
+    /<h2 class="door-title" id="auth-title" data-i18n="auth\.loginTitle">LOG IN TO I-PASSBOOK<\/h2>/.test(empForm) &&
+    /<p class="auth-option-label" data-i18n="auth\.optOtp">Option 1: OTP Based Login<\/p>/.test(empForm) &&
+    /<p class="auth-option-label" data-i18n="auth\.optGoogle">Option 2: Sign in With Google Authentication<\/p>/.test(empForm) &&
+    /<p class="auth-option-label" data-i18n="auth\.optPasskey">Option 3: Fingerprint \/ Passkey Based Login<\/p>/.test(empForm));
+  ok('...Option 1 holds the email field and Continue, in that order',
+    /<div class="auth-option" id="auth-otp-option">[\s\S]*?<input class="form-input" type="email" id="auth-email"[\s\S]*?<button type="submit" class="btn" id="auth-signin-btn" data-i18n="auth\.continue">Continue<\/button>/.test(empForm));
+  ok('...Options 2 and 3 follow in order, and the only filled action is Continue',
+    empForm.indexOf('id="auth-title"') < empForm.indexOf('id="auth-otp-option"') &&
+    empForm.indexOf('id="auth-otp-option"') < empForm.indexOf('id="auth-google-option"') &&
+    empForm.indexOf('id="auth-google-option"') < empForm.indexOf('id="auth-quick"') &&
+    (empForm.match(/class="btn btn-secondary"/g) || []).length === 2 &&
     (empForm.match(/class="btn"/g) || []).length === 1);
-  ok('...named as the owner named them, each one an answer to the same question',
-    /data-i18n="auth\.sso">Continue with Indrones’ official email<\/button>/.test(empForm) &&
-    /data-i18n="auth\.unlock">Continue with fingerprint \/ passkey<\/button>/.test(empForm) &&
-    /data-i18n="auth\.usePattern">Continue with pattern<\/button>/.test(empForm));
-  // BOTH DOORS ARE ALWAYS OFFERED ON THE ENTRY SCREEN. The owner, 2026-10-08: *"to the users
-  // who have not so far activated fingerprint/passkey and pattern method, it would still
-  // show it to them but when they try to click on it and use that method it would say to
-  // them that 'This login method activates after you enable it from your login.'"* — which
-  // reverses the earlier "an offer that opens onto nothing is worse than no offer", and is
-  // a better rule for the same reason the old one was tidy: a person who has never heard of
-  // the feature cannot miss it. What a tap does is what the record decides.
-  ok('...and the pair is one block, and both doors are drawn whether or not this device has them',
-    /<div id="auth-quick" style="display:none">[\s\S]*?id="auth-unlock-btn"[\s\S]*?id="auth-pattern-link"[\s\S]*?<\/div>/.test(empForm) &&
-    /const quickOn = \(entry \|\| mode === 'pattern'\);/.test(appCode) &&
-    /set\('auth-unlock-btn',\s*mode === 'pattern' \? fp : true\);/.test(appCode) &&
-    /set\('auth-pattern-link',\s*mode === 'pattern' \? pat : true\);/.test(appCode));
+  ok('...and Option 2 names Google Authentication on its button and its slot',
+    /id="auth-google-btn"[\s\S]*?data-i18n="auth\.sso">Sign in with Google Authentication<\/button>/.test(empForm) &&
+    /id="auth-google-slot"/.test(empForm) &&
+    /'auth\.sso':\s*'Sign in with Google Authentication'/.test(i18nJs));
+  ok('...and Option 3 is the fingerprint / passkey button, always present in the markup',
+    /<div id="auth-quick" class="auth-option" style="display:none">[\s\S]*?id="auth-unlock-btn"[\s\S]*?data-i18n="auth\.unlock">Continue with fingerprint \/ passkey<\/button>/.test(empForm));
+  ok('...with no "Continue with pattern" option and no "or" divider any more',
+    !/auth-pattern-link/.test(empForm) && !/data-i18n="auth\.usePattern"/.test(empForm) &&
+    !/auth-or/.test(empForm) && !/data-i18n="auth\.or"/.test(html) &&
+    !/auth\.usePattern/.test(i18nJs) && !/auth\.or':/.test(i18nJs) &&
+    !/auth-pattern-link|auth\.usePattern/.test(appCode));
   // …and the tap that has nothing to open explains itself, in the owner's sentence plus the
   // four steps that turn the method on. Asserted on BOTH halves: a note with no steps is the
   // sentence he already had, and steps that do not reach a real control are worse than none.
   ok('...and tapping a door this device has not got explains how to get it, in four steps',
     /function showMethodInactiveNote\(variant\)/.test(appCode) &&
-    /if \(!methodReady\('fingerprint'\)\) return showMethodInactiveNote\('inactive'\);/.test(appCode) &&
-    /if \(!methodReady\('pattern'\)\) return showMethodInactiveNote\('inactive'\);/.test(appCode) &&
+    /if \(!methodReady\(\)\) return showMethodInactiveNote\('inactive'\);/.test(appCode) &&
     (empForm.match(/data-i18n="auth\.methodInactive\.step[1-4]"/g) || []).length === 4 &&
     /data-i18n="auth\.methodInactive\.say">This login method activates after you enable it from your login\.<\/p>/.test(empForm));
   // …and its SECOND story, for the device that has the method switched on but cannot use
@@ -1301,23 +1275,24 @@ head('the landing page offers two doors, stacked, each of them collapsible');
   const custForm = (custCard.match(/<form id="cust-form"[\s\S]*?<\/form>/) || [''])[0];
   ok('the customer door carries its own sign-in form',
     custForm.length > 200);
-  ok('...opening with the three lines the owner wrote, in the markup and in the table',
-    /<p class="cust-welcome" data-i18n="cust\.welcome">Welcome! This is I-PASSBOOK<\/p>/.test(custForm) &&
-    /<p class="cust-tagline" data-i18n="cust\.tagline">For everything related to Indrones’ after-sales<\/p>/.test(custForm) &&
-    /<p class="cust-lead" data-i18n="cust\.login">Log in to your I-PASSBOOK account\.<\/p>/.test(custForm) &&
-    /'cust\.welcome':\s*'Welcome! This is I-PASSBOOK'/.test(i18nJs) &&
-    /'cust\.login':\s*'Log in to your I-PASSBOOK account\.'/.test(i18nJs));
+  ok('...opening with LOG IN TO I-PASSBOOK in capitals, replacing the old three-line welcome',
+    /<h2 class="door-title" id="cust-title" data-i18n="auth\.loginTitle">LOG IN TO I-PASSBOOK<\/h2>/.test(custForm) &&
+    !/cust-welcome|cust-tagline|cust-lead/.test(custForm) &&
+    !/Welcome! This is I-PASSBOOK|Log in to your I-PASSBOOK account/.test(custForm) &&
+    !/'cust\.welcome'|'cust\.tagline'|'cust\.login'/.test(i18nJs) &&
+    /'auth\.loginTitle':\s*'LOG IN TO I-PASSBOOK'/.test(i18nJs));
   ok('...then the address, then the helper line UNDER it, quiet, and not a placeholder',
     /<input class="form-input" type="email" id="cust-email"/.test(custForm) &&
     /<p class="cust-helper" id="cust-hint" data-i18n="cust\.emailHelper">Use your official email registered with us while onboarding as a customer<\/p>/.test(custForm) &&
     custForm.indexOf('id="cust-email"') < custForm.indexOf('id="cust-hint"') &&
     custForm.indexOf('id="cust-hint"') < custForm.indexOf('id="cust-signin-btn"') &&
     /'cust\.emailHelper':\s*'Use your official email registered with us while onboarding as a customer'/.test(i18nJs));
-  ok('...then Continue, then the divider, then the desk’s own address',
+  ok('...then Continue, then the divider, then the desk’s own address in corrected, justified copy',
     /<button type="submit" class="btn" id="cust-signin-btn" data-i18n="cust\.continue">Continue<\/button>/.test(custForm) &&
     /<div class="auth-or" id="cust-or"><span data-i18n="cust\.or">or<\/span><\/div>/.test(custForm) &&
-    /<p class="cust-unregistered" data-i18n="cust\.unregistered">if you are not registered with us so far, contact customer\.relations@indrones\.com for onboarding\. See you there!<\/p>/.test(custForm) &&
-    /'cust\.unregistered':\s*'if you are not registered with us so far, contact customer\.relations@indrones\.com for onboarding\. See you there!'/.test(i18nJs));
+    /<p class="cust-unregistered" data-i18n="cust\.unregistered">If you are not yet registered with us, please contact customer\.relations@indrones\.com for onboarding\. See you there!<\/p>/.test(custForm) &&
+    /'cust\.unregistered':\s*'If you are not yet registered with us, please contact customer\.relations@indrones\.com for onboarding\. See you there!'/.test(i18nJs) &&
+    /\.cust-unregistered \{[^}]*text-align:\s*justify/.test(baseCss));
   ok('...offering the address and the mailed code, and no password at all',
     /id="cust-email"/.test(custForm) &&
     !/type="password"/.test(custForm) && !/type="password"/.test(custCard));

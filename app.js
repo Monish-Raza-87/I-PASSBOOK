@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v200';
+const APP_VERSION = 'v201';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -5630,10 +5630,12 @@ function showApp() {
 // The employee header's middle space speaks as IIRA: first a time-aware greeting
 // to the signed-in person, typed letter by letter, then the portal welcome line.
 // On narrow headers the long welcome slides right-to-left like a quiet ticker.
-const IIRA_TYPE_MS = 42;
-const IIRA_HOLD_GREETING_MS = 1800;
-const IIRA_HOLD_WELCOME_MS = 5200;
+const IIRA_TYPE_MS = 32;
+const IIRA_HOLD_GREETING_MS = 1200;
+const IIRA_HOLD_WELCOME_MS = 1800;
+const IIRA_HOLD_STANDBY_MS = 1800;
 const IIRA_WELCOME = 'Welcome to I-PASSBOOK, the centralised after-sales portal of Indrones.';
+const IIRA_STANDBY = 'I am on standby for any support you need. Please continue working on the portal \u2014 and have a great day!';
 let _iiraRun = 0;
 let _iiraTimers = [];
 
@@ -5662,7 +5664,7 @@ function stopIiraBillboard() {
   _iiraTimers.forEach(id => clearTimeout(id));
   _iiraTimers = [];
   const box = document.getElementById('iira-billboard');
-  if (box) box.classList.remove('is-speaking', 'is-typing', 'is-reduced');
+  if (box) box.classList.remove('is-speaking', 'is-typing', 'is-reduced', 'is-long', 'is-standby');
   const textEl = document.getElementById('iira-billboard-text');
   if (textEl) {
     textEl.style.transition = '';
@@ -5680,7 +5682,14 @@ function startIiraBillboard() {
   const run = _iiraRun;
   const textEl = document.getElementById('iira-billboard-text');
   const sr = document.getElementById('iira-billboard-sr');
+  const standbyBtn = document.getElementById('iira-standby-btn');
   if (!textEl) return;
+  if (standbyBtn && !standbyBtn.dataset.wired) {
+    standbyBtn.dataset.wired = '1';
+    standbyBtn.addEventListener('click', () => {
+      if (typeof showToast === 'function') showToast('IIRA is on standby for any support you need.');
+    });
+  }
   const reduced = typeof prefersReducedMotion === 'function' && prefersReducedMotion();
   box.classList.toggle('is-reduced', !!reduced);
   const alive = () => _iiraRun === run;
@@ -5696,13 +5705,15 @@ function startIiraBillboard() {
     textEl.style.transform = 'translateX(0)';
     textEl.style.opacity = '1';
     textEl.textContent = '';
+    box.classList.remove('is-long');
   };
   const slideToFit = (holdAfter, done) => {
     const vp = textEl.parentElement;
     if (!vp || reduced) { later(done, holdAfter); return; }
     const over = Math.max(0, textEl.scrollWidth - vp.clientWidth);
-    if (!over) { later(done, holdAfter); return; }
-    const ms = Math.min(7000, Math.max(1400, over * 26));
+    if (!over) { box.classList.remove('is-long'); later(done, holdAfter); return; }
+    box.classList.add('is-long');
+    const ms = Math.min(4200, Math.max(1200, over * 12));
     textEl.style.transition = 'transform ' + ms + 'ms linear';
     textEl.style.transform = 'translateX(' + (-over) + 'px)';
     later(done, ms + holdAfter);
@@ -5723,22 +5734,47 @@ function startIiraBillboard() {
     const step = () => {
       i += 1;
       textEl.textContent = msg.slice(0, i);
+      const vp = textEl.parentElement;
+      if (vp) box.classList.toggle('is-long', textEl.scrollWidth > vp.clientWidth);
       if (i < msg.length) { later(step, IIRA_TYPE_MS); return; }
       typing(false);
       slideToFit(holdAfter, () => { speaking(false); next(); });
     };
     later(step, IIRA_TYPE_MS);
   };
-  const greeting = iiraGreetingFor(iiraPersonName(), new Date());
-  say(greeting, IIRA_HOLD_GREETING_MS, () => {
-    if (reduced) { say(IIRA_WELCOME, IIRA_HOLD_WELCOME_MS, () => {}); return; }
+  const fadeThen = (next) => {
+    if (reduced) { next(); return; }
     textEl.style.transition = 'opacity .25s ease';
     textEl.style.opacity = '0';
     later(() => {
       textEl.style.transition = 'none';
       textEl.style.opacity = '1';
-      say(IIRA_WELCOME, IIRA_HOLD_WELCOME_MS, () => {});
+      next();
     }, 260);
+  };
+  const enterStandby = () => {
+    box.classList.remove('is-speaking', 'is-typing', 'is-long');
+    textEl.textContent = '';
+    textEl.style.transform = '';
+    textEl.style.transition = 'none';
+    textEl.style.opacity = '1';
+    box.classList.add('is-standby');
+    if (sr) sr.textContent = 'IIRA is on standby for any support you need.';
+  };
+  const greeting = iiraGreetingFor(iiraPersonName(), new Date());
+  say(greeting, IIRA_HOLD_GREETING_MS, () => {
+    fadeThen(() => {
+      say(IIRA_WELCOME, IIRA_HOLD_WELCOME_MS, () => {
+        fadeThen(() => {
+          say(IIRA_STANDBY, IIRA_HOLD_STANDBY_MS, () => {
+            if (reduced) { enterStandby(); return; }
+            textEl.style.transition = 'opacity .25s ease';
+            textEl.style.opacity = '0';
+            later(enterStandby, 260);
+          });
+        });
+      });
+    });
   });
 }
 

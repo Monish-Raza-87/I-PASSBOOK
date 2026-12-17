@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v202';
+const APP_VERSION = 'v203';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -5633,7 +5633,9 @@ function showApp() {
 const IIRA_TYPE_MS = 32;
 const IIRA_HOLD_GREETING_MS = 1200;
 const IIRA_HOLD_WELCOME_MS = 1800;
-const IIRA_HOLD_STANDBY_MS = 1800;
+const IIRA_HOLD_STANDBY_MS = 650;
+const IIRA_FADE_MS = 90;
+const IIRA_STANDBY_SLIDE_MS = 180;
 const IIRA_WELCOME = 'Welcome to I-PASSBOOK, the centralised after-sales portal of Indrones.';
 const IIRA_STANDBY = 'I am on standby for any support you need. Please continue working on the portal \u2014 and have a great day!';
 let _iiraRun = 0;
@@ -5664,7 +5666,11 @@ function stopIiraBillboard() {
   _iiraTimers.forEach(id => clearTimeout(id));
   _iiraTimers = [];
   const box = document.getElementById('iira-billboard');
-  if (box) box.classList.remove('is-speaking', 'is-typing', 'is-reduced', 'is-long', 'is-standby');
+  if (box) {
+    box.classList.remove('is-speaking', 'is-typing', 'is-reduced', 'is-long', 'is-standby');
+    box.style.transition = '';
+    box.style.transform = '';
+  }
   const textEl = document.getElementById('iira-billboard-text');
   if (textEl) {
     textEl.style.transition = '';
@@ -5744,15 +5750,16 @@ function startIiraBillboard() {
   };
   const fadeThen = (next) => {
     if (reduced) { next(); return; }
-    textEl.style.transition = 'opacity .25s ease';
+    textEl.style.transition = 'opacity ' + IIRA_FADE_MS + 'ms ease';
     textEl.style.opacity = '0';
     later(() => {
       textEl.style.transition = 'none';
       textEl.style.opacity = '1';
       next();
-    }, 260);
+    }, IIRA_FADE_MS);
   };
   const enterStandby = () => {
+    const before = typeof box.getBoundingClientRect === 'function' ? box.getBoundingClientRect() : null;
     box.classList.remove('is-speaking', 'is-typing', 'is-long');
     textEl.textContent = '';
     textEl.style.transform = '';
@@ -5760,6 +5767,23 @@ function startIiraBillboard() {
     textEl.style.opacity = '1';
     box.classList.add('is-standby');
     if (sr) sr.textContent = 'IIRA is on standby for any support you need.';
+    // A quick FLIP slide carries the button from the centre of the old billboard
+    // to its parked position at the right, rather than teleporting it.
+    if (before && !reduced && typeof requestAnimationFrame === 'function') {
+      const after = box.getBoundingClientRect();
+      const dx = (before.left + before.width / 2) - (after.left + after.width / 2);
+      const dy = (before.top + before.height / 2) - (after.top + after.height / 2);
+      if (dx || dy) {
+        box.style.transition = 'none';
+        box.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
+        requestAnimationFrame(() => {
+          if (!alive()) { box.style.transform = ''; box.style.transition = ''; return; }
+          box.style.transition = 'transform ' + IIRA_STANDBY_SLIDE_MS + 'ms cubic-bezier(.2,.7,.2,1)';
+          box.style.transform = 'translate(0, 0)';
+          later(() => { box.style.transition = ''; box.style.transform = ''; }, IIRA_STANDBY_SLIDE_MS + 30);
+        });
+      }
+    }
   };
   const greeting = iiraGreetingFor(iiraPersonName(), new Date());
   say(greeting, IIRA_HOLD_GREETING_MS, () => {
@@ -5768,9 +5792,9 @@ function startIiraBillboard() {
         fadeThen(() => {
           say(IIRA_STANDBY, IIRA_HOLD_STANDBY_MS, () => {
             if (reduced) { enterStandby(); return; }
-            textEl.style.transition = 'opacity .25s ease';
+            textEl.style.transition = 'opacity ' + IIRA_FADE_MS + 'ms ease';
             textEl.style.opacity = '0';
-            later(enterStandby, 260);
+            later(enterStandby, IIRA_FADE_MS);
           });
         });
       });

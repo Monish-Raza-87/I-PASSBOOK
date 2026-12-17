@@ -1303,10 +1303,12 @@ html:not([data-theme="cream"]) body.app-mode #sidebar {
     linear-gradient(180deg, #0a0e12 0%, #070a0d 100%);
   border-right: 1px solid rgba(233, 237, 242, .12);
 }
-html:not([data-theme="cream"]) body.app-mode #sidebar .brand-mark img {
-  filter: brightness(0) invert(1);
-  opacity: .95;
+body.app-mode #sidebar .brand-mark img {
+  filter: none;
+  opacity: 1;
 }
+body.app-mode #sidebar .brand-text .brand-i { color: #c8d0d8; }
+body.app-mode #sidebar .brand-text .brand-passbook { color: #ffc400; }
 html:not([data-theme="cream"]) body.app-mode #sidebar .sidebar-brand {
   border-bottom-color: rgba(233, 237, 242, .12);
 }

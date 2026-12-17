@@ -2837,7 +2837,7 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  margin-left: auto;
+  margin-left: 0;
 }
 
 /* IIRA's header billboard — the space between the workspace title and the
@@ -2845,14 +2845,17 @@ html[data-sso="wait"] #sso-wait { display: flex; }
    the welcome line; long text slides across the viewport like a quiet ticker. */
 .iira-billboard {
   position: relative;
-  flex: 1 1 auto;
+  flex: 0 1 760px;
+  width: 100%;
   min-width: 0;
   max-width: 760px;
   height: 32px;
+  margin-inline: auto;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--outline-gray-1);
   border-left: 2px solid var(--ind-yellow);
   border-radius: var(--radius-4);
@@ -2896,11 +2899,14 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   letter-spacing: .12em;
 }
 .iira-billboard-viewport {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
+  text-align: center;
 }
+.iira-billboard.is-long .iira-billboard-viewport { text-align: left; }
 .iira-billboard-text {
   display: inline-block;
   white-space: nowrap;
@@ -2911,6 +2917,7 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   letter-spacing: .025em;
   will-change: transform;
 }
+.iira-billboard.is-long .iira-billboard-text { text-align: left; }
 .iira-billboard-caret {
   display: none;
   width: 1px;
@@ -2941,12 +2948,59 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   display: block;
   font-size: 9px;
   line-height: 1.15;
+  text-align: center;
 }
 .iira-billboard.is-reduced { height: auto; min-height: 32px; padding-block: 4px; }
+.iira-standby-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(233, 237, 242, .18);
+  border-radius: var(--radius-4);
+  background: var(--surface-alpha-gray-2);
+  color: var(--ink-gray-9);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  cursor: pointer;
+}
+.iira-standby-btn::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ind-yellow);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ind-yellow) 18%, transparent);
+  animation: iiraStandbyPulse 2.4s ease-in-out infinite;
+}
+.iira-standby-btn:hover { border-color: var(--ind-yellow); }
+.iira-billboard.is-standby {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: none;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+.iira-billboard.is-standby .iira-billboard-wave,
+.iira-billboard.is-standby .iira-billboard-label,
+.iira-billboard.is-standby .iira-billboard-viewport { display: none; }
+.iira-billboard.is-standby .iira-standby-btn { display: inline-flex; }
+@keyframes iiraStandbyPulse {
+  0%, 100% { opacity: .65; transform: scale(.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
 @media (max-width: 767px) {
   #workspace header { gap: 0.4rem; padding-inline: 0.55rem; }
   #workspace header #header-title { display: none; }
   .iira-billboard {
+    flex: 1 1 auto;
     height: 30px;
     padding: 0 7px;
     gap: 5px;
@@ -2954,10 +3008,12 @@ html[data-sso="wait"] #sso-wait { display: flex; }
   }
   .iira-billboard-label { font-size: 8px; letter-spacing: .08em; }
   .iira-billboard-text { font-size: 9.5px; }
+  .iira-billboard.is-standby { flex: 0 0 auto; width: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .iira-billboard.is-speaking .iira-billboard-wave i { animation: none; transform: scaleY(1); }
   .iira-billboard.is-typing .iira-billboard-caret { animation: none; opacity: 1; }
+  .iira-standby-btn::before { animation: none; }
 }
 
 #back-btn {

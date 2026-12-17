@@ -2142,13 +2142,20 @@ r.ok('the analyser takes the whole row, and Insights keeps a list for its own ro
 // ── The harness itself ────────────────────────────────────────────────────────
 r.head('the IIRA header billboard greets by time and name, then welcomes');
 {
-  const I = loadApp('iiraGreetingFor, iiraPersonName, IIRA_WELCOME');
+  const I = loadApp('iiraGreetingFor, iiraPersonName, IIRA_WELCOME, IIRA_STANDBY');
   const at = h => new Date(2026, 0, 1, h, 0, 0);
   r.ok('morning greeting', I.iiraGreetingFor('Monish Raza', at(9)) === 'Good Morning, Monish');
   r.ok('afternoon greeting', I.iiraGreetingFor('Monish Raza', at(14)) === 'Good Afternoon, Monish');
   r.ok('evening greeting', I.iiraGreetingFor('Monish Raza', at(19)) === 'Good Evening, Monish');
   r.ok('no invented name when absent', I.iiraGreetingFor('', at(14)) === 'Good Afternoon');
   r.ok('welcome names the portal and its full line', /Welcome to I-PASSBOOK/.test(I.IIRA_WELCOME) && /centralised after-sales portal of Indrones/.test(I.IIRA_WELCOME));
+  r.ok('it then says IIRA is on standby so the user can keep working',
+    /on standby for any support/.test(I.IIRA_STANDBY) && /continue working on the portal/.test(I.IIRA_STANDBY));
+  r.ok('the label is spoken as IIRA: and the final form is a clickable standby button',
+    /<span class="iira-billboard-label"[^>]*>IIRA:<\/span>/.test(indexSrc) &&
+    /id="iira-standby-btn"/.test(indexSrc) &&
+    /\.iira-billboard\.is-standby \.iira-standby-btn \{ display: inline-flex; \}/.test(baseCode) &&
+    /enterStandby/.test(appCode) && /standbyBtn\.addEventListener\('click'/.test(appCode));
   r.ok('the billboard sits between the workspace title and the profile actions',
     indexSrc.indexOf('id="iira-billboard"') > indexSrc.indexOf('id="header-title"') &&
     indexSrc.indexOf('id="iira-billboard"') < indexSrc.indexOf('class="header-actions"') &&

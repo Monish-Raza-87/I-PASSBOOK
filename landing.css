@@ -572,18 +572,19 @@ body.landing-film .spotlight-head {
 }
 body.landing-film .spotlight-tabs {
   display: flex;
-  gap: 3px;
+  gap: 0;
   padding: 3px;
   border: 1px solid var(--outline-gray-1);
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--surface-alpha-gray-2);
 }
 body.landing-film .spotlight-tab {
+  position: relative;
   border: 0;
   background: none;
   cursor: pointer;
   padding: 7px 10px;
-  border-radius: 999px;
+  border-radius: 4px;
   color: var(--ink-gray-6);
   font-family: var(--font-mono);
   font-size: 9px;
@@ -591,6 +592,22 @@ body.landing-film .spotlight-tab {
   text-transform: uppercase;
   white-space: nowrap;
   transition: background 0.18s ease, color 0.18s ease;
+}
+/* The divider between the two space buttons is a slanted hairline sitting in the
+   gap, not a capsule seam. */
+body.landing-film .spotlight-tab + .spotlight-tab {
+  margin-left: 6px;
+}
+body.landing-film .spotlight-tab + .spotlight-tab::before {
+  content: '';
+  position: absolute;
+  left: -3.5px;
+  top: 50%;
+  width: 1px;
+  height: 20px;
+  background: rgba(233, 237, 242, .22);
+  transform: translateY(-50%) skewX(-18deg);
+  pointer-events: none;
 }
 body.landing-film .spotlight-tab:hover { color: var(--ink-gray-9); }
 body.landing-film .spotlight-tab.is-active {

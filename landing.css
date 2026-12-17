@@ -767,3 +767,264 @@ body.landing-film #code-view .spotlight-close {
 @media (prefers-reduced-motion: reduce) {
   body.landing-film .auth-main { transition: none; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   ONE THEME — the sign-in card wears the launch screen's own glass
+   ══════════════════════════════════════════════════════════════════════════
+
+   The landing copy panel, the phone film wall and now the sign-in card / code
+   card share one surface: cool blue-black frosted glass (not the app's warm
+   dark surface), a thin cool outline, white primary action that turns brand
+   yellow on hover, mono uppercase micro-labels, and yellow only as the accent.
+   Placed last in this file so these rules win over the older brown spotlight
+   block and the app's industrial theme in equal-specificity places. */
+
+body.landing-film #auth-container .auth-main,
+body.landing-film #code-view .code-card {
+  border: 1px solid rgba(233, 237, 242, .16);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(10, 14, 18, .76) 0%, rgba(7, 10, 13, .58) 100%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  backdrop-filter: blur(18px) saturate(1.15);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, .52), inset 0 1px 0 rgba(255, 255, 255, .07);
+  color: #e9edf2;
+}
+
+body.landing-film #code-view {
+  background: rgba(4, 6, 8, .58);
+  -webkit-backdrop-filter: blur(7px) saturate(.95);
+  backdrop-filter: blur(7px) saturate(.95);
+}
+body.landing-film #code-view .code-card { padding: 26px 22px 22px; }
+
+/* Head: the same cool glass strip, role pills in mono, yellow only on the active tab. */
+body.landing-film .spotlight-head {
+  border-bottom: 1px solid rgba(233, 237, 242, .12);
+  background: rgba(7, 10, 13, .54);
+  -webkit-backdrop-filter: blur(12px) saturate(1.15);
+  backdrop-filter: blur(12px) saturate(1.15);
+}
+body.landing-film .spotlight-tabs {
+  border: 1px solid rgba(233, 237, 242, .14);
+  background: rgba(4, 6, 8, .38);
+}
+body.landing-film .spotlight-tab { color: rgba(233, 237, 242, .62); }
+body.landing-film .spotlight-tab:hover { color: #f4f6f8; }
+body.landing-film .spotlight-tab.is-active {
+  background: #ffc400;
+  color: #111;
+  font-weight: 600;
+}
+body.landing-film .spotlight-close {
+  border: 1px solid rgba(233, 237, 242, .16);
+  background: rgba(4, 6, 8, .34);
+  color: rgba(233, 237, 242, .72);
+}
+body.landing-film .spotlight-close:hover {
+  background: #ffc400;
+  border-color: #ffc400;
+  color: #111;
+}
+
+/* Copy inside the card. */
+body.landing-film .door-title,
+body.landing-film .cust-welcome,
+body.landing-film #code-view .code-title {
+  color: #f4f6f8;
+  font-weight: 600;
+  letter-spacing: -.025em;
+  line-height: 1.15;
+}
+body.landing-film .door-title { font-size: 26px; }
+body.landing-film .cust-welcome { font-size: 24px; }
+body.landing-film #code-view .code-title { font-size: 26px; }
+body.landing-film .cust-tagline { color: #b8c0c8; }
+body.landing-film .cust-lead { color: rgba(233, 237, 242, .72); }
+body.landing-film .cust-helper { color: rgba(233, 237, 242, .46); }
+body.landing-film .cust-unregistered { color: rgba(233, 237, 242, .58); }
+body.landing-film .auth-hint,
+body.landing-film #code-view .code-sub { color: rgba(233, 237, 242, .55); }
+body.landing-film #code-view .code-email { color: #f4f6f8; }
+body.landing-film .auth-or {
+  color: rgba(233, 237, 242, .42);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+body.landing-film .auth-or::before,
+body.landing-film .auth-or::after { background: rgba(233, 237, 242, .14); }
+
+/* Fields: cool translucent wells with a yellow focus ring. 16px avoids iOS zoom. */
+body.landing-film #auth-container .form-input,
+body.landing-film #code-view .form-input {
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid rgba(233, 237, 242, .16);
+  border-radius: 8px;
+  background: rgba(4, 6, 8, .42);
+  color: #f4f6f8;
+  font-size: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03);
+}
+body.landing-film #auth-container .form-input::placeholder { color: rgba(233, 237, 242, .36); }
+body.landing-film #auth-container .form-input:hover { border-color: rgba(233, 237, 242, .28); }
+body.landing-film #auth-container .form-input:focus {
+  border-color: #ffc400;
+  background: rgba(4, 6, 8, .6);
+  box-shadow: 0 0 0 3px rgba(255, 196, 0, .14);
+}
+body.landing-film #auth-container .pw-toggle { color: rgba(233, 237, 242, .5); }
+body.landing-film #auth-container .pw-toggle:hover { color: #fff; }
+
+/* Buttons: white primary exactly like the launch doors, yellow on hover/focus;
+   alternatives are quiet glass outlines. Mono uppercase ties them to the landing. */
+body.landing-film #auth-container .btn,
+body.landing-film #code-view .btn {
+  height: 46px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  transition: background .18s ease, border-color .18s ease, color .18s ease, transform .15s ease;
+}
+body.landing-film #auth-container .btn:not(.btn-secondary):not(.btn-ghost) {
+  background: #fff;
+  border-color: #fff;
+  color: #111;
+}
+body.landing-film #auth-container .btn:not(.btn-secondary):not(.btn-ghost):hover {
+  background: #ffc400;
+  border-color: #ffc400;
+  color: #111;
+}
+body.landing-film #auth-container .btn:not(.btn-secondary):not(.btn-ghost):active {
+  background: #ffd23d;
+  border-color: #ffd23d;
+  color: #111;
+  transform: translateY(1px);
+}
+body.landing-film #auth-container .btn.btn-secondary {
+  background: rgba(233, 237, 242, .07);
+  border-color: rgba(233, 237, 242, .18);
+  color: #f4f6f8;
+}
+body.landing-film #auth-container .btn.btn-secondary:hover {
+  background: rgba(233, 237, 242, .13);
+  border-color: rgba(233, 237, 242, .36);
+  color: #fff;
+}
+body.landing-film #auth-container .btn.btn-secondary:active { background: rgba(233, 237, 242, .18); }
+body.landing-film #auth-container .btn:focus-visible,
+body.landing-film #code-view .btn:focus-visible,
+body.landing-film .link-btn:focus-visible,
+body.landing-film .landing-lang select:focus-visible,
+body.landing-film .landing-lang select:focus {
+  outline: 2px solid #ffc400;
+  outline-offset: 2px;
+}
+
+/* Ghost / link actions and the foot. */
+body.landing-film #auth-container .link-btn,
+body.landing-film #code-view .link-btn {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid rgba(233, 237, 242, .14);
+  border-radius: 4px;
+  background: rgba(4, 6, 8, .26);
+  color: rgba(233, 237, 242, .72);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+body.landing-film #auth-container .link-btn:hover,
+body.landing-film #code-view .link-btn:hover {
+  border-color: rgba(233, 237, 242, .3);
+  background: rgba(233, 237, 242, .09);
+  color: #fff;
+}
+body.landing-film #auth-container .link-btn.link-sm,
+body.landing-film #code-view .link-btn.link-sm {
+  min-height: 0;
+  padding: .25rem .35rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: rgba(233, 237, 242, .48);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}
+body.landing-film #auth-container .link-btn.link-sm:hover,
+body.landing-film #code-view .link-btn.link-sm:hover {
+  background: none;
+  color: #ffc400;
+}
+body.landing-film .auth-main > .landing-terms {
+  border-top: 1px solid rgba(233, 237, 242, .12);
+  color: rgba(233, 237, 242, .48);
+  font-size: 11px;
+  line-height: 1.55;
+}
+body.landing-film .auth-main > .landing-terms span { color: rgba(233, 237, 242, .48); }
+body.landing-film .auth-main > .landing-terms a {
+  color: #ffc400;
+  font-weight: 500;
+  text-decoration-color: rgba(255, 196, 0, .55);
+}
+body.landing-film .auth-main > .landing-terms a:hover {
+  color: #ffd23d;
+  text-decoration-color: currentColor;
+}
+body.landing-film .auth-main .landing-lang select {
+  min-height: 38px;
+  border: 1px solid rgba(233, 237, 242, .16);
+  border-radius: 4px;
+  background-color: rgba(4, 6, 8, .34);
+  color: rgba(233, 237, 242, .78);
+}
+body.landing-film #auth-container .auth-error,
+body.landing-film #code-view .auth-error {
+  border: 1px solid rgba(255, 122, 110, .32);
+  border-left: 2px solid #ff7a6e;
+  border-radius: 6px;
+  background: rgba(255, 122, 110, .08);
+  color: #ffb4aa;
+}
+
+/* The code step: six cool glass boxes, matching heading and secondary resend. */
+body.landing-film #code-view .code-box {
+  height: 56px;
+  max-width: 52px;
+  border: 1px solid rgba(233, 237, 242, .16);
+  border-radius: 8px;
+  background: rgba(4, 6, 8, .42);
+  color: #f4f6f8;
+}
+body.landing-film #code-view .code-box:focus {
+  border-color: #ffc400;
+  box-shadow: 0 0 0 3px rgba(255, 196, 0, .14);
+}
+body.landing-film #code-view .code-resend .btn {
+  min-height: 42px;
+  border: 1px solid rgba(233, 237, 242, .18);
+  border-radius: 4px;
+  background: rgba(233, 237, 242, .07);
+  color: #f4f6f8;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+body.landing-film #code-view .code-resend .btn:hover {
+  background: #ffc400;
+  border-color: #ffc400;
+  color: #111;
+}
+body.landing-film #code-view .code-resend-note { color: rgba(233, 237, 242, .55); }

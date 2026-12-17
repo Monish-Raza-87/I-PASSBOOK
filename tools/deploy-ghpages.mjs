@@ -136,6 +136,7 @@ const SERVED = [
   'preview/customer-portal/option-2-full-cool-dark.html',
   'preview/customer-portal/option-3-cool-paper.html',
   'preview/customer-portal/portal-theme-preview.css',
+  'preview/customer-portal/portal-color-themes.css',
   'preview/customer-portal/landing-1-split-focus.html',
   'preview/customer-portal/landing-2-centered-monument.html',
   'preview/customer-portal/landing-3-index-rail.html',

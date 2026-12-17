@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Customer Portal — Option 2: Full Cool Dark</title>
-<link rel="stylesheet" href="portal-theme-preview.css">
+<title>Customer Portal — Option 2: Full Cool Dark Colours</title>
+<link rel="stylesheet" href="../../portal.css">
+<link rel="stylesheet" href="portal-color-themes.css">
 </head>
-<body class="mode-dark">
+<body class="theme-dark portal-signed-in">
 
 <div class="review-bar">
-  <span>Customer portal review · <b>Option 2 — Full cool dark</b></span>
-  <nav class="review-links" aria-label="Preview options">
+  <span>Customer portal colour theme · <b>Option 2 — Full cool dark</b></span>
+  <nav class="review-links" aria-label="Colour theme options">
     <a href="index.html">All options</a>
     <a href="option-1-hybrid.html">1 · Hybrid</a>
     <a class="active" href="option-2-full-cool-dark.html">2 · Full cool dark</a>
@@ -18,160 +19,73 @@
   </nav>
 </div>
 
-<header class="portal-bar">
-  <div class="bar-in">
-    <a class="p-brand" href="#">
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="brand" href="#top">
       <img src="../../assets/icon-mark.png" alt="">
-      <b>I-PASSBOOK</b>
-      <span>Customer Space</span>
+      <b>Indrones</b><span>I-PASSBOOK</span>
     </a>
-    <nav class="p-nav" aria-label="Portal">
-      <a href="#">Support</a>
-      <a href="#">Library</a>
-      <a href="#">Compliance</a>
-      <a href="#">Mandates</a>
-      <a href="#">What we offer</a>
+    <nav class="portal-nav" aria-label="Customer space sections">
+      <div class="portal-nav-drop">
+        <button type="button" aria-haspopup="true" aria-expanded="false">Support</button>
+        <div class="portal-drop">
+          <button type="button">Report new issue</button>
+          <button type="button">Support history</button>
+        </div>
+      </div>
+      <div class="portal-nav-drop">
+        <button type="button" aria-haspopup="true" aria-expanded="false">Library</button>
+        <div class="portal-drop">
+          <button type="button">SIGMA25G</button>
+          <button type="button">SIGMA 100</button>
+          <button type="button">SIGMA 25 PRO</button>
+          <button type="button">Training videos</button>
+          <button type="button">Other SOP</button>
+        </div>
+      </div>
+      <button type="button">Compliance</button>
+      <div class="portal-nav-drop">
+        <button type="button" aria-haspopup="true" aria-expanded="false">Mandates</button>
+        <div class="portal-drop">
+          <button type="button">Service bulletins</button>
+          <button type="button">Acknowledgement</button>
+        </div>
+      </div>
+      <button type="button">What we offer</button>
     </nav>
-    <div class="p-account">
-      <span class="p-avatar">AS</span>
-      <div class="p-company"><b>Acme Survey</b><small>Priya Nair · reports@acmesurvey.example</small></div>
+    <span class="bar-spacer"></span>
+    <div class="company-menu-wrap">
+      <button type="button" class="who" id="header-who" aria-haspopup="menu" aria-expanded="false">
+        <span class="who-avatar is-initials">AS</span>
+        <span class="who-text">Acme Survey</span>
+      </button>
     </div>
   </div>
 </header>
 
-<main class="wrap">
-  <section class="hero">
-    <div class="hero-copy">
-      <p class="eyebrow">Acme Survey · Customer space</p>
-      <h1 class="home-title">
-        <span class="home-title-line">THIS IS</span>
-        <span class="home-title-line home-title-accent">I-PASSBOOK</span>
-      </h1>
-      <p class="home-statement">EVERYTHING RELATED TO YOUR AFTERSALES JOURNEY WITH INDRONES, ALL IN ONE PLACE</p>
-    </div>
-    <div class="hero-panel">
-      <p class="eyebrow">What you can do</p>
-      <ul class="home-capabilities" aria-label="What you can do in I-PASSBOOK">
-        <li>Raise a support request</li>
-        <li>Track support history</li>
-        <li>Access operation documents for your drone</li>
-        <li>Dedicated training videos</li>
-        <li>Your fleet information and much more</li>
-      </ul>
-      <p class="home-coda">This is <b>I-PASSBOOK</b>; Support <mark>Simplified</mark>. Support <mark>Centralised</mark>. Support <mark>Intelligentized</mark>.</p>
-      <div class="hero-actions">
-        <a class="btn primary" href="#">Raise an issue</a>
-        <a class="btn" href="#">Support history</a>
+<main>
+  <div class="home-hero-band" id="top">
+    <section class="hero wrap home-hero">
+      <div class="home-hero-copy">
+        <p class="home-context">Acme Survey · Customer space</p>
+        <h1 class="home-title"><span class="home-title-line">THIS IS</span> <span class="home-title-line home-title-accent">I-PASSBOOK</span></h1>
+        <p class="home-statement home-statement-dynamic">EVERYTHING RELATED TO YOUR AFTERSALES JOURNEY WITH INDRONES, ALL IN ONE PLACE</p>
+        <ul class="home-capabilities" aria-label="What you can do in I-PASSBOOK">
+          <li>Raise a support request</li>
+          <li>Track support history</li>
+          <li>Access operation documents for your drone</li>
+          <li>Dedicated training videos</li>
+          <li>Your fleet information and much more</li>
+        </ul>
+        <p class="home-coda">This is <b>I-PASSBOOK</b>; Support <mark>Simplified</mark>. Support <mark>Centralised</mark>. Support <mark>Intelligentized</mark>.</p>
       </div>
-    </div>
-    <div class="stats">
-      <div class="stat hot"><span>In progress</span><b>1</b><small>IR 310 · Quality Test</small></div>
-      <div class="stat"><span>Open requests</span><b>1</b><small>IR 107 · Investigation</small></div>
-      <div class="stat"><span>Delivered</span><b>1</b><small>IR 204 · Closed cleanly</small></div>
-      <div class="stat"><span>Library</span><b>12</b><small>Manuals, SOPs &amp; videos</small></div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="section-head">
-      <div>
-        <p class="eyebrow">Quick access</p>
-        <h2>What do you need?</h2>
-      </div>
-      <p>Your support desk, documents and company records under one sign-in.</p>
-    </div>
-    <div class="tiles">
-      <button class="tile" type="button">
-        <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 6v12M6 12h12"/><circle cx="12" cy="12" r="9"/></svg></span>
-        <span class="tile-name">Customer support form</span>
-        <span class="tile-desc">Report a fault or request support for your aircraft.</span>
-        <span class="tile-meta">Raise an IR</span>
-      </button>
-      <button class="tile" type="button">
-        <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5.5h6a2 2 0 0 1 2 2V19a2 2 0 0 0-2-2H4z"/><path d="M20 5.5h-6a2 2 0 0 0-2 2V19a2 2 0 0 1 2-2h6z"/></svg></span>
-        <span class="tile-name">Product library</span>
-        <span class="tile-desc">Flight and user manuals, checklists, logbooks and training videos.</span>
-        <span class="tile-meta">Documents</span>
-      </button>
-      <button class="tile active" type="button">
-        <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>
-        <span class="tile-name">Support history</span>
-        <span class="tile-desc">Every request your company has raised with us, under one sign-in.</span>
-        <span class="tile-meta">3 requests</span>
-      </button>
-      <button class="tile" type="button">
-        <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>
-        <span class="tile-name">Company profile</span>
-        <span class="tile-desc">Shipping addresses, contacts and aircraft under a UIN certificate.</span>
-        <span class="tile-meta">Acme Survey</span>
-      </button>
-      <button class="tile" type="button">
-        <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5.5h16v11H9l-5 4z"/></svg></span>
-        <span class="tile-name">Business enquiry</span>
-        <span class="tile-desc">A new platform, service contract or something new you have in mind.</span>
-        <span class="tile-meta">Talk to us</span>
-      </button>
-    </div>
-  </section>
-
-  <section class="panel">
-    <div class="panel-head">
-      <div>
-        <p class="panel-kicker">Open panel</p>
-        <h2>Support history</h2>
-        <p class="sub">Every IR your company has raised with us. Showing the latest three.</p>
-      </div>
-      <button class="btn" type="button">Refresh</button>
-    </div>
-    <div class="ticket-list">
-      <article class="ticket">
-        <div>
-          <div class="ticket-id-row">
-            <span class="ticket-id">IR 310</span>
-            <span class="status testing">Quality Test</span>
-          </div>
-          <h3>Calibration</h3>
-          <p>Compass calibration drifts a few degrees on every flight, and the heading readout wanders.</p>
-        </div>
-        <div class="ticket-when">02/10/2026 · 16:40<br>IND-S100-0007</div>
-      </article>
-      <article class="ticket">
-        <div>
-          <div class="ticket-id-row">
-            <span class="ticket-id">IR 107</span>
-            <span class="status progress">Investigation</span>
-          </div>
-          <h3>Repair / Part Replacement</h3>
-          <p>The unit drifted hard right on take-off and then landed itself. Second flight showed the same drift.</p>
-        </div>
-        <div class="ticket-when">14/09/2026 · 10:22<br>IND-S25-0042</div>
-      </article>
-      <article class="ticket">
-        <div>
-          <div class="ticket-id-row">
-            <span class="ticket-id">IR 204</span>
-            <span class="status done">Delivered</span>
-          </div>
-          <h3>Maintenance / Servicing</h3>
-          <p>Routine 50-hour service completed and the aircraft returned to service.</p>
-        </div>
-        <div class="ticket-when">20/09/2026 · 09:05<br>IND-S25-0051</div>
-      </article>
-    </div>
-  </section>
-
-  <footer class="foot">
-    <div>
-      <a href="#">INDRONES.COM</a><a href="#">PRODUCTS</a><a href="#">SUPPORT</a><a href="#">HELP &amp; FAQ</a>
-    </div>
-    <span>© 2026 Indrones Solutions Pvt Ltd</span>
-  </footer>
+    </section>
+    <a class="home-scroll" href="#top" aria-label="Scroll to explore">
+      <span>Scroll to explore</span>
+      <svg width="13" height="26" viewBox="0 0 13 26" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 1v22M1.5 17.5 6.5 23l5-5.5"/></svg>
+    </a>
+  </div>
 </main>
-
-<button class="chat" type="button" aria-label="Ask IIRA">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3.5 5h17v11.5H9.8L3.5 20.5z"/><path d="M14.9 8.2l-1.6 4.1-4.1 1.6 1.6-4.1z" fill="currentColor" stroke="none"/></svg>
-  <span>Ask IIRA</span>
-</button>
 
 </body>
 </html>

@@ -2091,3 +2091,126 @@ header.bar .btn:not(.btn-primary):hover {
   .reports-head h2 { flex: 1 0 100%; }
   #reports-refresh { margin-left: auto; }
 }
+
+/* --------------------------------------------------------------------------
+   CUSTOMER PORTAL · FULL COOL DARK (selected 2026-12-17)
+   --------------------------------------------------------------------------
+   The chosen colour theme: the launch screen's cool blue-black, cool grid and
+   blue/yellow ambient light, bright brand yellow accents, and the original
+   silver + yellow brand mark in the header. Layout and placement are untouched. */
+html { background: #070a0d; }
+body {
+  --bg: #070a0d;
+  --surface: #0c1116;
+  --surface-2: #10161d;
+  --fg: #f1f5f8;
+  --fg-muted: #9aabbb;
+  --line: #1c2732;
+  --line-strong: #2a3948;
+  --accent: #ffc400;
+  --accent-fg: #111111;
+  --accent-soft: rgba(255, 196, 0, .14);
+  --warn: #e0a45e;
+  --warn-soft: #2a2114;
+  --warn-line: #5c4726;
+  --ok: #6cc79a;
+  --ok-soft: #14261d;
+  --yellow: #ffc400;
+  --yellow-hi: #ffe066;
+  --yellow-lo: #d9a600;
+  --accent-tint: rgba(255, 196, 0, .07);
+  --accent-tint-strong: rgba(255, 196, 0, .13);
+  color-scheme: dark;
+  background:
+    radial-gradient(120rem 70rem at 8% -18%, rgba(70, 135, 200, .10), transparent 62%),
+    radial-gradient(105rem 62rem at 96% 118%, rgba(255, 196, 0, .07), transparent 60%),
+    #070a0d;
+  color: var(--fg);
+}
+
+header.bar {
+  background: rgba(7, 10, 13, .96);
+  border-bottom: 1px solid rgba(233, 237, 242, .12);
+  color: #f4f6f8;
+}
+header.bar .brand img { filter: none; }
+header.bar .brand b { color: #f4f6f8; }
+header.bar .brand span { color: rgba(233, 237, 242, .56); }
+header.bar .company-menu-wrap { --who-ink: #ffc400; }
+header.bar .who { color: #ffc400; }
+header.bar .who-avatar { background: #ffc400; color: #111111; }
+header.bar .portal-nav button { color: rgba(233, 237, 242, .68); }
+header.bar .portal-nav button:hover,
+header.bar .portal-nav button.is-active,
+header.bar .portal-nav-drop.is-active > button { color: #ffffff; }
+header.bar .portal-nav-drop > button { border-left-color: rgba(233, 237, 242, .16); }
+header.bar .portal-drop,
+header.bar .company-menu {
+  background: #0c1116;
+  border-color: #1c2732;
+}
+header.bar .portal-drop button,
+header.bar .company-menu button { color: #e9edf2; }
+header.bar .portal-drop button:hover,
+header.bar .company-menu button:hover { background: rgba(233, 237, 242, .07); }
+header.bar .company-menu .menu-signout { border-top-color: #1c2732; }
+header.bar .btn:not(.btn-primary) { color: #f4f6f8; border-color: rgba(233, 237, 242, .26); }
+header.bar .btn:not(.btn-primary):hover { background: #f4f6f8; color: #070a0d; border-color: #f4f6f8; }
+
+.home-context {
+  margin: 0 0 18px;
+  color: #8a9bb0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.home-context:empty { display: none; }
+
+.home-hero-band {
+  background:
+    radial-gradient(54rem 38rem at 92% -8%, rgba(255, 196, 0, .10), transparent 58%),
+    radial-gradient(48rem 36rem at -4% 106%, rgba(70, 135, 200, .13), transparent 60%),
+    linear-gradient(180deg, #090d11 0%, #06090c 100%);
+  color: #f1f5f8;
+  border-bottom-color: #ffc400;
+}
+.home-hero-band::before {
+  background-image:
+    linear-gradient(to right, rgba(233, 237, 242, .065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(233, 237, 242, .065) 1px, transparent 1px);
+}
+.home-hero-band::after {
+  background: radial-gradient(circle at 50% 50%, rgba(255, 196, 0, .15), transparent 68%);
+}
+.home-hero-band .home-title { color: #f1f5f8; }
+.home-title-accent { color: #ffd75c; }
+.home-statement-dynamic {
+  color: #d7e0e9;
+  background: none;
+  -webkit-text-fill-color: #d7e0e9;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  animation: none;
+  border-left-color: #ffc400;
+}
+.home-capabilities li { color: #d2dce6; }
+.home-capabilities li::before { background: #ffc400; }
+.home-coda { color: #8fa1b3; }
+.home-coda::before { background: #ffc400; }
+.home-coda b { color: #f1f5f8; }
+.home-coda mark { background: #ffc400; color: #111111; }
+.home-scroll { color: #7d8fa2; }
+.home-scroll:hover { color: #ffc400; }
+.home-hero-band .btn { color: #f1f5f8; border-color: rgba(233, 237, 242, .26); }
+.home-hero-band .btn:hover { background: #f1f5f8; color: #070a0d; border-color: #f1f5f8; }
+.home-hero-band .btn-primary { background: #ffc400; color: #111111; border-color: #ffc400; }
+.home-hero-band .btn-primary:hover { background: #ffe066; color: #111111; border-color: #ffe066; }
+
+.sheet { background: rgba(4, 6, 8, .72); }
+.chat-fab {
+  background: linear-gradient(135deg, #0c1116, #182330);
+  border-color: rgba(233, 237, 242, .16);
+}
+.chat-head { background: linear-gradient(135deg, #0b1015, #172230); }
+.cr-avatar { background: #070a0d; }

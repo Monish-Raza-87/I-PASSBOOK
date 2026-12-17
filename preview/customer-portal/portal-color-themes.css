@@ -64,7 +64,6 @@ body.theme-hybrid .bar {
   border-bottom-color: rgba(233, 237, 242, .12);
   color: #f4f6f8;
 }
-body.theme-hybrid .brand img { filter: brightness(0) invert(1); }
 body.theme-hybrid .brand b { color: #f4f6f8; }
 body.theme-hybrid .brand span { color: rgba(233, 237, 242, .56); }
 body.theme-hybrid .portal-nav button { color: rgba(233, 237, 242, .68); }
@@ -141,7 +140,6 @@ body.theme-dark .bar {
   border-bottom-color: rgba(233, 237, 242, .12);
   color: #f4f6f8;
 }
-body.theme-dark .brand img { filter: brightness(0) invert(1); }
 body.theme-dark .brand b { color: #f4f6f8; }
 body.theme-dark .brand span { color: rgba(233, 237, 242, .56); }
 body.theme-dark .portal-nav button { color: rgba(233, 237, 242, .68); }

@@ -414,10 +414,13 @@ r.ok('...and every tab menu opens as one full-width panel under the bar, never o
   /\.portal-drop\s*\{[^}]*left:\s*0;[^}]*right:\s*0/.test(narrowBar) &&
   /\.portal-nav-drop:last-of-type \.portal-drop\s*\{\s*left:\s*0;\s*right:\s*0/.test(narrowBar) &&
   !/max-width:\s*calc\(100vw - 24px\)/.test(narrowBar));
-r.ok('the header takes the hero\'s ink instead of a white strip above it',
-  /header\.bar\s*\{[^}]*background:\s*#131416/.test(portalCss) &&
-  /header\.bar \.portal-nav button\s*\{[^}]*rgba\(245, 245, 242/.test(portalCss) &&
-  /header\.bar \.company-menu-wrap\s*\{\s*--who-ink:\s*var\(--yellow\)/.test(portalCss));
+r.ok('the header wears the chosen Full Cool Dark theme and keeps the silver-yellow mark',
+  /header\.bar\s*\{\s*background:\s*rgba\(7, 10, 13, \.96\)/.test(portalCss) &&
+  /header\.bar \.brand img \{\s*filter:\s*none;\s*\}/.test(portalCss) &&
+  /src="assets\/icon-mark-silver\.png"/.test(portal) &&
+  /id="home-context"/.test(portal) &&
+  /--bg:\s*#070a0d/.test(portalCss) &&
+  /\.home-hero-band\s*\{[\s\S]*?#090d11/.test(portalCss));
 r.ok('Support history keeps Refresh on the heading line, and its status line is not justified',
   /\.reports-head\s*\{[^}]*flex-wrap:\s*nowrap/.test(portalCss) &&
   /\.reports-head h2\s*\{[^}]*font-size:\s*clamp\(18px, 5\.4vw, 28px\)/.test(portalCss) &&

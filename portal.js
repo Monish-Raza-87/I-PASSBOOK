@@ -68,6 +68,7 @@
   <div class="home-hero-band" id="top">
   <section class="hero wrap home-hero">
     <div class="home-hero-copy">
+      <p class="home-context" id="home-context"></p>
       <h1 class="home-title"><span class="home-title-line">THIS IS</span> <span class="home-title-line home-title-accent">I-PASSBOOK</span></h1>
       <p class="home-statement home-statement-dynamic">EVERYTHING RELATED TO YOUR AFTERSALES JOURNEY WITH INDRONES, ALL IN ONE PLACE</p>
       <ul class="home-capabilities" aria-label="What you can do in I-PASSBOOK">
@@ -1743,6 +1744,8 @@
 
     $('portal-title').textContent = ME && ME.customerOf ? ME.customerOf : 'Your space';
     $('portal-sub').textContent = ME ? 'Signed in as ' + ME.email + '.' : '';
+    const hc = $('home-context');
+    if (hc) hc.textContent = ME && ME.customerOf ? ME.customerOf + ' \u00b7 Customer space' : '';
 
     $('tile-meta-history').textContent = TICKETS.length
       ? TICKETS.length + ' IR' + (TICKETS.length === 1 ? '' : 's') + ' on file' : '';

@@ -2374,6 +2374,117 @@
 .log-target { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; color: var(--ink-gray-7); font-size: var(--text-sm); }
 .log-note { color: var(--ink-gray-6); font-size: var(--text-sm); line-height: var(--leading-body); }
 
+/* Flight review: preset tabs, responsive SVG time-series, track map and event
+   timeline. Colour is always a token; the chart SVG carries geometry only, while
+   labels and numbers stay in HTML so they do not shrink on a phone. */
+.log-presets { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.55rem; }
+.log-preset {
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 0.32rem 0.65rem;
+  border: 1px solid var(--surface-gray-4);
+  border-radius: var(--radius-3);
+  background: var(--surface-gray-2);
+  color: var(--ink-gray-8);
+  cursor: pointer;
+}
+.log-preset:hover { background: var(--surface-gray-3); color: var(--ink-gray-9); }
+.log-preset.is-active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.log-preset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.log-chart-controls { margin-top: 0.55rem; }
+.log-chart-stack { display: flex; flex-direction: column; gap: 0.7rem; margin-top: 0.6rem; }
+.log-chart-pane {
+  border: 1px solid var(--outline-gray-1);
+  border-radius: var(--radius-3);
+  background: var(--surface-gray-1);
+  padding: 0.55rem 0.65rem 0.45rem;
+  min-width: 0;
+}
+.log-chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.25rem; }
+.log-chart-title { font-weight: var(--weight-medium); color: var(--ink-gray-9); font-size: var(--text-sm); }
+.log-chart-unit { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-gray-6); }
+.log-chart-body { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); gap: 0.4rem; align-items: stretch; }
+.log-chart-yaxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 0.15rem 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--ink-gray-6);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.log-chart-svg { width: 100%; height: 9rem; display: block; touch-action: pan-y; cursor: crosshair; }
+.log-chart-grid { stroke: var(--outline-gray-1); stroke-width: 1; }
+.log-chart-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.log-chart-event { stroke: var(--ink-gray-4); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; pointer-events: none; }
+.log-chart-event-fail { stroke: var(--st-danger-fg); }
+.log-chart-event-review { stroke: var(--st-paused-fg); }
+.log-chart-event-info { stroke: var(--ink-gray-4); }
+.log-chart-hit { fill: transparent; cursor: crosshair; }
+.log-chart-brush { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; pointer-events: none; }
+.log-chart-empty { padding: 0.75rem 0; font-size: var(--text-sm); color: var(--ink-gray-6); }
+.log-chart-xaxis {
+  display: flex;
+  justify-content: space-between;
+  margin: 0.2rem 0 0 3.8rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--ink-gray-6);
+  font-variant-numeric: tabular-nums;
+}
+.log-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 0.8rem; margin-top: 0.35rem; font-size: var(--text-xs); color: var(--ink-gray-7); }
+.log-legend-item { display: inline-flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
+.log-legend-dot { width: 0.55rem; height: 0.55rem; border-radius: var(--radius-9); display: inline-block; flex: none; background: var(--ink-gray-6); }
+.log-legend-unit { color: var(--ink-gray-6); }
+.log-legend-range { font-family: var(--font-mono); color: var(--ink-gray-6); font-variant-numeric: tabular-nums; }
+.log-chart-line.lc0, .log-legend-dot.lc0 { stroke: var(--accent); background: var(--accent); }
+.log-chart-line.lc1, .log-legend-dot.lc1 { stroke: var(--ink-blue-6); background: var(--ink-blue-6); }
+.log-chart-line.lc2, .log-legend-dot.lc2 { stroke: var(--ink-red-6); background: var(--ink-red-6); }
+.log-chart-line.lc3, .log-legend-dot.lc3 { stroke: var(--ink-green-6); background: var(--ink-green-6); }
+.log-chart-line.lc4, .log-legend-dot.lc4 { stroke: var(--ink-amber-6); background: var(--ink-amber-6); }
+.log-chart-line.lc5, .log-legend-dot.lc5 { stroke: var(--ink-violet-6); background: var(--ink-violet-6); }
+.log-chart-line.lc6, .log-legend-dot.lc6 { stroke: var(--ink-teal-6); background: var(--ink-teal-6); }
+.log-chart-line.lc7, .log-legend-dot.lc7 { stroke: var(--ink-gray-6); background: var(--ink-gray-6); }
+.log-map-wrap {
+  position: relative;
+  margin-top: 0.5rem;
+  border: 1px solid var(--outline-gray-1);
+  border-radius: var(--radius-3);
+  background: var(--surface-gray-1);
+  overflow: hidden;
+}
+.log-map-svg { display: block; width: 100%; height: auto; }
+.log-map-frame { fill: var(--surface-gray-1); stroke: var(--outline-gray-1); stroke-width: 1; }
+.log-map-track { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.log-map-start { fill: var(--st-resolved-fg); stroke: var(--surface-gray-1); stroke-width: 2; }
+.log-map-end { fill: var(--st-danger-fg); stroke: var(--surface-gray-1); stroke-width: 2; }
+.log-map-north {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.6rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--ink-gray-6);
+  background: var(--surface-gray-1);
+  padding: 0.1rem 0.25rem;
+  border-radius: var(--radius-3);
+}
+.log-timeline { display: flex; flex-direction: column; margin-top: 0.45rem; }
+.log-tl-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--outline-gray-1);
+}
+.log-tl-item:last-child { border-bottom: 0; }
+.log-tl-time { flex: none; }
+.log-tl-label { color: var(--ink-gray-9); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.log-tl-detail { color: var(--ink-gray-6); font-size: var(--text-xs); flex: 1 1 100%; line-height: var(--leading-body); }
+
 /* The score. Rows WRAP rather than becoming a table: a phone table means sideways
    scrolling, and this screen is read on a phone at the aircraft. The badge is the
    number, the label names the area, and the detail drops to its own line when

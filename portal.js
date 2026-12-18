@@ -25,6 +25,7 @@
         <button type="button" data-nav-group="support" aria-haspopup="true" aria-expanded="false">Support</button>
         <div class="portal-drop" id="support-menu">
           <button type="button" data-route="support/new">Report new issue</button>
+          <button type="button" data-route="chat">Chat with support</button>
           <button type="button" data-route="support/history">Support history</button>
         </div>
       </div>
@@ -170,8 +171,9 @@
     <!-- ── SUPPORT ────────────────────────────────────────────────────────── -->
     <section class="panel" id="panel-support" hidden>
       <div class="panel-head"><h2>Support</h2></div>
-      <p class="sub">Raise a new issue, or follow the tickets your company has already reported.</p>
+      <p class="sub">Raise a new issue, chat with the after-sales team, or follow the tickets your company has already reported.</p>
       <div class="route-cards">
+        <button type="button" class="route-card" data-route="chat"><b>Chat with support</b><span>Talk to Indrones after-sales in real time. Label an IR to file the chat and its files into that IR.</span></button>
         <button type="button" class="route-card" data-route="support/new"><b>Report new issue</b><span>Open the customer support form and get an IR number.</span></button>
         <button type="button" class="route-card" data-route="support/history"><b>Support history</b><span>Every IR your company has raised with us.</span></button>
       </div>
@@ -4656,6 +4658,11 @@
   // the throw takes `window.CustomerPortal` down with it: the portal then never appears
   // at all, and the only symptom is a blank page.
   function wirePortal() {
+    // Chat entry points stay hidden until a chat backend is configured for this
+    // deployment (localhost staging defaults to the local chat server).
+    if (!(window.IPChat && window.IPChat.baseUrl && window.IPChat.baseUrl({}))) {
+      document.querySelectorAll('[data-route="chat"]').forEach(el => { el.hidden = true; });
+    }
     document.querySelectorAll('.js-signin').forEach(el =>
       el.addEventListener('click', e => { e.preventDefault(); showSignin(''); }));
 
@@ -4676,6 +4683,7 @@
         if (el.tagName === 'A' && el.getAttribute('href') && el.getAttribute('href').indexOf('#') !== 0) return;
         e.preventDefault();
         const route = String(el.dataset.route || 'home');
+        if (route === 'chat') { showPortalChat(); return; }
         if (location.hash === '#/' + route) showPortalPage(route);
         else location.hash = '#/' + route;
         // The Library menu names a platform (or Training videos). The panel opens at
@@ -4940,6 +4948,23 @@
 
   // The caller decides WHEN. Everything above is definitions; nothing touches the
   // document until mount() runs.
+  let _portalChatHandle = null;
+  function showPortalChat() {
+    if (!window.IPChat) return;
+    if (!_portalChatHandle) {
+      _portalChatHandle = window.IPChat.mount(document.body, {
+        baseUrl: window.IPChat.baseUrl ? window.IPChat.baseUrl({}) : '',
+        getIdentity: () => ({
+          email: (ME && ME.email) || '',
+          name: (ME && ME.name) || '',
+          company: (ME && ME.customerOf) || (PORTAL_DATA && PORTAL_DATA.profile && (PORTAL_DATA.profile.company || PORTAL_DATA.profile.name)) || '',
+          role: 'customer',
+        }),
+        getIrs: () => (TICKETS || []).map(t => t.ir).filter(Boolean),
+      });
+    }
+    _portalChatHandle.open();
+  }
   window.CustomerPortal = {
     mount: function (root) {
       if (!root) return;

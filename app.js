@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v206';
+const APP_VERSION = 'v207';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -147,6 +147,11 @@ const CONFIG = {
   // stranger. It is no longer hidden: app.js reveals it only when this string is
   // non-empty, and an empty string still means "no button" rather than a dead `href`.
   WHATSAPP_URL: 'https://wa.me/918655366232',
+
+  // In-app Chat service base URL (REST + SSE, no trailing slash). Empty on
+  // localhost falls back to the staging chat server at http://127.0.0.1:8787;
+  // set this to the office-server/staging URL when that backend is live.
+  CHAT_URL: '',
 
   // ── NO SHEET ADDRESSES LIVE HERE ANY MORE (2026-10-03) ───────────────────────
   // The IR Repository and the legacy workbook used to be named in this file. Both
@@ -4849,7 +4854,7 @@ function renderLayout() {
 // `aria-current` rides along with the class: the highlight is colour, and colour
 // alone is not an announcement.
 function markActiveNav(name) {
-  [['nav-tickets', 'tickets'], ['nav-insights', 'insights'], ['nav-log', 'log'], ['nav-faq', 'faq'], ['nav-setup', 'setup']].forEach(([id, route]) => {
+  [['nav-tickets', 'tickets'], ['nav-insights', 'insights'], ['nav-chat', 'chat'], ['nav-log', 'log'], ['nav-faq', 'faq'], ['nav-setup', 'setup']].forEach(([id, route]) => {
     const el = document.getElementById(id);
     if (!el) return;
     const on = route === name;
@@ -4866,6 +4871,67 @@ function markActiveNav(name) {
 })();
 
 // ─── ROUTER ──────────────────────────────────────────────────────────────────
+// ── IN-APP CHAT ─────────────────────────────────────────────────────────────
+// Chat is an overlay workspace shared with the customer portal (chat.js). Its
+// staging transport is the REST + SSE service in tools/chat-server.mjs; the
+// production backend is selected by CONFIG.CHAT_URL without touching this UI.
+let _chatHandle = null;
+let _chatOpen = false;
+let _chatReturnHash = '#/tickets';
+let _chatNavAway = false;
+
+function chatBaseUrl() {
+  if (CONFIG.CHAT_URL) return String(CONFIG.CHAT_URL).replace(/\/+$/, '');
+  const host = (location && location.hostname) || '';
+  return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host) ? 'http://127.0.0.1:8787' : '';
+}
+function chatConfigured() {
+  return !!(chatBaseUrl() && window.IPChat);
+}
+function applyChatEntry() {
+  const el = document.getElementById('nav-chat');
+  if (!el) return;
+  el.style.display = chatConfigured() ? '' : 'none';
+}
+function ensureChatHandle() {
+  if (_chatHandle || !window.IPChat) return _chatHandle;
+  _chatHandle = window.IPChat.mount(document.body, {
+    baseUrl: chatBaseUrl(),
+    getIdentity: () => {
+      const u = currentUser || {};
+      return { email: u.email || '', name: u.name || '', company: '', role: 'employee' };
+    },
+    getIrs: () => (allIRs || []).map(ir => ir.irNumber).filter(Boolean),
+    onClose: () => {
+      _chatOpen = false;
+      if (_chatNavAway) return;
+      if (location.hash === '#/chat') {
+        const back = _chatReturnHash || '#/tickets';
+        if (back !== '#/chat') location.hash = back;
+        else showIndex();
+      } else if (typeof renderLayout === 'function') {
+        renderLayout();
+      }
+    },
+  });
+  return _chatHandle;
+}
+function showChat(config) {
+  if (!chatConfigured()) {
+    showToast('Chat backend is not configured for this build.');
+    return;
+  }
+  const h = ensureChatHandle();
+  if (!h) return;
+  if (config && config.returnHash) _chatReturnHash = config.returnHash;
+  _chatOpen = true;
+  h.open();
+  markActiveNav('chat');
+  if (config && config.newChat && typeof h.newChat === 'function') {
+    h.newChat({ type: 'internal', ir: config.ir || '' });
+  }
+}
+
 // Hash routes, because GitHub Pages is static with no server rewrite:
 //   #/tickets            → the list (desktop keeps whatever IR was open)
 //   #/tickets/IR409      → that IR's passbook
@@ -4878,6 +4944,7 @@ function currentRoute() {
   const parts = (location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] === 'tickets' && parts[1]) return { name: 'ticket', irNumber: decodeURIComponent(parts[1]) };
   if (parts[0] === 'insights') return { name: 'insights' };
+  if (parts[0] === 'chat') return { name: 'chat' };
   if (parts[0] === 'log') return { name: 'log' };
   if (parts[0] === 'faq') return { name: 'faq' };
   if (parts[0] === 'setup') return { name: 'setup' };
@@ -5358,6 +5425,17 @@ function goFaq() {
 async function handleRoute() {
   if (!currentUser) return;
   const r = currentRoute();
+  if (r.name !== 'chat') _chatReturnHash = location.hash || '#/tickets';
+  if (r.name !== 'chat' && _chatHandle && _chatHandle.isOpen()) {
+    _chatNavAway = true;
+    _chatHandle.close();
+    _chatNavAway = false;
+  }
+  if (r.name === 'chat') {
+    if (_chatHandle && _chatHandle.isOpen()) return;
+    showChat();
+    return;
+  }
 
   if (r.name === 'ticket') {
     // Already showing this IR — don't rebuild every section form.
@@ -5534,7 +5612,7 @@ function showApp() {
   // teardown that got them there (clearLocalAuth) STOPS the nudge poll — so
   // returning here without restarting it left a freshly signed-in user with no
   // comment polling, no IR refresh and no app state, silently and permanently.
-  if (_appBooted) { renderLayout(); syncNavAccess(); startAppData(); return; }
+  if (_appBooted) { renderLayout(); syncNavAccess(); applyChatEntry(); startAppData(); return; }
   _appBooted = true;
 
   // Enter the FIRST screen synchronously, before startAppData() assigns _irsReady
@@ -5580,6 +5658,7 @@ function showApp() {
   setListView('grid');
   applyActivityState(storedFlag(ACTIVITY_KEY));
   syncNavAccess();
+  applyChatEntry();
   // The site-wide palette allowlist, once per session. Deliberately not awaited:
   // the stored preference is already applied, and this only narrows it.
   loadPaletteConfig();
@@ -5615,6 +5694,11 @@ function showApp() {
   // Bell toggle
   const bell = document.getElementById('nudge-bell');
   if (bell) bell.addEventListener('click', toggleNudgePanel);
+  const irChatBtn = document.getElementById('ir-chat-btn');
+  if (irChatBtn) irChatBtn.addEventListener('click', () => {
+    const ir = (currentIR && currentIR.irNumber) || '';
+    showChat({ newChat: true, ir, returnHash: location.hash && location.hash.indexOf('#/chat') !== 0 ? location.hash : '#/tickets' });
+  });
 
   // Enter the route. A hash already in the URL (deep link / restored tab) wins;
   // otherwise start on the IR list without adding a history entry.
@@ -21002,6 +21086,7 @@ function initIcons() {
     ['#nudge-bell .nudge-bell-icon',         'bell'],
     ['#nav-tickets .nav-icon',               'ir'],
     ['#nav-insights .nav-icon',              'chart'],
+    ['#nav-chat .nav-icon',                  'comment'],
     ['#nav-log .nav-icon',                   'pulse'],
     ['#nav-faq .nav-icon',                   'help'],
     ['#nav-setup .nav-icon',                 'settings'],
@@ -21023,6 +21108,7 @@ function initIcons() {
     // fails. So the panel now carries a real <img> (see index.html).
     ['#ir-triage-btn .btn-icon',             'target'],
     ['#ir-nudge-btn .btn-icon',              'comment'],
+    ['#ir-chat-btn .btn-icon',               'comment'],
     ['#ir-history-btn .btn-icon',            'clock'],
     ['#ir-legacy-btn .btn-icon',             'legacy'],
     ['.tab-intake .tab-icon',                'report'],

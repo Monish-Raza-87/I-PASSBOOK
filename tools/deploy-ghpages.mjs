@@ -63,6 +63,8 @@ const SERVED = [
   'app.js',
   'backup.html',
   'base.css',
+  'chat.css',
+  'chat.js',
   'components.css',
   'customer.html',
   'dataflash.js',

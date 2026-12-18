@@ -140,6 +140,15 @@ r.ok('mode changes and firmware errors become timeline events',
   dfReport.events);
 r.ok('chunked and whole-buffer reads produce identical reports including series and events',
   JSON.stringify(DF.analyseBuffer(dfBytes, 17)) === JSON.stringify(DF.analyseBuffer(dfBytes)));
+r.ok('the range-read stream honours airframe rules supplied at creation, matching the buffer path',
+  (() => {
+    const rules = DF.resolveRules({ profiles: { S25: { vibeZReview: 10, vibeZFail: 20 } } }, 'S25');
+    const s = DF.createAnalysisStream(rules);
+    for (let at = 0; at < dfBytes.length; at += 29) s.push(dfBytes.slice(at, Math.min(at + 29, dfBytes.length)));
+    const a = s.finish();
+    const b = DF.analyseBuffer(dfBytes, 0, rules);
+    return a.verdict === b.verdict && a.score.total === b.score.total && JSON.stringify(a) === JSON.stringify(b);
+  })());
 
 r.head('large logs are decimated, not accumulated without bound');
 const many = [DEFS.ATT];

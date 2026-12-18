@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v204';
+const APP_VERSION = 'v205';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -10704,6 +10704,8 @@ const logState = {
   pushed:    '',      // the IR the current report was last pushed into
   chartPreset: '',    // selected graph preset in Flight review
   viewRange:  null,   // [t0, t1] chart zoom/brush window; null = whole flight
+  layout:     2,      // chart columns: 1 or 2 (desktop grid; phone is always 1)
+  selectedChannels: null, // null = active preset; array = custom channel view
   fileObject: null,   // original File/Blob when it is still in this tab
   irSource:   null,   // { ir, fileId, name, size } when read by range from an IR
 };
@@ -10852,6 +10854,14 @@ function logTodayISO() {
 // no network request and no third-party script are needed for it.
 
 const LOG_PRESETS = [
+  { id: 'overview', label: 'Flight overview', panes: [
+    { label: 'Altitude', unit: 'm', ids: ['alt.baro', 'alt.gps', 'alt.rel'] },
+    { label: 'Attitude', unit: 'deg', ids: ['att.roll', 'att.pitch'] },
+    { label: 'Battery voltage', unit: 'V', ids: ['bat.volt', 'bat.cellMin', 'bat.cellMax'] },
+    { label: 'Current', unit: 'A', ids: ['bat.curr'] },
+    { label: 'Vibration', unit: 'm/s/s', ids: ['vibe.x', 'vibe.y', 'vibe.z'] },
+    { label: 'GPS satellites', unit: 'sats', ids: ['gps.sats'] },
+  ] },
   { id: 'altitude', label: 'Altitude & climb', panes: [
     { label: 'Altitude', unit: 'm', ids: ['alt.baro', 'alt.gps', 'alt.rel'] },
     { label: 'Climb rate', unit: 'm/s', ids: ['climb'] },
@@ -10935,6 +10945,50 @@ function logChartPresets(report) {
   }).filter(Boolean);
 }
 
+// Pick the active preset (or the custom channel selection) and return the
+// panes that should be drawn right now. A custom selection is grouped by
+// message group + unit, so degrees never get plotted against volts.
+function logSelectedChannelIds(report) {
+  if (Array.isArray(logState.selectedChannels)) return logState.selectedChannels.slice();
+  const presets = logChartPresets(report);
+  const active = presets.find(p => p.preset.id === logState.chartPreset) || presets[0];
+  if (!active) return [];
+  const ids = [];
+  active.panes.forEach(pane => pane.channels.forEach(ch => {
+    if (ids.indexOf(ch.id) < 0) ids.push(ch.id);
+  }));
+  return ids;
+}
+
+function logPanesForChannels(report, ids) {
+  const byId = new Map(logChannelsOf(report).map(c => [c.id, c]));
+  const picked = [];
+  (ids || []).forEach(id => {
+    const c = byId.get(id);
+    if (c && picked.indexOf(c) < 0) picked.push(c);
+  });
+  const groups = new Map();
+  picked.forEach(c => {
+    const key = (c.group || 'Other') + '|' + (c.unit || '');
+    let g = groups.get(key);
+    if (!g) {
+      g = { label: (c.group || 'Other') + (c.unit ? ' · ' + c.unit : ''), unit: c.unit || '', channels: [] };
+      groups.set(key, g);
+    }
+    g.channels.push(c);
+  });
+  return [...groups.values()];
+}
+
+function logActivePanes(report) {
+  if (Array.isArray(logState.selectedChannels)) {
+    return logState.selectedChannels.length ? logPanesForChannels(report, logState.selectedChannels) : [];
+  }
+  const presets = logChartPresets(report);
+  const active = presets.find(p => p.preset.id === logState.chartPreset) || presets[0];
+  return active ? active.panes : [];
+}
+
 function logSeriesDomain(report) {
   const series = report && report.series;
   if (!series) return null;
@@ -10966,8 +11020,9 @@ function logEffectiveRange(report) {
   return [dom.t0, dom.t1];
 }
 
-function logPaneChartHTML(pane, x0, x1, events) {
-  const W = 640, H = 140, PT = 6, PB = 6;
+function logPaneChartHTML(pane, x0, x1, events, paneIndex) {
+  const W = 640, H = 150, PT = 6, PB = 6;
+  const idx = paneIndex || 0;
   const span = (x1 - x0) || 1;
   let lo = Infinity, hi = -Infinity;
   const visible = pane.channels.map(ch => {
@@ -10983,9 +11038,13 @@ function logPaneChartHTML(pane, x0, x1, events) {
     });
     return { ch, pts };
   });
-  const heading = `<div class="log-chart-head"><span class="log-chart-title">${escHtml(pane.label)}</span>${pane.unit ? `<span class="log-chart-unit">${escHtml(pane.unit)}</span>` : ''}</div>`;
+  const heading = `<div class="log-chart-head">
+    <span class="log-chart-title">${escHtml(pane.label)}</span>
+    ${pane.unit ? `<span class="log-chart-unit">${escHtml(pane.unit)}</span>` : ''}
+    <span class="log-chart-readout" data-log-readout>Hover for values</span>
+  </div>`;
   if (!isFinite(lo) || !isFinite(hi)) {
-    return `<div class="log-chart-pane">${heading}<div class="log-chart-empty">No samples in this time range.</div></div>`;
+    return `<div class="log-chart-pane" data-pane-index="${idx}">${heading}<div class="log-chart-empty">No samples in this time range. Drag the overview or press Fit to widen it.</div></div>`;
   }
   if (hi === lo) {
     const d = Math.abs(lo) * 0.1 || 1;
@@ -10996,15 +11055,16 @@ function logPaneChartHTML(pane, x0, x1, events) {
   }
   const xPix = t => ((t - x0) / span) * W;
   const yPix = v => PT + (1 - (v - lo) / (hi - lo)) * (H - PT - PB);
-  const grids = [0, 0.5, 1].map(f => {
+  const grids = [0, 0.25, 0.5, 0.75, 1].map(f => {
     const y = PT + f * (H - PT - PB);
-    return `<line class="log-chart-grid" x1="0" y1="${y.toFixed(1)}" x2="${W}" y2="${y.toFixed(1)}" vector-effect="non-scaling-stroke"/>`;
+    return `<line class="log-chart-gridline" x1="0" y1="${y.toFixed(1)}" x2="${W}" y2="${y.toFixed(1)}" vector-effect="non-scaling-stroke"/>`;
   }).join('');
+  const vGrids = [0.25, 0.5, 0.75].map(f => `<line class="log-chart-gridline" x1="${(W * f).toFixed(1)}" y1="${PT}" x2="${(W * f).toFixed(1)}" y2="${H - PB}" vector-effect="non-scaling-stroke"/>`).join('');
   const evs = events.filter(e => e && typeof e.t === 'number' && isFinite(e.t) && e.t >= x0 && e.t <= x1).slice(0, 80);
   const markers = evs.map(e => {
     const x = xPix(e.t).toFixed(1);
-    const sev = (e.severity === 'fail' || e.severity === 'review') ? e.severity : 'info';
-    return `<line class="log-chart-event log-chart-event-${sev}" x1="${x}" y1="${PT}" x2="${x}" y2="${H - PB}" vector-effect="non-scaling-stroke"><title>${escHtml(logClock(e.t) + ' · ' + e.label)}</title></line>`;
+    const sev = e.kind === 'mode' ? 'info' : (e.severity === 'fail' || e.severity === 'review') ? e.severity : 'info';
+    return `<line class="log-chart-event log-chart-event-${sev}" x1="${x}" y1="${PT}" x2="${x}" y2="${H - PB}" vector-effect="non-scaling-stroke"><title>${escHtml(logClock(e.t) + ' — ' + e.label)}</title></line>`;
   }).join('');
   const lines = visible.map((v, i) => {
     if (!v.pts.length) return '';
@@ -11022,12 +11082,13 @@ function logPaneChartHTML(pane, x0, x1, events) {
   }).join('');
   const ylabels = `<div class="log-chart-yaxis"><span>${logFormatNum(hi)}</span><span>${logFormatNum((lo + hi) / 2)}</span><span>${logFormatNum(lo)}</span></div>`;
   const xticks = [0, 1 / 3, 2 / 3, 1].map(f => `<span>${logClock(x0 + span * f)}</span>`).join('');
-  return `<div class="log-chart-pane">
+  return `<div class="log-chart-pane" data-pane-index="${idx}">
     ${heading}
     <div class="log-chart-body">
       ${ylabels}
       <svg class="log-chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${escHtml(pane.label + ' over time')}">
-        ${grids}${markers}${lines}
+        ${grids}${vGrids}${markers}${lines}
+        <line class="log-chart-cross" x1="0" y1="${PT}" x2="0" y2="${H - PB}" visibility="hidden" vector-effect="non-scaling-stroke"/>
         <rect class="log-chart-hit" x="0" y="0" width="${W}" height="${H}" data-log-chart="1"/>
         <rect class="log-chart-brush" x="0" y="0" width="0" height="${H}" visibility="hidden"/>
       </svg>
@@ -11037,22 +11098,119 @@ function logPaneChartHTML(pane, x0, x1, events) {
   </div>`;
 }
 
+function logViewerHeaderHTML(report) {
+  const v = logVerdictInfo(report.verdict);
+  const m = report.meta || {};
+  const kindLabel = report.kind === 'tlog' ? 'MAVLink telemetry' : 'DataFlash log';
+  const file = report.fileName || logState.fileName || 'flight log';
+  const bytes = report.fileBytes || logState.fileSize || 0;
+  const duration = m.durationSeconds == null ? '-' : logClock(m.durationSeconds);
+  const bits = [kindLabel, bytes ? logBytes(bytes) : '', m.firmware || '', m.vehicle || '', duration, (m.frames || 0).toLocaleString() + ' frames'];
+  const sub = bits.filter(Boolean).map(escHtml).join(' · ');
+  const cols = logState.layout === 1 ? 1 : 2;
+  return `<div class="log-v-top">
+    <div class="log-v-id">
+      <span class="badge ${v.cls}">${v.word}</span>
+      <div class="log-v-id-text">
+        <span class="log-v-eyebrow">Flight review</span>
+        <strong class="log-v-name">${escHtml(file)}</strong>
+        <span class="log-v-sub">${sub}</span>
+      </div>
+    </div>
+    <div class="log-v-top-actions">
+      <div class="log-v-seg" role="group" aria-label="Chart columns">
+        <button type="button" class="log-v-seg-btn${cols === 1 ? ' is-active' : ''}" data-log-cols="1" aria-pressed="${cols === 1 ? 'true' : 'false'}">1 col</button>
+        <button type="button" class="log-v-seg-btn${cols === 2 ? ' is-active' : ''}" data-log-cols="2" aria-pressed="${cols === 2 ? 'true' : 'false'}">2 col</button>
+      </div>
+      <button type="button" class="log-v-tool-btn" data-log-toggle-loader>Log setup</button>
+    </div>
+  </div>`;
+}
+
+function logChannelsPanelHTML(report) {
+  const channels = logChannelsOf(report);
+  if (!channels.length) return '';
+  const selected = new Set(logSelectedChannelIds(report));
+  const groups = new Map();
+  channels.forEach(c => {
+    const g = c.group || 'Other';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(c);
+  });
+  const rows = [...groups.entries()].map(([group, list]) => `<div class="log-channel-group">
+    <div class="log-channel-group-title">${escHtml(group)}</div>
+    <div class="log-channel-list">
+      ${list.map(c => `<label class="log-channel-item">
+        <input type="checkbox" data-log-channel="${escHtml(c.id)}"${selected.has(c.id) ? ' checked' : ''}/>
+        <span class="log-channel-name">${escHtml(c.label)}</span>
+        ${c.unit ? `<span class="log-channel-unit">${escHtml(c.unit)}</span>` : ''}
+      </label>`).join('')}
+    </div>
+  </div>`).join('');
+  const custom = Array.isArray(logState.selectedChannels);
+  return `<details class="log-v-channels"${custom ? ' open' : ''}>
+    <summary><span>Channels</span><span>${selected.size}/${channels.length}</span></summary>
+    <div class="log-channel-groups">${rows}</div>
+    ${custom ? '<button type="button" class="log-v-clear" data-log-channel-reset>Back to preset</button>' : ''}
+  </details>`;
+}
+
+function logOverviewHTML(report, range, dom, events, panes) {
+  if (!dom) return '';
+  const channels = logChannelsOf(report);
+  let preview = null;
+  (panes || []).some(pane => pane.channels.some(ch => {
+    if (ch.samples && ch.samples.length > 1) { preview = ch; return true; }
+    return false;
+  }));
+  if (!preview) preview = channels.find(c => c.samples && c.samples.length > 1) || channels[0];
+  if (!preview) return '';
+  const pts = (preview.samples || []).filter(p => p && typeof p[0] === 'number' && typeof p[1] === 'number' && isFinite(p[0]) && isFinite(p[1]));
+  if (pts.length < 2) return '';
+  let lo = Infinity, hi = -Infinity;
+  pts.forEach(p => { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; });
+  if (hi === lo) { const d = Math.abs(lo) * 0.1 || 1; lo -= d; hi += d; }
+  else { const d = (hi - lo) * 0.08; lo -= d; hi += d; }
+  const W = 1000, H = 58, PT = 5, PB = 5;
+  const fullSpan = (dom.t1 - dom.t0) || 1;
+  const xPix = t => ((t - dom.t0) / fullSpan) * W;
+  const yPix = v => PT + (1 - (v - lo) / (hi - lo)) * (H - PT - PB);
+  const d = pts.map((p, k) => `${k ? 'L' : 'M'}${xPix(p[0]).toFixed(1)} ${yPix(p[1]).toFixed(1)}`).join(' ');
+  const f0 = Math.max(0, Math.min(1, (range[0] - dom.t0) / fullSpan));
+  const f1 = Math.max(0, Math.min(1, (range[1] - dom.t0) / fullSpan));
+  const selectX = f0 * W, selectW = Math.max(2, (f1 - f0) * W);
+  const markers = events.filter(e => e && typeof e.t === 'number' && isFinite(e.t) && e.t >= dom.t0 && e.t <= dom.t1).slice(0, 100).map(e => {
+    const x = xPix(e.t).toFixed(1);
+    const sev = e.kind === 'mode' ? 'info' : (e.severity === 'fail' || e.severity === 'review') ? e.severity : 'info';
+    return `<line class="log-overview-event log-overview-event-${sev}" x1="${x}" y1="${PT}" x2="${x}" y2="${H - PB}" vector-effect="non-scaling-stroke"/>`;
+  }).join('');
+  return `<div class="log-overview">
+    <div class="log-overview-head"><span class="log-overview-title">Overview · ${escHtml(preview.label)}</span><span>${logClock(dom.t0)}–${logClock(dom.t1)} · drag to zoom</span></div>
+    <svg class="log-overview-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Flight overview; drag to zoom">
+      <line class="log-overview-grid" x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" vector-effect="non-scaling-stroke"/>
+      <path class="log-overview-line" d="${d}" vector-effect="non-scaling-stroke"/>
+      ${markers}
+      <rect class="log-overview-window" x="${selectX.toFixed(1)}" y="0" width="${selectW.toFixed(1)}" height="${H}" vector-effect="non-scaling-stroke"/>
+    </svg>
+  </div>`;
+}
+
 function logMapHTML(report) {
   const raw = report && report.series && Array.isArray(report.series.track) ? report.series.track : [];
   const track = raw.filter(p => Array.isArray(p) && p.length >= 3 && isFinite(p[0]) && isFinite(p[1]) && isFinite(p[2]));
   if (!track.length) {
-    return `<div class="insights-block">
-      <h3 class="insights-h">GPS track</h3>
-      <p class="log-note">No valid GPS coordinates were recorded in this log, so there is no track to draw.</p>
+    return `<div class="log-chart-pane log-map-pane">
+      <div class="log-map-head"><span class="log-chart-title">GPS track</span><span class="log-chart-unit">north up</span></div>
+      <div class="log-map-empty">No valid GPS coordinates were recorded in this log, so there is no track to draw.</div>
     </div>`;
   }
   if (track.length === 1) {
-    return `<div class="insights-block">
-      <h3 class="insights-h">GPS track</h3>
-      <p class="log-note">One GPS point was recorded: ${track[0][1].toFixed(6)}, ${track[0][2].toFixed(6)}. A track needs at least two points.</p>
+    return `<div class="log-chart-pane log-map-pane">
+      <div class="log-map-head"><span class="log-chart-title">GPS track</span><span class="log-chart-unit">north up</span></div>
+      <div class="log-map-empty">One GPS point was recorded: ${track[0][1].toFixed(6)}, ${track[0][2].toFixed(6)}. A track needs at least two points.</div>
     </div>`;
   }
-  const W = 640, H = 280, pad = 26;
+  const W = 900, H = 280, pad = 28;
   const lats = track.map(p => p[1]), lngs = track.map(p => p[2]);
   const minLat = Math.min(...lats), maxLat = Math.max(...lats);
   const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
@@ -11063,29 +11221,35 @@ function logMapHTML(report) {
   const spanX = Math.max(maxX - minX, 1e-7), spanY = Math.max(maxLat - minLat, 1e-7);
   const scale = Math.min((W - 2 * pad) / spanX, (H - 2 * pad) / spanY);
   const cx = (minX + maxX) / 2, cy = (minLat + maxLat) / 2;
-  const px = i => (W / 2 + (xs[i] - cx) * scale).toFixed(1);
-  const py = i => (H / 2 - (track[i][1] - cy) * scale).toFixed(1);
-  const d = track.map((p, i) => `${i ? 'L' : 'M'}${px(i)} ${py(i)}`).join(' ');
+  const px = i => W / 2 + (xs[i] - cx) * scale;
+  const py = i => H / 2 - (track[i][1] - cy) * scale;
+  const d = track.map((p, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} ${py(i).toFixed(1)}`).join(' ');
   const widthM = (maxLng - minLng) * 111320 * cos;
   const heightM = (maxLat - minLat) * 110540;
-  const size = (m) => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km';
-  const startX = px(0), startY = py(0), endX = px(track.length - 1), endY = py(track.length - 1);
-  return `<div class="insights-block">
-    <h3 class="insights-h">GPS track</h3>
+  const size = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km';
+  const startX = px(0).toFixed(1), startY = py(0).toFixed(1), endX = px(track.length - 1).toFixed(1), endY = py(track.length - 1).toFixed(1);
+  const grid = [1, 2, 3].map(k => `<line class="log-map-grid" x1="${(W * k / 4).toFixed(1)}" y1="0" x2="${(W * k / 4).toFixed(1)}" y2="${H}" vector-effect="non-scaling-stroke"/>` +
+    `<line class="log-map-grid" x1="0" y1="${(H * k / 4).toFixed(1)}" x2="${W}" y2="${(H * k / 4).toFixed(1)}" vector-effect="non-scaling-stroke"/>`).join('');
+  return `<div class="log-chart-pane log-map-pane">
+    <div class="log-map-head">
+      <span class="log-chart-title">GPS track</span>
+      <span class="log-chart-unit">north up</span>
+      <span class="log-chart-readout">${track.length} points · ${size(widthM)} × ${size(heightM)}</span>
+    </div>
     <div class="log-map-wrap">
       <svg class="log-map-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="GPS track, north up">
         <rect class="log-map-frame" x="0.5" y="0.5" width="${W - 1}" height="${H - 1}"/>
-        <path class="log-map-track" d="${d}"/>
+        ${grid}
+        <path class="log-map-track" d="${d}" vector-effect="non-scaling-stroke"/>
         <circle class="log-map-start" cx="${startX}" cy="${startY}" r="5"/>
         <circle class="log-map-end" cx="${endX}" cy="${endY}" r="5"/>
       </svg>
       <span class="log-map-north" aria-hidden="true">N ↑</span>
     </div>
-    <div class="log-meta">
-      <span><b>Points</b> ${track.length}</span>
-      <span><b>Approx. footprint</b> ${size(widthM)} × ${size(heightM)}</span>
+    <div class="log-map-foot log-meta">
       <span><b>Start</b> ${track[0][1].toFixed(5)}, ${track[0][2].toFixed(5)}</span>
       <span><b>End</b> ${track[track.length - 1][1].toFixed(5)}, ${track[track.length - 1][2].toFixed(5)}</span>
+      <span><b>Approx. footprint</b> ${size(widthM)} × ${size(heightM)}</span>
     </div>
     <p class="log-note">Drawn from the log's own latitude/longitude samples, north up. No map tiles or network requests are made; use Mission Planner or UAV Log Viewer when you need a street map.</p>
   </div>`;
@@ -11094,9 +11258,9 @@ function logMapHTML(report) {
 function logTimelineHTML(events) {
   const list = Array.isArray(events) ? events.slice().sort((a, b) => (a.t == null ? 1 : 0) - (b.t == null ? 1 : 0) || (a.t == null ? 0 : a.t - b.t)) : [];
   if (!list.length) {
-    return `<div class="insights-block">
-      <h3 class="insights-h">Event timeline</h3>
-      <p class="log-note">No mode, failsafe or status events were recorded in this log.</p>
+    return `<div class="log-events-panel">
+      <div class="log-events-head"><span class="log-events-title">Events</span><span class="log-events-count">0 events</span></div>
+      <div class="log-events-empty">No mode, failsafe or status events were recorded in this log.</div>
     </div>`;
   }
   const shown = list.slice(0, 60);
@@ -11106,18 +11270,17 @@ function logTimelineHTML(events) {
     const at = typeof e.t === 'number' && isFinite(e.t)
       ? `<button type="button" class="log-at log-tl-time" data-log-time="${e.t}" title="Zoom the charts around this event">${logClock(e.t)}</button>`
       : `<span class="log-at log-tl-time">-</span>`;
-    return `<div class="log-tl-item">
+    const tip = [e.label || '', e.detail || ''].filter(Boolean).join(' — ');
+    return `<div class="log-tl-item" title="${escHtml(tip)}">
       ${at}
       <span class="badge ${cls}">${word}</span>
       <span class="log-tl-label">${escHtml(e.label || '')}</span>
       ${e.detail ? `<span class="log-tl-detail">${escHtml(e.detail)}</span>` : ''}
     </div>`;
   }).join('');
-  return `<div class="insights-block">
-    <h3 class="insights-h">Event timeline</h3>
-    <p class="log-note">${list.length} event${list.length === 1 ? '' : 's'} in time order. Mode changes, failsafe/status lines and errors are also marked on the charts; click a time to zoom around it.</p>
+  return `<div class="log-events-panel">
+    <div class="log-events-head"><span class="log-events-title">Events</span><span class="log-events-count">${list.length} event${list.length === 1 ? '' : 's'} · click a time to zoom${list.length > shown.length ? ` · showing first ${shown.length}` : ''}</span></div>
     <div class="log-timeline">${rows}</div>
-    ${list.length > shown.length ? `<p class="log-note">Showing the first ${shown.length} of ${list.length} events; the rest are still marked on the charts.</p>` : ''}
   </div>`;
 }
 
@@ -11126,37 +11289,58 @@ function logReviewHTML(report) {
   const events = Array.isArray(report.events) ? report.events.filter(e => e && typeof e.label === 'string') : [];
   const hasSeries = !!(report.series && (logChannelsOf(report).length || (Array.isArray(report.series.track) && report.series.track.length)));
   if (!presets.length && !events.length && !hasSeries) return '';
-  let active = presets.find(p => p.preset.id === logState.chartPreset) || presets[0] || null;
-  if (active) logState.chartPreset = active.preset.id;
-  const range = active ? logEffectiveRange(report) : null;
-  const zoomed = Array.isArray(logState.viewRange) && logState.viewRange.length === 2;
-  let chart = '';
-  if (active && range) {
-    const buttons = presets.map(x => {
-      const on = active && x.preset.id === active.preset.id;
-      return `<button type="button" class="log-preset${on ? ' is-active' : ''}" data-preset="${escHtml(x.preset.id)}" aria-pressed="${on ? 'true' : 'false'}">${escHtml(x.preset.label)}</button>`;
-    }).join('');
-    const controls = `<div class="log-actions log-chart-controls">
-      <button type="button" class="btn btn-ghost" data-log-zoom="in">Zoom in</button>
-      <button type="button" class="btn btn-ghost" data-log-zoom="out">Zoom out</button>
-      <button type="button" class="btn btn-ghost" data-log-zoom="left">Pan left</button>
-      <button type="button" class="btn btn-ghost" data-log-zoom="right">Pan right</button>
-      <button type="button" class="btn btn-ghost" data-log-zoom="reset"${zoomed ? '' : ' disabled'}>Reset zoom</button>
-      <span class="log-note">${logClock(range[0])}–${logClock(range[1])} · drag across a chart to brush-zoom.</span>
-    </div>`;
-    chart = `<div class="log-presets" role="group" aria-label="Graph presets">${buttons}</div>
-      ${controls}
-      <div class="log-chart-stack">${active.panes.map(p => logPaneChartHTML(p, range[0], range[1], events)).join('')}</div>`;
-  } else if (!presets.length) {
-    chart = `<p class="log-note">No time-series channels were recorded in this log, so there are no charts to draw.</p>`;
+  const custom = Array.isArray(logState.selectedChannels);
+  let active = null;
+  if (!custom) {
+    active = presets.find(p => p.preset.id === logState.chartPreset) || presets[0] || null;
+    if (active) logState.chartPreset = active.preset.id;
   }
-  return `<div class="insights-block">
-      <h3 class="insights-h">Flight review</h3>
-      <p class="log-note">Read on this device. Charts are downsampled to keep large logs light; readings and findings are still computed from every frame.</p>
-      ${chart}
+  const panes = logActivePanes(report);
+  const dom = logSeriesDomain(report);
+  const range = dom ? logEffectiveRange(report) : null;
+  const cols = logState.layout === 1 ? 1 : 2;
+  const zoomed = Array.isArray(logState.viewRange) && logState.viewRange.length === 2;
+  const rangeText = range && dom ? `${logClock(range[0])}–${logClock(range[1])} / ${logClock(dom.t0)}–${logClock(dom.t1)}` : '-';
+  const presetBtns = presets.map(x => {
+    const on = !custom && active && x.preset.id === active.preset.id;
+    const ids = [];
+    x.panes.forEach(p => p.channels.forEach(c => { if (ids.indexOf(c.id) < 0) ids.push(c.id); }));
+    return `<button type="button" class="log-preset${on ? ' is-active' : ''}" data-preset="${escHtml(x.preset.id)}" aria-pressed="${on ? 'true' : 'false'}"><span>${escHtml(x.preset.label)}</span><span class="log-preset-count">${ids.length}</span></button>`;
+  }).join('');
+  const chartHTML = panes.length && range
+    ? panes.map((p, i) => logPaneChartHTML(p, range[0], range[1], events, i)).join('')
+    : `<div class="log-v-empty">No channels selected. Open Channels in the side panel and tick the series you want to plot.</div>`;
+  const controls = `<div class="log-v-timebar">
+    <div class="log-v-timecontrols">
+      <button type="button" class="log-v-tool-btn" data-log-zoom="in" title="Zoom in">+ Zoom</button>
+      <button type="button" class="log-v-tool-btn" data-log-zoom="out" title="Zoom out">− Zoom</button>
+      <button type="button" class="log-v-tool-btn" data-log-zoom="left" title="Pan left">← Pan</button>
+      <button type="button" class="log-v-tool-btn" data-log-zoom="right" title="Pan right">Pan →</button>
+      <button type="button" class="log-v-tool-btn" data-log-zoom="reset"${zoomed ? '' : ' disabled'}>Fit all</button>
     </div>
-    ${logMapHTML(report)}
-    ${logTimelineHTML(events)}`;
+    <span class="log-v-range">${rangeText}</span>
+    <span class="log-v-hint">Drag across any chart or the overview to zoom · click an event to jump</span>
+  </div>`;
+  const overview = range ? logOverviewHTML(report, range, dom, events, panes) : '';
+  return `<section class="log-viewer">
+    ${logViewerHeaderHTML(report)}
+    ${controls}
+    <div class="log-v-workspace">
+      <aside class="log-v-side">
+        <div class="log-v-side-head">Graphs</div>
+        <div class="log-v-presets" role="group" aria-label="Graph presets">${presetBtns}</div>
+        ${logChannelsPanelHTML(report)}
+      </aside>
+      <div class="log-v-main">
+        ${overview}
+        <div class="log-chart-grid" data-layout="${cols}">
+          ${chartHTML}
+          ${logMapHTML(report)}
+        </div>
+        ${logTimelineHTML(events)}
+      </div>
+    </div>
+  </section>`;
 }
 
 function logExportJsonText(report, fileName, fileSize) {
@@ -11196,21 +11380,23 @@ function logHandoffHTML(report) {
   if (!report) return '';
   const canDownload = !!(logState.fileObject || logState.irSource);
   const hasTrack = !!(report.series && Array.isArray(report.series.track) && report.series.track.length >= 2);
-  return `<div class="insights-block">
-    <h3 class="insights-h">Take it further</h3>
-    <p class="log-note">For deeper desktop forensics, use the original file in a dedicated viewer. The download and exports are produced in this tab; the links below only open the tools' own pages.</p>
-    <div class="log-actions">
-      ${canDownload ? '<button type="button" class="btn" id="log-download">Download original log</button>' : ''}
-      <button type="button" class="btn btn-ghost" id="log-export-json">Export analysis JSON</button>
-      ${hasTrack ? '<button type="button" class="btn btn-ghost" id="log-export-gpx">Export GPS track GPX</button>' : ''}
+  return `<details class="log-section log-handoff">
+    <summary><span>Take it further</span><span class="log-section-meta">handoff &amp; exports</span></summary>
+    <div class="log-section-body">
+      <p class="log-note">For deeper desktop forensics, use the original file in a dedicated viewer. The download and exports are produced in this tab; the links below only open the tools' own pages.</p>
+      <div class="log-actions">
+        ${canDownload ? '<button type="button" class="btn" id="log-download">Download original log</button>' : ''}
+        <button type="button" class="btn btn-ghost" id="log-export-json">Export analysis JSON</button>
+        ${hasTrack ? '<button type="button" class="btn btn-ghost" id="log-export-gpx">Export GPS track GPX</button>' : ''}
+      </div>
+      <div class="log-actions">
+        <a class="btn btn-ghost" href="${LOG_HANDOFF_LINKS.missionPlanner}" target="_blank" rel="noopener noreferrer">Mission Planner guide</a>
+        <a class="btn btn-ghost" href="${LOG_HANDOFF_LINKS.uavLogViewer}" target="_blank" rel="noopener noreferrer">Open UAV Log Viewer</a>
+        <a class="btn btn-ghost" href="${LOG_HANDOFF_LINKS.qgc}" target="_blank" rel="noopener noreferrer">QGroundControl / PX4</a>
+      </div>
+      <p class="log-note">Mission Planner (Windows) and QGroundControl are desktop apps that open the downloaded file offline. UAV Log Viewer runs in the browser on the public ArduPilot demo; its map needs a Cesium ion token, so open it only for data approved to leave this device. PX4 <b>.ulg</b> logs belong in QGroundControl.</p>
     </div>
-    <div class="log-actions">
-      <a class="btn btn-ghost" href="${LOG_HANDOFF_LINKS.missionPlanner}" target="_blank" rel="noopener noreferrer">Mission Planner guide</a>
-      <a class="btn btn-ghost" href="${LOG_HANDOFF_LINKS.uavLogViewer}" target="_blank" rel="noopener noreferrer">Open UAV Log Viewer</a>
-      <a class="btn btn-ghost" href="${LOG_HANDOFF_LINKS.qgc}" target="_blank" rel="noopener noreferrer">QGroundControl / PX4</a>
-    </div>
-    <p class="log-note">Mission Planner (Windows) and QGroundControl are desktop apps that open the downloaded file offline. UAV Log Viewer runs in the browser on the public ArduPilot demo; its map needs a Cesium ion token, so open it only for data approved to leave this device. PX4 <b>.ulg</b> logs belong in QGroundControl.</p>
-  </div>`;
+  </details>`;
 }
 
 function logDownloadBlob(filename, blob) {
@@ -11301,11 +11487,21 @@ function logFocusChartTime(sec) {
 
 function logBrushStart(ev) {
   if (!ev || !ev.target || !ev.target.closest || !logState.report) return;
-  const svg = ev.target.closest('.log-chart-svg');
+  const overview = ev.target.closest('.log-overview-svg');
+  const svg = overview || ev.target.closest('.log-chart-svg');
   if (!svg) return;
   const rect = svg.getBoundingClientRect ? svg.getBoundingClientRect() : null;
   if (!rect || !rect.width) return;
-  _logBrush = { svg, x0: ev.clientX, rect, range: logEffectiveRange(logState.report) };
+  let range;
+  if (overview) {
+    const dom = logSeriesDomain(logState.report);
+    if (!dom) return;
+    range = [dom.t0, dom.t1];
+  } else {
+    range = logEffectiveRange(logState.report);
+  }
+  if (!range) return;
+  _logBrush = { svg, x0: ev.clientX, rect, range, overview: !!overview };
 }
 
 function logBrushMove(ev) {
@@ -11314,11 +11510,12 @@ function logBrushMove(ev) {
   const startPx = Math.max(0, Math.min(state.rect.width, state.x0 - state.rect.left));
   const curPx = Math.max(0, Math.min(state.rect.width, ev.clientX - state.rect.left));
   const x = Math.min(startPx, curPx), w = Math.abs(curPx - startPx);
-  const el = state.svg.querySelector ? state.svg.querySelector('.log-chart-brush') : null;
+  const el = state.svg.querySelector ? state.svg.querySelector(state.overview ? '.log-overview-window' : '.log-chart-brush') : null;
   if (el) {
-    el.setAttribute('x', String((x / state.rect.width) * 640));
-    el.setAttribute('width', String((w / state.rect.width) * 640));
-    el.setAttribute('visibility', w > 2 ? 'visible' : 'hidden');
+    const W = state.overview ? 1000 : 640;
+    el.setAttribute('x', String((x / state.rect.width) * W));
+    el.setAttribute('width', String((w / state.rect.width) * W));
+    if (!state.overview) el.setAttribute('visibility', w > 2 ? 'visible' : 'hidden');
   }
 }
 
@@ -11329,19 +11526,73 @@ function logBrushEnd(ev) {
   const x1 = ev && typeof ev.clientX === 'number' ? ev.clientX : state.x0;
   const startPx = Math.max(0, Math.min(state.rect.width, state.x0 - state.rect.left));
   const endPx = Math.max(0, Math.min(state.rect.width, x1 - state.rect.left));
-  const el = state.svg.querySelector ? state.svg.querySelector('.log-chart-brush') : null;
-  if (el) el.setAttribute('visibility', 'hidden');
-  if (Math.abs(endPx - startPx) < 8 || !state.range) return;
+  const el = state.svg.querySelector ? state.svg.querySelector(state.overview ? '.log-overview-window' : '.log-chart-brush') : null;
+  if (el && !state.overview) el.setAttribute('visibility', 'hidden');
+  if (Math.abs(endPx - startPx) < 8 || !state.range) {
+    if (state.overview) renderLog();
+    return;
+  }
   const [a, b] = state.range;
   const span = b - a;
   const f0 = Math.min(startPx, endPx) / state.rect.width;
   const f1 = Math.max(startPx, endPx) / state.rect.width;
-  if (f1 - f0 < 0.01) return;
+  if (f1 - f0 < 0.01) { if (state.overview) renderLog(); return; }
   logState.viewRange = [+(a + span * f0).toFixed(3), +(a + span * f1).toFixed(3)];
   renderLog();
 }
 
-// ── the report, rendered ──────────────────────────────────────────────────────
+function logSampleNearest(samples, t) {
+  if (!Array.isArray(samples) || !samples.length) return null;
+  let lo = 0, hi = samples.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid][0] < t) lo = mid; else hi = mid;
+  }
+  return Math.abs(samples[lo][0] - t) <= Math.abs(samples[hi][0] - t) ? samples[lo] : samples[hi];
+}
+
+function logHoverChart(ev) {
+  if (_logBrush || !ev || !ev.target || !ev.target.closest || !logState.report) return;
+  const svg = ev.target.closest('.log-chart-svg');
+  if (!svg || !svg.getBoundingClientRect) return;
+  const rect = svg.getBoundingClientRect();
+  if (!rect || !rect.width) return;
+  const range = logEffectiveRange(logState.report);
+  if (!range) return;
+  const f = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+  const t = range[0] + f * (range[1] - range[0]);
+  const cross = svg.querySelector ? svg.querySelector('.log-chart-cross') : null;
+  if (cross) {
+    cross.setAttribute('x1', (f * 640).toFixed(1));
+    cross.setAttribute('x2', (f * 640).toFixed(1));
+    cross.setAttribute('visibility', 'visible');
+  }
+  const paneEl = svg.closest ? svg.closest('.log-chart-pane') : null;
+  const idx = paneEl && paneEl.dataset ? Number(paneEl.dataset.paneIndex) : 0;
+  const pane = logActivePanes(logState.report)[idx];
+  const readout = paneEl && paneEl.querySelector ? paneEl.querySelector('[data-log-readout]') : null;
+  if (readout) {
+    if (!pane) { readout.textContent = logClock(t); return; }
+    const bits = pane.channels.map(ch => {
+      const p = logSampleNearest(ch.samples, t);
+      return p ? `${ch.label} ${logFormatNum(p[1])}${ch.unit ? ' ' + escHtml(ch.unit) : ''}` : '';
+    }).filter(Boolean);
+    readout.textContent = logClock(t) + (bits.length ? ' · ' + bits.join(' · ') : ' · no sample');
+  }
+}
+
+function logLeaveChart(ev) {
+  if (!ev || !ev.target || !ev.target.closest) return;
+  const svg = ev.target.closest('.log-chart-svg');
+  if (!svg) return;
+  const cross = svg.querySelector ? svg.querySelector('.log-chart-cross') : null;
+  if (cross) cross.setAttribute('visibility', 'hidden');
+  const paneEl = svg.closest ? svg.closest('.log-chart-pane') : null;
+  const readout = paneEl && paneEl.querySelector ? paneEl.querySelector('[data-log-readout]') : null;
+  if (readout) readout.textContent = 'Hover for values';
+}
+
+// ── the report, rendered ───────────────────────────────────────────────────
 //
 // Shared by the analyser pane and the read-only field on a passbook, so the two
 // can never drift into showing different things. `jump` is what separates them:
@@ -11465,20 +11716,51 @@ function logScoreHTML(report) {
 
 function logReportHTML(report, opts) {
   const jump = !!(opts && opts.jump);
+  const review = !!(opts && opts.review);
   const v = logVerdictInfo(report.verdict);
   const m = report.meta || {};
-  const duration = m.durationSeconds == null ? '—' : logClock(m.durationSeconds);
+  const duration = m.durationSeconds == null ? '-' : logClock(m.durationSeconds);
+  const findings = report.findings || [];
+  const params = report.parameters || [];
+
+  if (review) {
+    const hasReview = !!(report.series || (report.events && report.events.length));
+    const findingsLabel = findings.length ? `${findings.length} finding${findings.length === 1 ? '' : 's'}` : 'no findings';
+    const scoreText = report.score && report.score.total != null ? ` · score ${report.score.total}/100` : '';
+    const summaryMeta = `${v.word}${scoreText} · ${findingsLabel}`;
+    const profileOrTlog = report.kind === 'tlog' ? logTlogStatsHTML(report) : logProfileNoteHTML();
+    const header = hasReview
+      ? logReviewHTML(report)
+      : `<section class="log-viewer">${logViewerHeaderHTML(report)}</section>`;
+    return `${header}
+      <details class="log-section" open>
+        <summary><span>Score &amp; findings</span><span class="log-section-meta">${escHtml(summaryMeta)}</span></summary>
+        <div class="log-section-body">
+          ${profileOrTlog}
+          ${logScoreHTML(report)}
+          <div class="insights-block">
+            <h3 class="insights-h">Findings</h3>
+            <div class="log-stack">${logFindingsHTML(report, jump)}</div>
+          </div>
+        </div>
+      </details>
+      ${params.length ? `<details class="log-section">
+        <summary><span>Parameters</span><span class="log-section-meta">${params.length} column${params.length === 1 ? '' : 's'}</span></summary>
+        <div class="log-section-body">${logParametersHTML(report, jump)}</div>
+      </details>` : ''}`;
+  }
+
   return `
     <div class="insights-block">
       <div class="log-verdict">
         <span class="badge ${v.cls}">${v.word}</span>
         <span class="log-verdict-n">${v.word}</span>
-        ${report.fileName ? `<span class="log-verdict-file">${escHtml(report.fileName)}${report.fileBytes ? ' · ' + logBytes(report.fileBytes) : ''}</span>` : ''}
+        ${report.fileName ? `<span class="log-verdict-file">${escHtml(report.fileName)}${report.fileBytes ? ' — ' + logBytes(report.fileBytes) : ''}</span>` : ''}
       </div>
       <p class="log-note">${v.note}</p>
       <div class="log-meta">
         <span><b>Firmware</b> ${escHtml(m.firmware || 'not reported in this log')}</span>
-        <span><b>Vehicle</b> ${escHtml(m.vehicle || '—')}</span>
+        <span><b>Vehicle</b> ${escHtml(m.vehicle || '-')}</span>
         <span><b>Duration</b> ${duration}</span>
         <span><b>Frames</b> ${(m.frames || 0).toLocaleString()}</span>
         ${m.skippedBytes ? `<span><b>Unread bytes</b> ${m.skippedBytes}</span>` : ''}
@@ -11486,19 +11768,12 @@ function logReportHTML(report, opts) {
       </div>
     </div>
     ${logScoreHTML(report)}
-    ${opts && opts.review ? logReviewHTML(report) : ''}
     <div class="insights-block">
       <h3 class="insights-h">Findings</h3>
       <div class="log-stack">${logFindingsHTML(report, jump)}</div>
     </div>
     ${logParametersHTML(report, jump)}`;
 }
-
-// ── what gets STORED ──────────────────────────────────────────────────────────
-//
-// The report above is the screen's shape; this is the passbook's. They differ on
-// purpose: the passbook does not need every message's frame count, and trimming it
-// here is what keeps the stored report at a few KB instead of growing with the log.
 
 function logReportForStore(report, fileName, fileSize) {
   const m = report.meta || {};
@@ -11712,6 +11987,7 @@ async function readLargeIREvidence(ir, fileId, meta) {
   logState.pushed = '';
   logState.chartPreset = '';
   logState.viewRange = null;
+  logState.selectedChannels = null;
   logState.fileObject = null;
   logState.irSource = { ir, fileId, name, size };
   renderLog();
@@ -11778,6 +12054,7 @@ async function readLogFromIR() {
   logState.report = null;
   logState.chartPreset = '';
   logState.viewRange = null;
+  logState.selectedChannels = null;
   logState.fileObject = null;
   logState.irSource = null;
   renderLog();
@@ -11839,7 +12116,7 @@ function renderLog() {
   if (!body) return;
 
   // The script tag is in index.html before app.js, so this only fires if THAT
-  // failed to load — which is worth saying plainly rather than showing an empty
+  // failed to load - which is worth saying plainly rather than showing an empty
   // pane. Deliberately NO glyph: the emoji ledger in smoke-ui.mjs only goes down,
   // and a message this rare is not a reason to spend one.
   if (!window.DataFlash) {
@@ -11850,24 +12127,20 @@ function renderLog() {
   const r = logState.report;
   const parts = [];
 
-  // 1 — the file. Picking one starts the read; there is no second "Analyse" tap.
-  // The airframe sits ABOVE the file on purpose: the limits are applied during the
-  // read, so a picker underneath the result would be a control that changes nothing
-  // until the log is read a second time.
-  //
-  // BEFORE the upload: the optional IR. Its folder is where the log usually already
-  // is, so the reader can pick the ticket first and read the file in place.
-  parts.push(`<div class="insights-block">
+  // 1 - the loader. Picking a file starts the read; there is no second "Analyse"
+  // tap. When a report is already open the whole setup block folds into a single
+  // bar so the flight viewer is what lands on screen, not a wall of form notes.
+  const setup = [];
+  setup.push(`<div class="insights-block">
     <h3 class="insights-h">Working on an IR <span class="log-optional">optional</span></h3>
     <div class="log-actions">
       ${logWorkingIRSelectHTML()}
     </div>
-    <p class="log-note">Pick an IR to read a DataFlash <b>.bin</b> or MAVLink <b>.tlog</b> already filed in its By ID folder — no download and re-upload. Leave it on “No IR” to read a file from this device only.</p>
+    <p class="log-note">Pick an IR to read a DataFlash <b>.bin</b> or MAVLink <b>.tlog</b> already filed in its By ID folder - no download and re-upload. Leave it on "No IR" to read a file from this device only.</p>
     <p class="log-note">A <b>.bin</b> is read as ArduPilot DataFlash; a <b>.tlog</b> is read as MAVLink telemetry. A <b>.log</b> is usually a text log and is not read.</p>
     ${logIREvidenceHTML()}
   </div>`);
-
-  parts.push(`<div class="insights-block">
+  setup.push(`<div class="insights-block">
     <h3 class="insights-h">Flight log from this device (.bin or .tlog)</h3>
     <div class="log-actions">
       <label class="log-note" for="log-model">Airframe</label>
@@ -11876,22 +12149,33 @@ function renderLog() {
     </div>
     <div class="log-actions">
       <input type="file" id="log-file" accept=".bin,.BIN,.tlog,.TLOG,application/octet-stream" />
-      ${logState.fileName ? `<span class="log-verdict-file">${escHtml(logState.fileName)} · ${logBytes(logState.fileSize)}</span>` : ''}
+      ${logState.fileName ? `<span class="log-verdict-file">${escHtml(logState.fileName)} — ${logBytes(logState.fileSize)}</span>` : ''}
       ${logState.fileName && !logState.busy ? `<button type="button" class="btn btn-ghost" id="log-clear">Clear</button>` : ''}
     </div>
-    <p class="log-note">Read on this device. The .bin is never uploaded — only the report below is kept, and only if you push it into an IR.</p>
+    <p class="log-note">Read on this device. The .bin is never uploaded - only the report below is kept, and only if you push it into an IR.</p>
     <p class="log-note">A log does not say which aircraft it came from, so pick the airframe before reading it: that is what chooses the limits it is scored against.</p>
   </div>`);
 
-  // 2 — progress. Only while reading, and only ever in place (see paintLogProgress).
-  if (logState.busy) {
+  if (r) {
+    const fileLabel = logState.fileName ? escHtml(logState.fileName) : 'loaded log';
+    parts.push(`<details class="log-loader">
+      <summary><span>Log setup</span><span class="log-section-meta">${fileLabel} · change file or IR</span></summary>
+      <div class="log-loader-body">${setup.join('')}</div>
+    </details>`);
+  } else {
+    parts.push(...setup);
+  }
+
+  // 2 - progress. Only while reading a new log, and only ever in place (see
+  // paintLogProgress). A push report in flight is not a read.
+  if (logState.busy && !r) {
     parts.push(`<div class="insights-block">
       <div class="log-progress"><div style="width:${Math.round(logState.progress * 100)}%"></div></div>
-      <p class="log-note">Reading… ${Math.round(logState.progress * 100)}%</p>
+      <p class="log-note">Reading. ${Math.round(logState.progress * 100)}%</p>
     </div>`);
   }
 
-  // 3 — a rejection is a real answer, not a failure to hide.
+  // 3 - a rejection is a real answer, not a failure to hide.
   if (logState.error) {
     parts.push(`<div class="insights-block">
       <h3 class="insights-h">That file could not be read</h3>
@@ -11899,39 +12183,33 @@ function renderLog() {
     </div>`);
   }
 
-  // 4 — the report.
+  // 4 - the viewer / report. This comes BEFORE the score and findings blocks,
+  // which live in collapsible sections below the charts.
   if (r) {
-    if (r.kind === 'tlog') {
-      parts.push(logTlogStatsHTML(r));
-    } else {
-      parts.push(logProfileNoteHTML());
-    }
     parts.push(logReportHTML(r, { jump: r.kind !== 'tlog', review: true }));
   }
 
-  // 5 — the push. Beneath the verdict, because that is the decision it follows, and
-  // it is the only thing here that WRITES.
+  // 5 - the push and the companion handoff. Beneath the report, because the
+  // viewer is what the engineer is reading; the write action stays secondary.
   if (r && !logState.busy) {
     const canPush = canEditSection('sec-d');
-    parts.push(`<div class="insights-block">
-      <h3 class="insights-h">Push into an IR</h3>
+    parts.push(`<div class="log-section log-push-panel">
+      <div class="log-push-head"><span class="log-section-title">Push into an IR</span><span class="log-section-meta">appends to Section C, never overwrites</span></div>
       <div class="log-actions">
         ${logTargetSelectHTML()}
         <button type="button" class="btn" id="log-push"${canPush && logState.target ? '' : ' disabled'}>Push to IR</button>
       </div>
       <p class="log-note">${canPush
-        ? 'Appends the summary to Section C → Description of Investigation (it never overwrites what is already written), stamps the Analysis Date if it is empty, and stores the full report on the section.'
+        ? 'Appends the summary to Section C — Description of Investigation (it never overwrites what is already written), stamps the Analysis Date if it is empty, and stores the full report on the section.'
         : 'You do not have edit rights on Section C, so the report cannot be pushed from this account.'}</p>
       ${logState.pushed ? `<p class="log-note">Pushed into <b>${escHtml(logState.pushed)}</b>. Open it to read the note that was written.</p>` : ''}
     </div>`);
     parts.push(logHandoffHTML(r));
   }
 
-  body.innerHTML = `<div class="log-stack">${parts.join('')}</div>`;
+  body.innerHTML = `<div class="log-deck log-stack">${parts.join('')}</div>`;
 }
 
-// Progress repaints the BAR, not the pane. A re-render per chunk would rebuild the
-// whole report markup — and, worse, throw away the file input's own state.
 function paintLogProgress(p) {
   const bar = logView && logView.querySelector('.log-progress > div');
   if (bar) bar.style.width = Math.round(p * 100) + '%';
@@ -11962,6 +12240,7 @@ async function analyseLogFile(file) {
   logState.pushed = '';
   logState.chartPreset = '';
   logState.viewRange = null;
+  logState.selectedChannels = null;
   logState.fileObject = file;
   logState.irSource = null;
   renderLog();
@@ -12006,6 +12285,7 @@ function resetLog() {
   logState.pushed = '';
   logState.chartPreset = '';
   logState.viewRange = null;
+  logState.selectedChannels = null;
   logState.fileObject = null;
   logState.irSource = null;
   const inp = document.getElementById('log-file');
@@ -12215,6 +12495,15 @@ function jumpToFaqSection(id) {
 if (logView) {
   logView.addEventListener('change', e => {
     const t = e.target;
+    if (t && t.dataset && t.dataset.logChannel) {
+      const id = t.dataset.logChannel;
+      let ids = logSelectedChannelIds(logState.report);
+      if (t.checked) { if (ids.indexOf(id) < 0) ids.push(id); }
+      else ids = ids.filter(x => x !== id);
+      logState.selectedChannels = ids;
+      renderLog();
+      return;
+    }
     if (!t || !t.id) return;
     if (t.id === 'log-target') {
       logState.target = t.value || '';
@@ -12245,7 +12534,7 @@ if (logView) {
       // "read it again" is honest; re-scoring a stored report silently is not.
       if (logState.report) {
         resetLog();
-        showToast('Airframe changed — pick the log again to score it against ' + (logState.model || 'the default profile'));
+        showToast('Airframe changed - pick the log again to score it against ' + (logState.model || 'the default profile'));
       } else {
         renderLog();
       }
@@ -12260,10 +12549,30 @@ if (logView) {
     if (t.closest('#log-read-ir')) { readLogFromIR(); return; }
     if (t.closest('#log-push')) { pushLogToIR(); return; }
     if (t.closest('#log-limits')) { openAnalyserLimitsModal(); return; }
+    const cols = t.closest('[data-log-cols]');
+    if (cols) {
+      logState.layout = Number(cols.dataset.logCols) === 1 ? 1 : 2;
+      renderLog();
+      return;
+    }
+    const loaderBtn = t.closest('[data-log-toggle-loader]');
+    if (loaderBtn) {
+      const d = document.querySelector('.log-loader');
+      if (d) {
+        d.open = !d.open;
+        if (d.open && d.scrollIntoView) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      return;
+    }
+    if (t.closest('[data-log-channel-reset]')) {
+      logState.selectedChannels = null;
+      renderLog();
+      return;
+    }
     const preset = t.closest('[data-preset]');
     if (preset) {
       logState.chartPreset = preset.dataset.preset || '';
-      logState.viewRange = null;
+      logState.selectedChannels = null;
       renderLog();
       return;
     }
@@ -12291,7 +12600,9 @@ if (logView) {
   });
   logView.addEventListener('pointerdown', logBrushStart);
   logView.addEventListener('pointermove', logBrushMove);
+  logView.addEventListener('pointermove', logHoverChart);
   logView.addEventListener('pointerup', logBrushEnd);
+  logView.addEventListener('pointerleave', logLeaveChart);
   logView.addEventListener('pointercancel', () => { _logBrush = null; });
 }
 

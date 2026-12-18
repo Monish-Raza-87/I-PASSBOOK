@@ -251,8 +251,10 @@ r.ok('mode changes and the failsafe status line become events',
 const { T: L, byId } = loadApp(`
   renderLog, logState, logReviewHTML, logChartPresets, logSeriesDomain, logEffectiveRange,
   logZoomChart, logFocusChartTime, logBrushStart, logBrushMove, logBrushEnd,
+  logActivePanes, logSelectedChannelIds, logHoverChart,
   logExportJsonText, logTrackGpxText, logReportForStore, logMapHTML, logTimelineHTML,
   logHandoffHTML,
+  get logView() { return logView; },
   set allIRs(v) { allIRs = v; },
   set reportJSON(s) { logState.report = JSON.parse(s); },
   set fileObject(v) { logState.fileObject = v; },
@@ -291,6 +293,12 @@ r.ok('the GPS track map is drawn from the log, not a tile request', /class="log-
 r.ok('the event timeline marks mode changes and errors', /class="log-timeline"/.test(html) &&
   /Mode: LOITER/.test(html) && /Mode: RTL/.test(html) && /Firmware error/.test(html) &&
   /data-log-time=/.test(html));
+r.ok('the default view is a multi-panel overview with an overview scrubber, channel browser and column toggle',
+  /data-preset="overview"[^>]*aria-pressed="true"/.test(html) &&
+  /class="log-overview-svg"/.test(html) && /class="log-overview-window"/.test(html) &&
+  /class="log-v-side"/.test(html) && /data-log-channel=/.test(html) &&
+  /data-log-cols="2"/.test(html) && (html.match(/class="log-chart-pane/g) || []).length >= 6,
+  (html.match(/class="log-chart-pane/g) || []).length);
 
 r.ok('selecting a preset changes the chart to that family',
   (() => {
@@ -305,8 +313,36 @@ r.ok('battery preset exposes voltage and current panes',
     L.renderLog();
     return /data-preset="battery"[^>]*aria-pressed="true"/.test(body()) && /Pack voltage/.test(body()) && /Current/.test(body());
   })(), body().slice(0, 500));
+r.ok('the layout toggle switches the desktop grid between two columns and one',
+  (() => {
+    L.logState.layout = 1;
+    L.renderLog();
+    const one = /class="log-chart-grid" data-layout="1"/.test(body());
+    L.logState.layout = 2;
+    L.renderLog();
+    return one && /class="log-chart-grid" data-layout="2"/.test(body());
+  })());
+r.ok('unticking a channel builds a custom view without losing the rest',
+  (() => {
+    L.logState.chartPreset = 'overview';
+    L.logState.selectedChannels = null;
+    L.renderLog();
+    const before = L.logSelectedChannelIds(L.logState.report);
+    const drop = before[0];
+    L.logView.dispatch('change', { target: { dataset: { logChannel: drop }, checked: false } });
+    const h = body();
+    const ok = Array.isArray(L.logState.selectedChannels) &&
+      L.logState.selectedChannels.indexOf(drop) < 0 &&
+      L.logState.selectedChannels.length === before.length - 1 &&
+      /data-log-channel-reset/.test(h) && /class="log-chart-pane/.test(h) &&
+      /class="log-chart-svg"/.test(h);
+    L.logState.selectedChannels = null;
+    L.logState.chartPreset = 'overview';
+    L.renderLog();
+    return ok;
+  })(), body().slice(0, 400));
 
-r.head('zoom, pan, brush and event focus change the visible range');
+r.head('zoom, pan, brush, hover and event focus change the visible range');
 L.logState.chartPreset = 'altitude';
 L.logState.viewRange = null;
 L.renderLog();
@@ -341,6 +377,39 @@ r.ok('brush-drag sets a sub-range and updates the brush rectangle', Array.isArra
   Math.abs(L.logState.viewRange[1] - (dom.t0 + full * 0.5)) < 0.05 &&
   brushAttrs.width === '160', { range: L.logState.viewRange, brushAttrs });
 L.logZoomChart('reset');
+const overviewAttrs = {};
+const overviewSvg = {
+  getBoundingClientRect: () => ({ left: 0, width: 1000 }),
+  querySelector: () => ({ setAttribute: (k, v) => { overviewAttrs[k] = v; } }),
+};
+L.logState.chartPreset = 'overview';
+L.logState.viewRange = null;
+L.renderLog();
+L.logBrushStart({ target: { closest: sel => sel === '.log-overview-svg' ? overviewSvg : null }, clientX: 250 });
+L.logBrushMove({ clientX: 500 });
+L.logBrushEnd({ clientX: 500 });
+r.ok('brushing the overview zooms to that share of the whole flight', Array.isArray(L.logState.viewRange) &&
+  Math.abs(L.logState.viewRange[0] - (dom.t0 + full * 0.25)) < 0.05 &&
+  Math.abs(L.logState.viewRange[1] - (dom.t0 + full * 0.5)) < 0.05 &&
+  overviewAttrs.width === '250', { range: L.logState.viewRange, overviewAttrs });
+L.logZoomChart('reset');
+r.ok('hovering a chart updates the crosshair and the live channel values',
+  (() => {
+    L.logState.chartPreset = 'overview';
+    L.logState.viewRange = null;
+    L.renderLog();
+    const cross = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+    const readout = { textContent: 'Hover for values' };
+    const paneEl = { dataset: { paneIndex: '0' }, querySelector: sel => sel === '[data-log-readout]' ? readout : null };
+    const svg = {
+      getBoundingClientRect: () => ({ left: 0, width: 640 }),
+      querySelector: sel => sel === '.log-chart-cross' ? cross : null,
+      closest: sel => sel === '.log-chart-pane' ? paneEl : null,
+    };
+    L.logHoverChart({ target: { closest: sel => sel === '.log-chart-svg' ? svg : null }, clientX: 320 });
+    return cross.attrs.visibility === 'visible' && /^0:/.test(readout.textContent) &&
+      /Altitude \(baro\)/.test(readout.textContent);
+  })());
 
 r.head('companion handoff, exports and storage size');
 r.ok('handoff offers local export plus links to Mission Planner, UAV Log Viewer and QGroundControl',

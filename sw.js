@@ -21,7 +21,7 @@
 // name from being filled with bodies the browser's HTTP cache had already gone
 // stale on. That combination — a new name AND fresh bodies inside it — is what
 // makes the app's "update available" check honest.
-const CACHE_NAME = 'ipassbook-v206';
+const CACHE_NAME = 'ipassbook-v207';
 
 // The landing film gets its OWN cache, and that is not tidiness: CACHE_NAME is
 // deleted on every activate, so a 12 MB product film stored in the shell would be
@@ -35,6 +35,7 @@ const FILM_CACHE = 'ipassbook-films-v1';
 const SHELL = [
   './',
   './index.html',
+  './chat.css',       // loaded by chat.js when the Chat overlay opens
   // Design system, in cascade order (see index.html).
   './tokens.css',
   './palette.css',   // re-points the accent role; must load right after tokens.css
@@ -49,6 +50,7 @@ const SHELL = [
   './dataflash.js',   // the flight-log reader; load order must match index.html
   './tlog.js',        // the MAVLink telemetry reader; same, for .tlog
   './photo.js',       // the shared profile-photo editor; staff app and portal
+  './chat.js',        // in-app Chat client (staging REST + SSE UI)
   './i18n.js',        // the English language layer; must be in place before app.js
   './faq-content.js', // the Help & FAQ text; app.js renders #/faq from it on load
   './app.js',

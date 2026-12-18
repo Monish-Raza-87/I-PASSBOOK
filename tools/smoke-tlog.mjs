@@ -46,11 +46,15 @@ function heartbeat(mode) {
   return p;
 }
 function battery(cellMv) {
+  // MAVLink wire order is by field width: current_consumed [0], energy [4],
+  // temperature [8], voltages[10] [10..29], current_battery [30], id/func/type
+  // [32..34], battery_remaining [35].
   const p = new Uint8Array(36);
   const v = new DataView(p.buffer);
-  v.setUint8(0, 0); v.setUint8(1, 0); v.setUint8(2, 0); v.setInt16(3, 300, true);
-  for (let i = 0; i < 10; i++) v.setUint16(5 + i * 2, i === 0 ? cellMv : 0, true);
-  v.setInt16(25, 1200, true);
+  v.setUint8(32, 0); v.setUint8(33, 0); v.setUint8(34, 0);
+  v.setInt16(8, 300, true);
+  for (let i = 0; i < 10; i++) v.setUint16(10 + i * 2, i === 0 ? cellMv : 0xFFFF, true);
+  v.setInt16(30, 1200, true);
   v.setInt8(35, 60);
   return p;
 }

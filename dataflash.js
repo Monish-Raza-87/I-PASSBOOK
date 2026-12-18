@@ -238,7 +238,23 @@ globalThis.DataFlash = (function () {
 
   // Messages the analyser reads. Anything else is counted and skipped, which is
   // what keeps the memory bound independent of how many message types there are.
-  const WATCHED = ['VIBE', 'RCOU', 'ATT', 'BARO', 'GPS', 'BAT', 'POWR', 'ERR', 'MSG', 'VER'];
+  const WATCHED = [
+    'VIBE', 'RCOU', 'ATT', 'BARO', 'GPS', 'BAT', 'POWR', 'ERR', 'MSG', 'VER',
+    'MODE', 'MAG',
+    'EKF', 'XKF1', 'XKF2', 'XKF3', 'XKF4', 'XKF5', 'XKF6',
+    'NKF1', 'NKF2', 'NKF3', 'NKF4', 'NKF5',
+  ];
+  // ArduPilot mode numbers, used only to label MODE frames in the event
+  // timeline and chart tooltips. An unnamed mode is shown as its number, never
+  // as a guess.
+  const ARDUPILOT_MODES = {
+    0: 'STABILIZE', 1: 'ACRO', 2: 'ALT_HOLD', 3: 'AUTO', 4: 'GUIDED',
+    5: 'LOITER', 6: 'RTL', 7: 'CIRCLE', 8: 'POSITION', 9: 'LAND',
+    10: 'OF_LOITER', 11: 'DRIFT', 13: 'SPORT', 14: 'FLIP', 15: 'AUTOTUNE',
+    16: 'POSHOLD', 17: 'BRAKE', 18: 'THROW', 19: 'AVOID_ADSB',
+    20: 'GUIDED_NOGPS', 21: 'SMART_RTL', 22: 'FLOWHOLD', 23: 'FOLLOW',
+    24: 'ZIGZAG', 25: 'SYSTEMID', 26: 'AUTOROTATE', 27: 'AUTO_RTL',
+  };
   const UNITS = {
     VibeX: 'm/s/s', VibeY: 'm/s/s', VibeZ: 'm/s/s',
     Alt: 'm', Press: 'Pa', Spd: 'm/s', NSats: 'sats', Status: 'fix',
@@ -502,6 +518,75 @@ globalThis.DataFlash = (function () {
 
   // ── analysis ────────────────────────────────────────────────────────────────
 
+  // ── bounded chart series ─────────────────────────────────────────────────────────
+  // The analyser has always kept aggregates only. The chart layer needs the
+  // shape over time, but it must not make a 100 MB log cost 100 MB of memory.
+  // Every channel is capped at a fixed number of pairs; when the cap is hit the
+  // oldest half is compacted by keeping every second sample. That preserves the
+  // whole time span, stays deterministic across chunked and whole-buffer reads,
+  // and costs at most a few hundred KB across all channels.
+  const SERIES_CAP = 1200;
+  const TRACK_CAP = 1200;
+
+  function SeriesTrack(cap) { this.cap = cap; this.arr = []; }
+  SeriesTrack.prototype.push = function (t, v) {
+    if (typeof t !== 'number' || !isFinite(t) || typeof v !== 'number' || !isFinite(v)) return;
+    if (this.arr.length >= this.cap) {
+      const next = [];
+      for (let i = 0; i < this.arr.length; i += 2) next.push(this.arr[i]);
+      this.arr = next;
+    }
+    this.arr.push([+t.toFixed(3), +v.toFixed(3)]);
+  };
+
+  function PositionTrack(cap) { this.cap = cap; this.arr = []; }
+  PositionTrack.prototype.push = function (t, lat, lng, alt) {
+    if (typeof t !== 'number' || !isFinite(t)) return;
+    if (typeof lat !== 'number' || !isFinite(lat) || typeof lng !== 'number' || !isFinite(lng)) return;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return;
+    if (this.arr.length >= this.cap) {
+      const next = [];
+      for (let i = 0; i < this.arr.length; i += 2) next.push(this.arr[i]);
+      this.arr = next;
+    }
+    const a = (typeof alt === 'number' && isFinite(alt)) ? +alt.toFixed(2) : null;
+    this.arr.push([+t.toFixed(3), +lat.toFixed(7), +lng.toFixed(7), a]);
+  };
+
+  function createSeriesBag() {
+    const channels = new Map();
+    const track = new PositionTrack(TRACK_CAP);
+    return {
+      add(id, label, unit, group, t, v) {
+        let ch = channels.get(id);
+        if (!ch) {
+          ch = { id, label, unit: unit || '', group: group || '', series: new SeriesTrack(SERIES_CAP) };
+          channels.set(id, ch);
+        }
+        ch.series.push(t, v);
+      },
+      position(t, lat, lng, alt) { track.push(t, lat, lng, alt); },
+      finish() {
+        const list = [];
+        let t0 = null, t1 = null;
+        const noteT = t => {
+          if (t == null || !isFinite(t)) return;
+          if (t0 == null || t < t0) t0 = t;
+          if (t1 == null || t > t1) t1 = t;
+        };
+        [...channels.values()].sort((a, b) => a.id.localeCompare(b.id)).forEach(ch => {
+          if (!ch.series.arr.length) return;
+          ch.series.arr.forEach(p => noteT(p[0]));
+          list.push({ id: ch.id, label: ch.label, unit: ch.unit, group: ch.group, samples: ch.series.arr });
+        });
+        track.arr.forEach(p => noteT(p[0]));
+        return { t0, t1, channels: list, track: track.arr };
+      },
+    };
+  }
+
+  // ── analysis ───────────────────────────────────────────────────────────────────────
+
   function analyse(parsed, rules) {
     // No FMT table means no message has a known length, so nothing can be read
     // and a verdict would be a guess. The two cases are distinguished by what the
@@ -553,6 +638,22 @@ globalThis.DataFlash = (function () {
     const errs = [];
     const msgs = [];
     let firmware = null, vehicle = null;
+    // ── chart series and event timeline ───────────────────────────────────────
+    // These are display-only: the report stored on a passbook trims them, and
+    // the parser's verdict/scoring above does not read them.
+    const series = createSeriesBag();
+    const events = [];
+    let lastMode = null;
+    const addEvent = (kind, severity, t, label, detail) => {
+      if (events.length >= 200) return;
+      events.push({
+        kind, severity,
+        t: (typeof t === 'number' && isFinite(t)) ? +t.toFixed(3) : null,
+        label: String(label || ''),
+        detail: String(detail || ''),
+      });
+    };
+    const EKF_KEEP = /^(IPE|IPN|IVE|IVN|IME|IMN|IRE|IRN|IYaw|IPX|IPY|IVX|IVY|ErSc|ErSw|ErSh|FS|DS|SS|SV|SP|SH|SM|err|Err|Ver|Roll|Pitch|Yaw|VN|VE|VD|PN|PE|PD)$/;
 
     const note = (name, col, v, t) => {
       const key = name + '.' + col;
@@ -576,6 +677,12 @@ globalThis.DataFlash = (function () {
           ['VibeX', 'VibeY', 'VibeZ'].forEach(axis => {
             if (typeof msg[axis] === 'number') note('VIBE', axis, msg[axis], t);
           });
+          series.add('vibe.x', 'Vibe X', 'm/s/s', 'Vibration', t, msg.VibeX);
+          series.add('vibe.y', 'Vibe Y', 'm/s/s', 'Vibration', t, msg.VibeY);
+          series.add('vibe.z', 'Vibe Z', 'm/s/s', 'Vibration', t, msg.VibeZ);
+          ['Clip0', 'Clip1', 'Clip2'].forEach((c, i) => {
+            if (typeof msg[c] === 'number') series.add('vibe.clip' + i, 'Clip ' + (i + 1), 'clips', 'Clipping', t, msg[c]);
+          });
           break;
         }
         case 'RCOU': {
@@ -585,6 +692,7 @@ globalThis.DataFlash = (function () {
             const v = msg[col];
             if (typeof v !== 'number' || !isFinite(v)) return;
             note('RCOU', col, v, t);
+            series.add('motor.' + col, col, 'µs', 'Motors', t, v);
             const saturated = v > LIMITS.rcouHigh ? 'high' : (v < LIMITS.rcouLow ? 'low' : null);
             const current = run.get(col);
             if (saturated) {
@@ -609,6 +717,11 @@ globalThis.DataFlash = (function () {
           note('ATT', 'Roll', roll, t);
           note('ATT', 'Pitch', pitch, t);
           note('ATT', 'Yaw', msg.Yaw, t);
+          series.add('att.roll', 'Roll', 'deg', 'Attitude', t, msg.Roll);
+          series.add('att.pitch', 'Pitch', 'deg', 'Attitude', t, msg.Pitch);
+          series.add('att.yaw', 'Yaw', 'deg', 'Attitude', t, msg.Yaw);
+          series.add('att.desRoll', 'Desired roll', 'deg', 'Attitude', t, msg.DesRoll);
+          series.add('att.desPitch', 'Desired pitch', 'deg', 'Attitude', t, msg.DesPitch);
           if (typeof roll === 'number' && typeof pitch === 'number') {
             if (Math.abs(roll) > LIMITS.attAbsLimit || Math.abs(pitch) > LIMITS.attAbsLimit) {
               add('fail', 'Aircraft past vertical', t,
@@ -633,6 +746,7 @@ globalThis.DataFlash = (function () {
         case 'BARO': {
           const alt = msg.Alt;
           note('BARO', 'Alt', alt, t);
+          series.add('alt.baro', 'Altitude (baro)', 'm', 'Altitude', t, alt);
           if (typeof alt === 'number') {
             if (prevAlt && t != null && prevAlt.t != null) {
               const dt = t - prevAlt.t;
@@ -654,23 +768,83 @@ globalThis.DataFlash = (function () {
         case 'BAT': {
           if (typeof msg.Volt === 'number' && msg.Volt > 0) {
             volts.push(msg.Volt); note('BAT', 'Volt', msg.Volt, t);
+            series.add('bat.volt', 'Pack voltage', 'V', 'Battery', t, msg.Volt);
             if (msg.Volt < batMin) { batMin = msg.Volt; batMinAt = t; }
           }
-          if (typeof msg.Volt2 === 'number' && msg.Volt2 > 0) note('BAT', 'Volt2', msg.Volt2, t);
+          if (typeof msg.Volt2 === 'number' && msg.Volt2 > 0) {
+            note('BAT', 'Volt2', msg.Volt2, t);
+            series.add('bat.volt2', 'Pack 2 voltage', 'V', 'Battery', t, msg.Volt2);
+          }
           if (typeof msg.Curr === 'number') {
             currs.push(msg.Curr); note('BAT', 'Curr', msg.Curr, t);
+            series.add('bat.curr', 'Current', 'A', 'Battery', t, msg.Curr);
             if (msg.Curr > batMaxCurr) { batMaxCurr = msg.Curr; batMaxCurrAt = t; }
           }
           break;
         }
-        case 'POWR': { note('POWR', 'Vcc', msg.Vcc, t); note('POWR', 'Vservo', msg.Vservo, t); break; }
+        case 'POWR': {
+          note('POWR', 'Vcc', msg.Vcc, t); note('POWR', 'Vservo', msg.Vservo, t);
+          series.add('powr.vcc', 'Vcc', 'V', 'Power', t, msg.Vcc);
+          series.add('powr.vservo', 'Vservo', 'V', 'Power', t, msg.Vservo);
+          break;
+        }
         case 'GPS': {
           note('GPS', 'NSats', msg.NSats, t);
           note('GPS', 'Spd', msg.Spd, t);
+          series.add('gps.sats', 'Satellites', 'sats', 'GPS', t, msg.NSats);
+          series.add('speed.gps', 'GPS speed', 'm/s', 'Speed', t, msg.Spd);
+          series.add('gps.fix', 'GPS status', 'fix', 'GPS', t, msg.Status);
+          series.add('alt.gps', 'GPS altitude', 'm', 'Altitude', t, msg.Alt);
+          if (typeof msg.HDop === 'number' && isFinite(msg.HDop) && msg.HDop > 0) {
+            let h = msg.HDop;
+            if (h > 20) h = h / 100;
+            series.add('gps.hdop', 'HDop', '', 'GPS', t, h);
+          }
+          series.position(t, msg.Lat, msg.Lng, msg.Alt);
+          break;
+        }
+        case 'MODE': {
+          const mRaw = msg.Mode;
+          const mNum = (typeof msg.ModeNum === 'number') ? msg.ModeNum
+                     : (typeof mRaw === 'number' ? mRaw : null);
+          const mName = (typeof mRaw === 'string' && mRaw) ? mRaw
+                      : (mNum != null ? (ARDUPILOT_MODES[mNum] || ('mode ' + mNum)) : 'mode changed');
+          if (mName !== lastMode) {
+            lastMode = mName;
+            addEvent('mode', 'info', t, 'Mode: ' + mName,
+              mNum != null ? 'Mode number ' + mNum : '');
+          }
+          break;
+        }
+        case 'MAG': {
+          const mx = (typeof msg.MagX === 'number') ? msg.MagX : msg.MaguX;
+          const my = (typeof msg.MagY === 'number') ? msg.MagY : msg.MaguY;
+          const mz = (typeof msg.MagZ === 'number') ? msg.MagZ : msg.MaguZ;
+          if (typeof mx === 'number' && typeof my === 'number' && (mx !== 0 || my !== 0)) {
+            let hdg = Math.atan2(-my, mx) * 180 / Math.PI;
+            if (hdg < 0) hdg += 360;
+            series.add('mag.heading', 'Compass heading (approx.)', 'deg', 'Compass', t, hdg);
+          }
+          series.add('mag.x', 'Mag X', 'mGauss', 'Compass', t, mx);
+          series.add('mag.y', 'Mag Y', 'mGauss', 'Compass', t, my);
+          series.add('mag.z', 'Mag Z', 'mGauss', 'Compass', t, mz);
+          break;
+        }
+        case 'EKF': case 'XKF1': case 'XKF2': case 'XKF3': case 'XKF4': case 'XKF5': case 'XKF6':
+        case 'NKF1': case 'NKF2': case 'NKF3': case 'NKF4': case 'NKF5': {
+          Object.keys(msg).forEach(col => {
+            if (col === 'TimeUS' || col === 'C' || col === 'ID' || col === 'I') return;
+            if (!EKF_KEEP.test(col)) return;
+            const v = msg[col];
+            if (typeof v !== 'number' || !isFinite(v)) return;
+            series.add('ekf.' + name + '.' + col, name + '.' + col, '', 'EKF', t, v);
+          });
           break;
         }
         case 'ERR': {
           errs.push({ t, subsys: msg.Subsys, code: msg.ECode });
+          addEvent('error', 'fail', t, 'Firmware error',
+            'Subsystem ' + msg.Subsys + ', code ' + msg.ECode);
           break;
         }
         case 'MSG': {
@@ -682,6 +856,10 @@ globalThis.DataFlash = (function () {
                 : firmware.match(/ArduRover/) ? 'rover' : firmware.match(/ArduSub/) ? 'sub' : null);
             }
             msgs.push({ t, text });
+            if (/failsafe|fs_|crash|unhealthy|ekf.*(fail|variance)|brownout|error|fail|bad /i.test(text)) {
+              addEvent(/failsafe|fs_|crash|unhealthy|ekf|brownout/i.test(text) ? 'failsafe' : 'error',
+                'review', t, text, 'MSG');
+            }
           }
           break;
         }
@@ -793,6 +971,8 @@ globalThis.DataFlash = (function () {
         return rank[a.severity] - rank[b.severity] || (a.atSeconds == null ? -1 : a.atSeconds) - (b.atSeconds == null ? -1 : b.atSeconds);
       }),
       parameters,
+      events: events.sort((a, b) => (a.t == null ? -1 : a.t) - (b.t == null ? -1 : b.t)),
+      series: series.finish(),
     };
   }
 
@@ -1341,7 +1521,7 @@ globalThis.DataFlash = (function () {
   }
 
   return {
-    VERSION: '1.0.0',
+    VERSION: '1.1.0',
     LIMITS,
     TUNED,
     resolveRules,

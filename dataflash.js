@@ -587,82 +587,74 @@ globalThis.DataFlash = (function () {
 
   // ── analysis ───────────────────────────────────────────────────────────────────────
 
-  function analyse(parsed, rules) {
-    // No FMT table means no message has a known length, so nothing can be read
-    // and a verdict would be a guess. The two cases are distinguished by what the
-    // scanner actually SAW, not by `frames`: a frame can only be counted once its
-    // length is known, so with no FMT the count is always zero — including for a
-    // file that is full of frames. `unknownTypes` is the honest signal, since it
-    // is filled exactly when a sync pair was found and the type behind it could
-    // not be measured.
+  function analysisEarlyError(parsed) {
     if (!parsed.fmts || !parsed.fmts.size) {
       const sawFrames = !!(parsed.unknownTypes && parsed.unknownTypes.length);
       return {
         ok: false,
         error: sawFrames
-          ? 'This file contains DataFlash frames but no FMT header, so the layout of every message is unknown. The FMT block is normally at the very start — check that the whole file was copied.'
-          : 'This does not look like an ArduPilot DataFlash log — no frames were found.',
+          ? 'This file contains DataFlash frames but no FMT header, so the layout of every message is unknown. The FMT block is normally at the very start - check that the whole file was copied.'
+          : 'This does not look like an ArduPilot DataFlash log - no frames were found.',
       };
     }
+    return null;
+  }
 
-    // `__messages` and `__time` are attached by the entry points that own the
-    // per-message sink. Defaulted rather than assumed: a caller that passes a
-    // bare parser.finish() should get an analysis, not a TypeError.
-    const source = parsed.__messages || [];
-    const findings = [];
-    const params = new Map();          // "MSG.Column" -> Stats
-    // `message` is the DataFlash message the finding came from ('VIBE', 'RCOU',
-    // 'BAT'…), or null for a whole-file observation like truncation. It is what
-    // lets the report point at the parameter block the finding is about, and it
-    // is recorded here rather than inferred from the title later — a title is
-    // prose and changes; this is a fact about where the number came from.
-    const add = (severity, title, atSeconds, detail, message) =>
-      findings.push({
+  // The one analysis state. Decoded frames are folded in as they arrive and
+  // discarded immediately, so a long flight no longer retains one object per
+  // frame and cannot grow the tab's heap with recording length.
+  function createAnalysisState(rules) {
+    const st = {
+      rules,
+      findings: [],
+      params: new Map(),
+      run: new Map(),
+      lastRcouT: null,
+      prevAtt: null,
+      prevAlt: null,
+      volts: new Sample(), currs: new Sample(),
+      batMin: Infinity, batMinAt: null, batMaxCurr: -Infinity, batMaxCurrAt: null,
+      errs: [],
+      msgs: [],
+      firmware: null, vehicle: null,
+      series: createSeriesBag(),
+      events: [],
+      lastMode: null,
+    };
+    st.add = (severity, title, atSeconds, detail, message) =>
+      st.findings.push({
         severity, title,
         atSeconds: atSeconds == null ? null : +atSeconds.toFixed(3),
         detail: detail || '',
         message: message || null,
       });
-
-    // ── RCOU ──
-    const run = new Map();             // column -> {since, value}
-    let lastRcouT = null;
-    // ── ATT ──
-    let prevAtt = null;
-    // ── altitude ──
-    let prevAlt = null;
-    // ── BAT ──
-    const volts = new Sample(), currs = new Sample();
-    let batMin = Infinity, batMinAt = null, batMaxCurr = -Infinity, batMaxCurrAt = null;
-    // ── firmware faults ──
-    const errs = [];
-    const msgs = [];
-    let firmware = null, vehicle = null;
-    // ── chart series and event timeline ───────────────────────────────────────
-    // These are display-only: the report stored on a passbook trims them, and
-    // the parser's verdict/scoring above does not read them.
-    const series = createSeriesBag();
-    const events = [];
-    let lastMode = null;
-    const addEvent = (kind, severity, t, label, detail) => {
-      if (events.length >= 200) return;
-      events.push({
+    st.addEvent = (kind, severity, t, label, detail) => {
+      if (st.events.length >= 200) return;
+      st.events.push({
         kind, severity,
         t: (typeof t === 'number' && isFinite(t)) ? +t.toFixed(3) : null,
         label: String(label || ''),
         detail: String(detail || ''),
       });
     };
-    const EKF_KEEP = /^(IPE|IPN|IVE|IVN|IME|IMN|IRE|IRN|IYaw|IPX|IPY|IVX|IVY|ErSc|ErSw|ErSh|FS|DS|SS|SV|SP|SH|SM|err|Err|Ver|Roll|Pitch|Yaw|VN|VE|VD|PN|PE|PD)$/;
-
-    const note = (name, col, v, t) => {
+    st.note = (name, col, v, t) => {
       const key = name + '.' + col;
-      let s = params.get(key);
-      if (!s) { s = new Stats(); params.set(key, s); }
+      let s = st.params.get(key);
+      if (!s) { s = new Stats(); st.params.set(key, s); }
       s.push(v, t);
     };
+    return st;
+  }
 
-    for (const msg of source) {
+  const EKF_KEEP = /^(IPE|IPN|IVE|IVN|IME|IMN|IRE|IRN|IYaw|IPX|IPY|IVX|IVY|ErSc|ErSw|ErSh|FS|DS|SS|SV|SP|SH|SM|err|Err|Ver|Roll|Pitch|Yaw|VN|VE|VD|PN|PE|PD)$/;
+
+  function analyseConsume(state, msg) {
+    const add = state.add, addEvent = state.addEvent, note = state.note;
+    const params = state.params, run = state.run, series = state.series, events = state.events;
+    const errs = state.errs, msgs = state.msgs, volts = state.volts, currs = state.currs;
+    let lastRcouT = state.lastRcouT, prevAtt = state.prevAtt, prevAlt = state.prevAlt;
+    let batMin = state.batMin, batMinAt = state.batMinAt, batMaxCurr = state.batMaxCurr, batMaxCurrAt = state.batMaxCurrAt;
+    let firmware = state.firmware, vehicle = state.vehicle, lastMode = state.lastMode;
       const name = msg._name;
       const t = msg._t;
       switch (name) {
@@ -865,22 +857,21 @@ globalThis.DataFlash = (function () {
         }
         default: break;
       }
-    }
+    state.lastRcouT = lastRcouT; state.prevAtt = prevAtt; state.prevAlt = prevAlt;
+    state.batMin = batMin; state.batMinAt = batMinAt; state.batMaxCurr = batMaxCurr; state.batMaxCurrAt = batMaxCurrAt;
+    state.firmware = firmware; state.vehicle = vehicle; state.lastMode = lastMode;
+  }
 
-    // ── findings that need the whole run ──────────────────────────────────────
-
-    // VIBRATION AND CLIPPING ARE NOT REPORTED HERE ANY MORE. Both moved into
-    // scoreFlightLog below, which is called before the verdict is folded, so
-    // they still decide it. They moved because BOTH rules changed on 2026-10-06
-    // and two detectors reporting one condition is a bug whatever the numbers:
-    //   - vibration is now PER AXIS (X and Y are read against their own pair of
-    //     limits, Z against a different pair), where this block applied one
-    //     threshold to every axis;
-    //   - clipping is now a count a human accepts or rejects, with a climbing
-    //     count the signal that matters, where this block raised a flat review.
-    // Deleting the old pair rather than editing it is deliberate: leaving either
-    // one alive would report the same fault twice.
-    // A channel still saturated when the log ends never got its closing edge.
+  function analyseFinish(state, parsed, rules, scoreState) {
+    const early = analysisEarlyError(parsed);
+    if (early) return early;
+    const findings = state.findings, params = state.params, run = state.run;
+    const errs = state.errs, msgs = state.msgs, volts = state.volts, currs = state.currs;
+    const series = state.series, events = state.events;
+    const add = state.add;
+    let firmware = state.firmware, vehicle = state.vehicle;
+    const lastRcouT = state.lastRcouT;
+    const batMin = state.batMin, batMinAt = state.batMinAt, batMaxCurr = state.batMaxCurr, batMaxCurrAt = state.batMaxCurrAt;
     run.forEach((st, col) => {
       if (lastRcouT != null && (lastRcouT - st.since) * 1000 >= LIMITS.rcouRunMs) {
         add('fail', `Motor output ${col} still pinned at the end of the log`, st.since,
@@ -930,7 +921,9 @@ globalThis.DataFlash = (function () {
     // Indrones' own rules — the second pass. Merged in BEFORE the verdict is
     // folded so its observations can decide it, and it reads the RCOU findings
     // above rather than measuring motor saturation twice. See scoreFlightLog.
-    const scored = scoreFlightLog(parsed, findings, rules);
+    const scored = scoreState
+      ? scoreFinish(scoreState, parsed, findings, rules)
+      : scoreFlightLog(parsed, findings, rules);
 
     // ── verdict ───────────────────────────────────────────────────────────────
     const worst = findings.reduce((w, f) =>
@@ -976,20 +969,40 @@ globalThis.DataFlash = (function () {
     };
   }
 
-  // ── entry points ────────────────────────────────────────────────────────────
+  // Compatibility entry for callers holding an in-memory __messages array.
+  function analyse(parsed, rules) {
+    const early = analysisEarlyError(parsed);
+    if (early) return early;
+    const state = createAnalysisState(rules);
+    const source = parsed.__messages || [];
+    for (const msg of source) analyseConsume(state, msg);
+    return analyseFinish(state, parsed, rules, null);
+  }
 
-  // Everything in memory. Used by the tests, and by small logs.
-  //
-  // `chunkSize` feeds the same bytes through the STREAMING path in slices
-  // instead of in one push. It exists so the carry logic — including a frame
-  // split between the two sync bytes — is exercised by the same entry point the
+  // The streaming session: both passes consume each frame on arrival, so the
+  // decoded frame is collectable as soon as the sink returns.
+  function createLiveAnalyser(rules) {
+    const state = createAnalysisState(rules);
+    const scoreState = createScoreState(rules);
+    return {
+      push(msg) {
+        analyseConsume(state, msg);
+        scoreConsume(scoreState, msg);
+      },
+      finish(parsed) {
+        return analyseFinish(state, parsed, rules, scoreState);
+      },
+    };
+  }
+
+
   // file reader uses, rather than only being reachable from a browser.
   function analyseBuffer(bytes, chunkSize, rules) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    const messages = [];
     const time = new Stats();
+    const live = createLiveAnalyser(rules);
     const parser = createParser(msg => {
-      messages.push(msg);
+      live.push(msg);
       if (typeof msg.TimeUS === 'number') time.push(msg.TimeUS / 1e6, msg.TimeUS / 1e6);
     });
     if (chunkSize > 0) {
@@ -998,20 +1011,20 @@ globalThis.DataFlash = (function () {
       parser.push(u8);
     }
     const parsed = parser.finish();
-    parsed.__messages = messages;
     parsed.__time = time;
-    return analyse(parsed, rules);
+    return live.finish(parsed);
   }
 
   // Streamed. A 100 MB log must never become a 100 MB string or a 100 MB
-  // Uint8Array — phones run out of memory and the tab dies with no error worth
-  // reading. So the file is read in 4 MB slices and only the parser's own state
-  // is kept.
+  // Uint8Array, nor a heap full of retained message objects: bytes go through
+  // the parser in 4 MB slices and every decoded frame is folded into the
+  // bounded online state and released. The slice loop yields between chunks so
+  // a large file does not freeze the tab.
   async function analyseFile(file, onProgress, rules) {
-    const messages = [];
     const time = new Stats();
+    const live = createLiveAnalyser(rules);
     const parser = createParser(msg => {
-      messages.push(msg);
+      live.push(msg);
       if (typeof msg.TimeUS === 'number') time.push(msg.TimeUS / 1e6, msg.TimeUS / 1e6);
     });
     const total = file.size || 0;
@@ -1022,41 +1035,33 @@ globalThis.DataFlash = (function () {
       parser.push(new Uint8Array(buf));
       at += CHUNK_BYTES;
       if (onProgress) onProgress(Math.min(1, at / total));
+      if (total > CHUNK_BYTES) await new Promise(resolve => setTimeout(resolve, 0));
     }
     const parsed = parser.finish();
-    parsed.__messages = messages;
     parsed.__time = time;
-    return analyse(parsed, rules);
+    return live.finish(parsed);
   }
 
-  // ═══ Indrones' own rules ═══════════════════════════════════════════════════
-  //
-  // A SECOND pass over the same decoded frames, kept separate from the detectors
-  // in `analyse` so that nothing which already worked had to be rewritten. It
-  // turns them into a subscore per area and one overall number, and it reports
-  // the observations that carry a DECISION for a human rather than a number.
-  //
-  // Every NUMBER this pass uses arrives in `rules` — built by resolveRules from
-  // the public defaults in this file and the store's profile for the airframe.
-  // NOTHING Indrones gave us is written below, because this file is published:
-  // see TUNED for the keys that must stay out of it. Where no number has been
-  // agreed, NONE is invented — the area is reported and left unscored, and it
-  // appears in `open` so the gap is visible rather than silently averaged away.
-  //
-  // The method is the desktop analyser's, as Indrones asked (Q14, "same as the
-  // legacy analyser"): an area scores 100 x (fraction of samples inside the
-  // REVIEW level), less a magnitude penalty that reaches 100 at the FAIL level.
-  // An area with only one agreed level (attitude error, PWM spread) gets the
-  // proportion alone — no second number is invented to complete the formula.
-  // The total is the PLAIN MEAN of the areas actually measured, so vibration,
-  // which has three of them, carries the most weight — exactly as it does in the
-  // tool this replaces.
-  //
-  // Comparing two logs of one airframe: drift of no more than the configured
-  // wobble is noise; anything larger must name the area that moved.
-  // Full-charge cell voltage for the Li-ion chemistry these packs use — a
-  // published constant of the cell, not an Indrones figure, and the same 4.2 V for
-  // every airframe in the fleet. It is here only to turn a cell count into a pack
+  // A parser the CALLER feeds, for a log too large to hold as one buffer. The
+  // rules are passed here (not at finish) because the scoring pass consumes
+  // each frame as it arrives; a missing argument means the built-in defaults.
+  function createAnalysisStream(rules) {
+    const time = new Stats();
+    const live = createLiveAnalyser(rules);
+    const parser = createParser(msg => {
+      live.push(msg);
+      if (typeof msg.TimeUS === 'number') time.push(msg.TimeUS / 1e6, msg.TimeUS / 1e6);
+    });
+    return {
+      push: function (u8) { parser.push(u8); },
+      finish: function () {
+        const parsed = parser.finish();
+        parsed.__time = time;
+        return live.finish(parsed);
+      },
+    };
+  }
+
   // voltage on the report ("25.2 V full" beside "6S"); it gates nothing.
   const CELL_FULL_V = 4.2;
 
@@ -1073,72 +1078,39 @@ globalThis.DataFlash = (function () {
     };
   }
 
-  function scoreFlightLog(parsed, findings, rules) {
-    // The numbers this log is judged against: the public defaults, overlaid with
-    // whatever the store's profile for this airframe says. An absent key means no
-    // gate was agreed, and every threshold below is therefore read as "is there
-    // one?" before it is compared to anything.
+  function createScoreState(rules) {
     const R = rules || LIMITS;
-    // What the declared pack lets us SAY about a reading — and nothing more. Every
-    // input is a fact about the aircraft (cells in series, packs in parallel, cell
-    // capacity) and every output is arithmetic on those facts. There is no rule
-    // here and nothing here can fail a log; it is only what turns a number into one
-    // that can be COMPARED with another aircraft's.
-    const pack = packInfo(R);
-    const source = parsed.__messages || [];
-    const out = [];
-    const add = (severity, title, atSeconds, detail, message) =>
-      findings.push({
-        severity, title,
-        atSeconds: atSeconds == null ? null : +atSeconds.toFixed(3),
-        detail: detail || '',
-        message: message || null,
-      });
-
-    // 100 x fraction inside `review`, less a penalty reaching 100 at `fail`.
-    // Used wherever we have a SERIES of samples to count.
-    const subscore = (over, n, worst, review, fail) => {
-      if (!n) return null;
-      let s = 100 * (1 - over / n);
-      if (worst != null && fail != null && fail > review && worst > review) {
-        s -= Math.min(100, (100 * (worst - review)) / (fail - review));
-      }
-      return Math.max(0, Math.round(s));
+    return {
+      R,
+      pack: packInfo(R),
+      axis: {
+        VibeX: { hi: null, at: null, over: 0, n: 0 },
+        VibeY: { hi: null, at: null, over: 0, n: 0 },
+        VibeZ: { hi: null, at: null, over: 0, n: 0 },
+      },
+      clip: { Clip0: 0, Clip1: 0, Clip2: 0 },
+      clipFirstAt: null, clipLastRiseAt: null,
+      vMin: null, vMinAt: null,
+      curPeak: null, curPeakAt: null, curSustained: null, curSustainedAt: null,
+      mahUsed: null, curPrevT: null, curPrevV: null,
+      curWindow: [],
+      att: { hi: null, at: null, over: 0, n: 0 },
+      pwm: new Map(),
+      hdop: { hi: null, at: null, over: 0, n: 0 },
     };
-    // 100 at or below `review`, 0 at or beyond `fail`. Used where the rule is
-    // about ONE number that must be HELD, so there is no sample series to count.
-    const ratioScore = (worst, review, fail) => {
-      if (worst == null || !isFinite(worst)) return null;
-      if (worst <= review) return 100;
-      if (worst >= fail) return 0;
-      return Math.round((100 * (fail - worst)) / (fail - review));
-    };
+  }
 
-    // ── accumulators ─────────────────────────────────────────────────────────
-    const axis = {
-      VibeX: { hi: null, at: null, over: 0, n: 0 },
-      VibeY: { hi: null, at: null, over: 0, n: 0 },
-      VibeZ: { hi: null, at: null, over: 0, n: 0 },
-    };
-    // A RUNNING MAXIMUM across the whole flight and all three IMUs. The desktop
-    // analyser reads only the LAST Vibe sample and only IMU 1, so a clip early in
-    // a flight is invisible to it — we had the same shape of bug in the rate
-    // detectors below, kept only because they are not what this scores.
-    const clip = { Clip0: 0, Clip1: 0, Clip2: 0 };
-    let clipFirstAt = null, clipLastRiseAt = null;
-    let vMin = null, vMinAt = null;
-    let curPeak = null, curPeakAt = null, curSustained = null, curSustainedAt = null;
-    let mahUsed = null, curPrevT = null, curPrevV = null;
-    const curWindow = [];                        // samples inside the hold period
-    let att = { hi: null, at: null, over: 0, n: 0 };
-    const pwm = new Map();                       // channel -> { sum, n }
-    let hdop = { hi: null, at: null, over: 0, n: 0 };
-
+  // One decoded frame at a time. Same logic that used to run in a loop over a
+  // retained messages array - now the accumulators are the only state kept.
+  function scoreConsume(state, msg) {
+    const R = state.R;
+    const axis = state.axis, clip = state.clip, pwm = state.pwm, att = state.att, hdop = state.hdop, curWindow = state.curWindow;
+    let clipFirstAt = state.clipFirstAt, clipLastRiseAt = state.clipLastRiseAt;
+    let vMin = state.vMin, vMinAt = state.vMinAt;
+    let curPeak = state.curPeak, curPeakAt = state.curPeakAt, curSustained = state.curSustained, curSustainedAt = state.curSustainedAt;
+    let mahUsed = state.mahUsed, curPrevT = state.curPrevT, curPrevV = state.curPrevV;
     const wrap180 = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
-
-    for (let i = 0; i < source.length; i++) {
-      const msg = source[i];
-      const t = msg._t;
+    const t = msg._t;
 
       if (msg._name === 'VIBE') {
         ['VibeX', 'VibeY', 'VibeZ'].forEach(a => {
@@ -1245,15 +1217,46 @@ globalThis.DataFlash = (function () {
           if (hdop.hi == null || h > hdop.hi) { hdop.hi = h; hdop.at = t; }
         }
       }
-    }
+    state.clipFirstAt = clipFirstAt; state.clipLastRiseAt = clipLastRiseAt;
+    state.vMin = vMin; state.vMinAt = vMinAt;
+    state.curPeak = curPeak; state.curPeakAt = curPeakAt; state.curSustained = curSustained; state.curSustainedAt = curSustainedAt;
+    state.mahUsed = mahUsed; state.curPrevT = curPrevT; state.curPrevV = curPrevV;
+  }
 
-    // ── the scored areas ─────────────────────────────────────────────────────
-    //
-    // An area is scored ONLY when a limit was agreed for it. With the number
-    // missing the area is not averaged in at 100 (which would quietly reward
-    // having no rule) and it is not failed (which would punish it) — it is left
-    // out of the mean entirely, and named in `open` below so the gap is visible
-    // on screen instead of being a silence.
+  function scoreFinish(state, parsed, findings, rules) {
+    const R = state.R;
+    const pack = state.pack;
+    const add = (severity, title, atSeconds, detail, message) =>
+      findings.push({
+        severity, title,
+        atSeconds: atSeconds == null ? null : +atSeconds.toFixed(3),
+        detail: detail || '',
+        message: message || null,
+      });
+    const subscore = (over, n, worst, review, fail) => {
+      if (!n) return null;
+      let s = 100 * (1 - over / n);
+      if (worst != null && fail != null && fail > review && worst > review) {
+        s -= Math.min(100, (100 * (worst - review)) / (fail - review));
+      }
+      return Math.max(0, Math.round(s));
+    };
+    // 100 at or below `review`, 0 at or beyond `fail`. Used where the rule is
+    // about ONE number that must be HELD, so there is no sample series to count.
+    const ratioScore = (worst, review, fail) => {
+      if (worst == null || !isFinite(worst)) return null;
+      if (worst <= review) return 100;
+      if (worst >= fail) return 0;
+      return Math.round((100 * (fail - worst)) / (fail - review));
+    };
+
+    // ── accumulators ─────────────────────────────────────────────────────────
+
+    const axis = state.axis, clip = state.clip, pwm = state.pwm, att = state.att, hdop = state.hdop;
+    let clipFirstAt = state.clipFirstAt, clipLastRiseAt = state.clipLastRiseAt;
+    let vMin = state.vMin, vMinAt = state.vMinAt;
+    let curPeak = state.curPeak, curPeakAt = state.curPeakAt, curSustained = state.curSustained, curSustainedAt = state.curSustainedAt;
+    let mahUsed = state.mahUsed;
     const has = (...keys) => keys.every(k => R[k] != null && isFinite(R[k]));
     const parts = [];
     const band = (hi, review, fail) => hi == null ? '' : (hi >= fail ? 'red' : (hi > review ? 'amber' : 'green'));
@@ -1498,30 +1501,16 @@ globalThis.DataFlash = (function () {
     };
   }
 
-  // A parser the CALLER feeds, for a log too large to hold as one buffer. The
-  // analyser's own `analyseFile` already slices a File, but a file fetched from the
-  // IR folder arrives as range responses; this is the seam that lets those bytes go
-  // straight into the parser. Same parser, same analysis, no second implementation.
-  function createAnalysisStream() {
-    const messages = [];
-    const time = new Stats();
-    const parser = createParser(msg => {
-      messages.push(msg);
-      if (typeof msg.TimeUS === 'number') time.push(msg.TimeUS / 1e6, msg.TimeUS / 1e6);
-    });
-    return {
-      push: function (u8) { parser.push(u8); },
-      finish: function (rules) {
-        const parsed = parser.finish();
-        parsed.__messages = messages;
-        parsed.__time = time;
-        return analyse(parsed, rules);
-      },
-    };
+  function scoreFlightLog(parsed, findings, rules) {
+    const state = createScoreState(rules);
+    const source = parsed.__messages || [];
+    for (let i = 0; i < source.length; i++) scoreConsume(state, source[i]);
+    return scoreFinish(state, parsed, findings, rules);
   }
 
+
   return {
-    VERSION: '1.1.0',
+    VERSION: '1.2.0',
     LIMITS,
     TUNED,
     resolveRules,

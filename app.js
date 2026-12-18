@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v205';
+const APP_VERSION = 'v206';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -5635,11 +5635,24 @@ const IIRA_HOLD_GREETING_MS = 1200;
 const IIRA_HOLD_WELCOME_MS = 1800;
 const IIRA_HOLD_STANDBY_MS = 650;
 const IIRA_FADE_MS = 90;
-const IIRA_STANDBY_SLIDE_MS = 180;
+// The billboard hands over to its parked standby button as a visible card
+// sliding to the right and settling, not a quick 180ms snap. Long enough to
+// read as motion, short enough that the header never feels sluggish.
+const IIRA_STANDBY_SLIDE_MS = 560;
+const IIRA_STANDBY_EASE = 'cubic-bezier(.22,.88,.28,1)';
 const IIRA_WELCOME = 'Welcome to I-PASSBOOK, the centralised after-sales portal of Indrones.';
 const IIRA_STANDBY = 'I am on standby for any support you need. Please continue working on the portal \u2014 and have a great day!';
 let _iiraRun = 0;
 let _iiraTimers = [];
+let _iiraGhost = null;
+
+function dropIiraGhost() {
+  if (!_iiraGhost) return;
+  const ghost = _iiraGhost;
+  _iiraGhost = null;
+  if (typeof ghost.remove === 'function') ghost.remove();
+  else if (ghost.parentNode && ghost.parentNode.removeChild) ghost.parentNode.removeChild(ghost);
+}
 
 // Pure helpers so the greeting logic can be tested without a browser timer loop.
 function iiraGreetingFor(name, when) {
@@ -5665,11 +5678,13 @@ function stopIiraBillboard() {
   _iiraRun += 1;
   _iiraTimers.forEach(id => clearTimeout(id));
   _iiraTimers = [];
+  dropIiraGhost();
   const box = document.getElementById('iira-billboard');
   if (box) {
     box.classList.remove('is-speaking', 'is-typing', 'is-reduced', 'is-long', 'is-standby');
     box.style.transition = '';
     box.style.transform = '';
+    box.style.opacity = '';
   }
   const textEl = document.getElementById('iira-billboard-text');
   if (textEl) {
@@ -5760,6 +5775,44 @@ function startIiraBillboard() {
   };
   const enterStandby = () => {
     const before = typeof box.getBoundingClientRect === 'function' ? box.getBoundingClientRect() : null;
+    // Freeze a visual copy of the full billboard before the real one collapses
+    // to the parked button. The copy is what the eye follows: it glides and
+    // condenses to the right while the real standby pill settles in beneath it.
+    let ghost = null;
+    if (before && !reduced && typeof box.cloneNode === 'function' && document.body && document.body.appendChild) {
+      try {
+        ghost = box.cloneNode(true);
+        ghost.removeAttribute('id');
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.classList.remove('is-speaking', 'is-typing', 'is-long', 'is-standby');
+        const gt = ghost.querySelector ? ghost.querySelector('.iira-billboard-text') : null;
+        if (gt) {
+          gt.textContent = textEl.textContent || '';
+          gt.style.transition = 'none';
+          gt.style.transform = 'translateX(0)';
+          gt.style.opacity = '1';
+        }
+        if (ghost.querySelectorAll) ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+        ghost.style.position = 'fixed';
+        ghost.style.left = before.left + 'px';
+        ghost.style.top = before.top + 'px';
+        ghost.style.width = before.width + 'px';
+        ghost.style.height = before.height + 'px';
+        ghost.style.maxWidth = 'none';
+        ghost.style.margin = '0';
+        ghost.style.flex = 'none';
+        ghost.style.boxSizing = 'border-box';
+        ghost.style.pointerEvents = 'none';
+        ghost.style.zIndex = '80';
+        ghost.style.transformOrigin = 'center center';
+        ghost.style.transition = 'none';
+        ghost.style.willChange = 'transform, opacity';
+        document.body.appendChild(ghost);
+        _iiraGhost = ghost;
+      } catch (_) {
+        ghost = null;
+      }
+    }
     box.classList.remove('is-speaking', 'is-typing', 'is-long');
     textEl.textContent = '';
     textEl.style.transform = '';
@@ -5767,23 +5820,41 @@ function startIiraBillboard() {
     textEl.style.opacity = '1';
     box.classList.add('is-standby');
     if (sr) sr.textContent = 'IIRA is on standby for any support you need.';
-    // A quick FLIP slide carries the button from the centre of the old billboard
-    // to its parked position at the right, rather than teleporting it.
-    if (before && !reduced && typeof requestAnimationFrame === 'function') {
-      const after = box.getBoundingClientRect();
-      const dx = (before.left + before.width / 2) - (after.left + after.width / 2);
-      const dy = (before.top + before.height / 2) - (after.top + after.height / 2);
-      if (dx || dy) {
-        box.style.transition = 'none';
-        box.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
-        requestAnimationFrame(() => {
-          if (!alive()) { box.style.transform = ''; box.style.transition = ''; return; }
-          box.style.transition = 'transform ' + IIRA_STANDBY_SLIDE_MS + 'ms cubic-bezier(.2,.7,.2,1)';
-          box.style.transform = 'translate(0, 0)';
-          later(() => { box.style.transition = ''; box.style.transform = ''; }, IIRA_STANDBY_SLIDE_MS + 30);
-        });
-      }
+    if (!before || reduced) return;
+    const after = box.getBoundingClientRect();
+    const dx = (after.left + after.width / 2) - (before.left + before.width / 2);
+    const dy = (after.top + after.height / 2) - (before.top + before.height / 2);
+    const ms = IIRA_STANDBY_SLIDE_MS;
+    box.style.transition = 'none';
+    box.style.opacity = '0';
+    box.style.transform = 'scale(.82)';
+    if (ghost) {
+      requestAnimationFrame(() => {
+        if (!alive()) { dropIiraGhost(); return; }
+        ghost.style.transition = 'transform ' + ms + 'ms ' + IIRA_STANDBY_EASE +
+          ', opacity 240ms ease-in ' + Math.max(0, ms - 240) + 'ms';
+        ghost.style.transform = 'translate(' + dx + 'px, ' + dy + 'px) scale(.54)';
+        ghost.style.opacity = '0';
+      });
     }
+    requestAnimationFrame(() => {
+      if (!alive()) return;
+      const settleDelay = Math.round(ms * 0.42);
+      box.style.transition = 'transform 280ms ' + IIRA_STANDBY_EASE + ' ' + settleDelay +
+        'ms, opacity 220ms ease ' + settleDelay + 'ms';
+      box.style.opacity = '1';
+      box.style.transform = 'scale(1)';
+    });
+    later(() => {
+      if (ghost) {
+        if (_iiraGhost === ghost) _iiraGhost = null;
+        if (typeof ghost.remove === 'function') ghost.remove();
+        else if (ghost.parentNode && ghost.parentNode.removeChild) ghost.parentNode.removeChild(ghost);
+      }
+      box.style.transition = '';
+      box.style.transform = '';
+      box.style.opacity = '';
+    }, ms + 90);
   };
   const greeting = iiraGreetingFor(iiraPersonName(), new Date());
   say(greeting, IIRA_HOLD_GREETING_MS, () => {
@@ -11998,16 +12069,27 @@ async function readLargeIREvidence(ir, fileId, meta) {
     if (isTlog && !window.TLog) {
       throw new Error('The telemetry (.tlog) reader did not load. Reload the app and try again.');
     }
-    const stream = isTlog ? null : window.DataFlash.createAnalysisStream();
-    const chunks = isTlog ? [] : null;
+    const flowRules = isTlog ? null : logRules();
+    const stream = isTlog ? null : window.DataFlash.createAnalysisStream(flowRules);
+    // A large tlog is still decoded whole-buffer by TLog, so assemble it ONCE
+    // into the exact-size destination instead of keeping chunk copies alongside
+    // a second full-size concatenated buffer.
+    const tlogBuffer = (isTlog && size > 0) ? new Uint8Array(size) : null;
+    const chunks = (isTlog && !tlogBuffer) ? [] : null;
+    let spill = null;
     let offset = 0;
     let total = 0;
     while (offset < size) {
       const res = await fetchIREvidenceChunk(ir, fileId, offset, 4 * 1024 * 1024);
       const bytes = base64ToBytes(res.base64 || '');
       if (!bytes.length) break;
-      if (isTlog) { chunks.push(bytes); total += bytes.length; }
-      else stream.push(bytes);
+      if (isTlog) {
+        if (tlogBuffer && total + bytes.length <= tlogBuffer.length) tlogBuffer.set(bytes, total);
+        else { if (!spill) spill = []; spill.push(bytes); }
+        total += bytes.length;
+      } else {
+        stream.push(bytes);
+      }
       offset = Number(res.offset || offset) + bytes.length;
       logState.progress = size ? Math.min(1, offset / size) : 0;
       paintLogProgress(logState.progress);
@@ -12015,12 +12097,22 @@ async function readLargeIREvidence(ir, fileId, meta) {
     }
     let report;
     if (isTlog) {
-      const all = new Uint8Array(total);
-      let at = 0;
-      chunks.forEach(c => { all.set(c, at); at += c.length; });
+      let all;
+      if (tlogBuffer && !spill) {
+        all = tlogBuffer.subarray(0, Math.min(total, tlogBuffer.length));
+      } else {
+        all = new Uint8Array(total);
+        let at = 0;
+        if (tlogBuffer) {
+          const used = Math.min(total, tlogBuffer.length);
+          all.set(tlogBuffer.subarray(0, used), 0);
+          at = used;
+        }
+        (spill || chunks || []).forEach(c => { all.set(c, at); at += c.length; });
+      }
       report = window.TLog.analyseBuffer(all, name);
     } else {
-      report = stream.finish(logRules());
+      report = stream.finish();
     }
     if (!report || report.ok === false) {
       logState.error = (report && report.error) || 'The file could not be read.';

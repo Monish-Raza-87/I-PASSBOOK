@@ -135,6 +135,9 @@
 .ipc-conv-prev { flex: 1; min-width: 0; color: #8ea3b5; font-size: 0.73rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ipc-mini-ir { flex: none; font-size: 0.6rem; color: #ffc400; border: 1px solid #4c4320; border-radius: 4px; padding: 0 0.25rem; }
 .ipc-unread { flex: none; min-width: 1.1rem; height: 1.1rem; border-radius: 999px; background: #ffc400; color: #16130a; font-size: 0.65rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 0.25rem; }
+.ipc-help-links { display: flex; gap: 0.4rem; padding: 0.45rem 0.75rem; border-top: 1px solid #1d2c38; }
+.ipc-help-link { flex: 1; text-align: center; text-decoration: none; font: inherit; font-size: 0.7rem; color: #9fb4c6; background: #111c26; border: 1px solid #2b4050; border-radius: 6px; padding: 0.32rem 0.4rem; cursor: pointer; }
+.ipc-help-link:hover, .ipc-help-link:focus-visible { color: #e6eef5; border-color: #3d5a70; }
 .ipc-conn { padding: 0.45rem 0.85rem; border-top: 1px solid #1d2c38; color: #718699; font-size: 0.68rem; }
 .ipc-conn[data-state="online"] { color: #59c98d; }
 .ipc-conn[data-state="reconnecting"], .ipc-conn[data-state="error"] { color: #f0b343; }

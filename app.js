@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v213';
+const APP_VERSION = 'v214';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -5020,6 +5020,13 @@ function ensureChatHandle() {
       return { email: u.email || '', name: u.name || '', company: '', role: 'employee' };
     },
     getIrs: () => (allIRs || []).map(ir => ir.irNumber).filter(Boolean),
+    faqHref: '#/faq',
+    onOpenFaq: () => { location.hash = '#/faq'; },
+    onAskIira: () => {
+      const standby = document.getElementById('iira-standby-btn');
+      if (standby) standby.click();
+      else showToast('IIRA is on standby for any support you need.');
+    },
     onClose: () => {
       _chatOpen = false;
       if (_chatNavAway) return;

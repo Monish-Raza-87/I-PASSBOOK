@@ -100,6 +100,10 @@
           <div class="ipc-tabs" id="ipc-tabs"></div>
           <div class="ipc-search"><input type="search" id="ipc-search" placeholder="Search chats" autocomplete="off" /></div>
           <div class="ipc-list" id="ipc-conv-list"></div>
+          <div class="ipc-help-links">
+            <button type="button" class="ipc-help-link" id="ipc-ask-iira">Ask IIRA</button>
+            <a class="ipc-help-link" id="ipc-faq-link" href="./faq.html">Help &amp; FAQ</a>
+          </div>
           <div class="ipc-conn" id="ipc-conn">Connecting...</div>
         </aside>
         <main class="ipc-main">
@@ -121,6 +125,40 @@
     host.appendChild(overlay);
 
     const $ = sel => overlay.querySelector(sel);
+    // Help links stay available even when the chat backend is offline or not
+    // configured: FAQ and IIRA are independent of the conversation transport.
+    const faqLink = $('#ipc-faq-link');
+    if (faqLink) {
+      if (opts.faqHref) faqLink.setAttribute('href', opts.faqHref);
+      faqLink.addEventListener('click', (e) => {
+        if (typeof opts.onOpenFaq === 'function') {
+          e.preventDefault();
+          close();
+          opts.onOpenFaq();
+          return;
+        }
+        close(); // default href navigates the page (e.g. ./faq.html in the portal)
+      });
+    }
+    const askIiraBtn = $('#ipc-ask-iira');
+    if (askIiraBtn) {
+      askIiraBtn.addEventListener('click', () => {
+        if (typeof opts.onAskIira === 'function') { close(); opts.onAskIira(); return; }
+        const fab = document.getElementById('chat-fab');
+        if (fab) { close(); fab.click(); return; }
+        const standby = document.getElementById('iira-standby-btn');
+        if (standby) { close(); standby.click(); return; }
+        const hostBox = $('#ipc-modal-host');
+        if (hostBox) {
+          const toast = document.createElement('div');
+          toast.className = 'ipc-toast';
+          toast.textContent = 'IIRA is available from the portal support button.';
+          hostBox.appendChild(toast);
+          setTimeout(() => toast.remove(), 3200);
+        }
+      });
+    }
+
     let base = baseUrl(opts);
     let token = '';
     let me = null;

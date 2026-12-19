@@ -183,6 +183,15 @@ try {
   r.ok('chat stylesheet/script ship and precache',
     /'chat\.css'/.test(deploy) && /'chat\.js'/.test(deploy) &&
     /'\.\/chat\.css'/.test(sw) && /'\.\/chat\.js'/.test(sw));
+  r.ok('Chat has Help & FAQ and Ask IIRA links wired to the host',
+    /id="ipc-ask-iira"/.test(fs.readFileSync(new URL('../chat.js', import.meta.url), 'utf8')) &&
+    /id="ipc-faq-link"/.test(fs.readFileSync(new URL('../chat.js', import.meta.url), 'utf8')) &&
+    /onOpenFaq/.test(fs.readFileSync(new URL('../chat.js', import.meta.url), 'utf8')) &&
+    /onAskIira/.test(fs.readFileSync(new URL('../chat.js', import.meta.url), 'utf8')) &&
+    /\.ipc-help-links/.test(fs.readFileSync(new URL('../chat.css', import.meta.url), 'utf8')));
+  r.ok('...employee FAQ goes in-app and portal FAQ/IIRA use their existing routes',
+    /faqHref: '#\/faq'/.test(app) && /onAskIira:/.test(app) &&
+    /faqHref: '\.\/faq\.html'/.test(portal) && /onAskIira:/.test(portal));
 } finally {
   await srv.close();
   try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch (_) {}

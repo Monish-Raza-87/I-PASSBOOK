@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v212';
+const APP_VERSION = 'v213';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -12445,10 +12445,9 @@ async function fetchIREvidenceChunk(ir, fileId, offset, length) {
   return res;
 }
 
-// A log larger than the whole-file response limit arrives in 4 MB ranges. A .bin is
-// fed straight into the DataFlash parser, so the 80 MB never exists in this tab; a
-// .tlog is assembled because its scanner is whole-buffer, and telemetry logs are
-// far smaller in practice.
+// A log larger than the whole-file response limit arrives in 4 MB ranges. Both
+// readers consume chunks incrementally, so an 80 MB .bin or .tlog never has to
+// exist whole in this tab.
 async function readLargeIREvidence(ir, fileId, meta) {
   const name = String(meta.name || 'evidence.bin');
   const size = Number(meta.size) || 0;
@@ -12470,54 +12469,28 @@ async function readLargeIREvidence(ir, fileId, meta) {
     if (!isTlog && !(window.DataFlash && window.DataFlash.createAnalysisStream)) {
       throw new Error('The flight-log reader did not load. Reload the app and try again.');
     }
-    if (isTlog && !window.TLog) {
+    if (isTlog && !(window.TLog && window.TLog.createAnalysisStream)) {
       throw new Error('The telemetry (.tlog) reader did not load. Reload the app and try again.');
     }
     const flowRules = isTlog ? null : logRules();
-    const stream = isTlog ? null : window.DataFlash.createAnalysisStream(flowRules);
-    // A large tlog is still decoded whole-buffer by TLog, so assemble it ONCE
-    // into the exact-size destination instead of keeping chunk copies alongside
-    // a second full-size concatenated buffer.
-    const tlogBuffer = (isTlog && size > 0) ? new Uint8Array(size) : null;
-    const chunks = (isTlog && !tlogBuffer) ? [] : null;
-    let spill = null;
+    // Both formats stream: each range chunk is folded into the analyser state
+    // immediately and its bytes can be collected, so even a large .tlog never
+    // lives whole in this tab.
+    const stream = isTlog
+      ? window.TLog.createAnalysisStream({ fileName: name, fileBytes: size })
+      : window.DataFlash.createAnalysisStream(flowRules);
     let offset = 0;
-    let total = 0;
     while (offset < size) {
       const res = await fetchIREvidenceChunk(ir, fileId, offset, 4 * 1024 * 1024);
       const bytes = base64ToBytes(res.base64 || '');
       if (!bytes.length) break;
-      if (isTlog) {
-        if (tlogBuffer && total + bytes.length <= tlogBuffer.length) tlogBuffer.set(bytes, total);
-        else { if (!spill) spill = []; spill.push(bytes); }
-        total += bytes.length;
-      } else {
-        stream.push(bytes);
-      }
+      stream.push(bytes);
       offset = Number(res.offset || offset) + bytes.length;
       logState.progress = size ? Math.min(1, offset / size) : 0;
       paintLogProgress(logState.progress);
       if (res.eof) break;
     }
-    let report;
-    if (isTlog) {
-      let all;
-      if (tlogBuffer && !spill) {
-        all = tlogBuffer.subarray(0, Math.min(total, tlogBuffer.length));
-      } else {
-        all = new Uint8Array(total);
-        let at = 0;
-        if (tlogBuffer) {
-          const used = Math.min(total, tlogBuffer.length);
-          all.set(tlogBuffer.subarray(0, used), 0);
-          at = used;
-        }
-        (spill || chunks || []).forEach(c => { all.set(c, at); at += c.length; });
-      }
-      report = window.TLog.analyseBuffer(all, name);
-    } else {
-      report = stream.finish();
-    }
+    const report = stream.finish();
     if (!report || report.ok === false) {
       logState.error = (report && report.error) || 'The file could not be read.';
     } else {
@@ -15093,6 +15066,8 @@ async function openPassbook(irNumber) {
   }
 
   restoreDrafts();
+  await restoreOfflineAttachments(irNumber);
+  if (seq !== _openSeq) return;
   paintSectionsLoaded(loadedOk);
   if (!loadedOk) {
     // The forms are usable below, and a draft is intact, but the SAVED record did not
@@ -17183,6 +17158,10 @@ function startFieldAudio(id, sectionId) {
         mime: state.mime
       });
       refreshAudioNote(state.id);
+      if (state.sectionId) {
+        saveDraft(state.sectionId);
+        persistSectionAttachments(state.sectionId, state.irNumber || currentIR?.irNumber).catch(() => {});
+      }
       // The text input fired its own autosave while speaking; the AUDIO file only
       // exists now, so it needs one save of its own to reach Drive. Mark the section
       // dirty even when the words did not change, or the no-op check would skip it.
@@ -18471,6 +18450,7 @@ function saveDraft(sectionId) {
   } catch {}
   refreshDraftBanner();
   renderOfflineBanner();
+  persistSectionAttachments(sectionId, currentIR?.irNumber).catch(() => {});
 }
 function loadDraft(sectionId) {
   try {
@@ -18649,10 +18629,12 @@ async function autoSaveUnit(unitId) {
 
   setAutosaveNote(unitId, 'saving');
   _savesInFlight.add(unitId);
+  const attachStamp = Date.now();
   try {
     const saved = await postSectionSave(unitId, irNumber, { withFiles: true, collected });
     _autosaveSnapshots[unitId] = JSON.stringify(saved || {});
     refreshPassbookCacheAfterSave(unitId, irNumber, saved || collected.fieldValues || {});
+    pruneOfflineAttachmentsAfterSave(unitId, irNumber, attachStamp);
     delete _autosaveFailed[unitId];
     delete _autosaveAttempts[unitId];
     clearDraft(unitId);
@@ -19136,6 +19118,14 @@ function showInspectorBlocks(blocks) {
 // `done[]`. Closing is the gate the Inspector speaks at: it is the moment a
 // section is declared finished, which is why it is the only moment worth
 // auditing as an event and the only moment the trackers move.
+function pruneOfflineAttachmentsAfterSave(sectionId, irNumber, stamp) {
+  const owner = offlineAttachOwner();
+  if (!owner || !irNumber) return;
+  idbPruneSectionAttachments(owner, irNumber, sectionId, stamp)
+    .then(removed => { if (removed) _pendingAttachSections.delete(irNumber + '|' + sectionId); })
+    .catch(() => {});
+  delete _attachSignatures[sectionId];
+}
 function refreshPassbookCacheAfterSave(sectionId, irNumber, savedFields) {
   if (!irNumber || !currentSectionData) return;
   if (!Object.prototype.hasOwnProperty.call(currentSectionData, sectionId)) {
@@ -19153,6 +19143,265 @@ function refreshPassbookCacheAfterSave(sectionId, irNumber, savedFields) {
 // when the browser (or the server) is reachable again these functions drain the
 // queue without the user having to retype or press Save again.
 const DRAFT_KEY_PREFIX = 'ipb_draft_';
+// ── OFFLINE ATTACHMENT STORE (IndexedDB) ───────────────────────────
+// Picked photos/PDFs, recorded voice notes and file-field attachments are
+// stored as Blobs per account/ticket/section while they are still unsaved.
+// localStorage drafts hold the text; this holds the bytes so closing or
+// reloading the tab offline does not lose an attachment. On save success the
+// section snapshot is pruned; on reconnect syncDraftEntry uploads it with the
+// queued draft. If IndexedDB is unavailable the banner warns the user.
+const ATTACH_DB_NAME = 'ipassbook-offline-attachments';
+const ATTACH_STORE = 'sections';
+let _attachDbPromise = null;
+const _attachSignatures = Object.create(null);
+const _pendingAttachSections = new Set();
+let _attachStorageError = '';
+
+function offlineAttachmentDb() {
+  if (_attachDbPromise) return _attachDbPromise;
+  _attachDbPromise = new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined' || !indexedDB) {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    let req;
+    try { req = indexedDB.open(ATTACH_DB_NAME, 1); }
+    catch (e) { reject(e); return; }
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(ATTACH_STORE)) {
+        db.createObjectStore(ATTACH_STORE, { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+    req.onblocked = () => reject(new Error('IndexedDB blocked'));
+  }).catch(err => {
+    _attachDbPromise = null;
+    _attachStorageError = (err && err.message) || 'IndexedDB unavailable';
+    throw err;
+  });
+  return _attachDbPromise;
+}
+
+function offlineAttachOwner() {
+  const u = (currentUser && currentUser.email) ||
+            (typeof loadStoredUser === 'function' && loadStoredUser() && loadStoredUser().email) || '';
+  return String(u).trim().toLowerCase();
+}
+function offlineAttachKey(owner, irNumber, sectionId) {
+  return 'att|' + String(owner || '').toLowerCase() + '|' + String(irNumber || '') + '|' + String(sectionId || '');
+}
+
+function collectSectionAttachments(sectionId) {
+  const section = SECTIONS[sectionId];
+  if (!section) return [];
+  const items = [];
+  for (const field of section.fields) {
+    if (field.type === 'imageEvidence' || field.type === 'checkpointEvidence') {
+      const fid = field.type === 'checkpointEvidence' ? field.id + '_attach' : field.id;
+      const entries = evidenceState[fid] || [];
+      entries.forEach((e, i) => {
+        if (!e || !e.file || typeof e.file !== 'object') return;
+        items.push({
+          kind: 'evidence', uploadFieldId: fid, fieldId: fid, index: i,
+          name: e.file.name || e.name || 'attachment',
+          mime: (typeof resolveFileMime === 'function' && resolveFileMime(e.file)) || e.file.type || '',
+          type: e.type || '', caption: e.caption || '', blob: e.file,
+        });
+      });
+    } else if (field.type === 'textarea') {
+      const note = audioNotes[field.id];
+      if (note && note.file && typeof note.file === 'object') {
+        items.push({
+          kind: 'audio', uploadFieldId: field.id + '_audio', fieldId: field.id, index: 0,
+          name: note.name || note.file.name || ('voice-note-' + field.id + '.webm'),
+          mime: note.mime || note.file.type || '',
+          type: 'audio', caption: '', blob: note.file,
+        });
+      }
+    } else if (field.type === 'file') {
+      const inp = document.getElementById(field.id);
+      const files = inp && inp.files ? Array.from(inp.files) : [];
+      files.forEach((f, i) => {
+        if (!f || typeof f !== 'object') return;
+        items.push({
+          kind: 'file', uploadFieldId: field.id, fieldId: field.id, index: i,
+          name: f.name || ('file-' + i), mime: (typeof resolveFileMime === 'function' && resolveFileMime(f)) || f.type || '',
+          type: '', caption: '', blob: f,
+        });
+      });
+    }
+  }
+  return items;
+}
+function attachmentSignature(irNumber, items) {
+  return String(irNumber || '') + '|' + items.map(i =>
+    [i.kind, i.uploadFieldId, i.index, i.name, i.blob && i.blob.size, i.blob && i.blob.lastModified,
+     i.mime, i.type, i.caption].join(':')).join(';');
+}
+
+function idbPutSectionAttachments(owner, irNumber, sectionId, items) {
+  return offlineAttachmentDb().then(db => new Promise((resolve, reject) => {
+    let tx;
+    try { tx = db.transaction(ATTACH_STORE, 'readwrite'); }
+    catch (e) { reject(e); return; }
+    const store = tx.objectStore(ATTACH_STORE);
+    const key = offlineAttachKey(owner, irNumber, sectionId);
+    if (!items || !items.length) store.delete(key);
+    else store.put({ key, owner, irNumber, sectionId, updatedAt: Date.now(), items });
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB write failed'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
+  }));
+}
+function idbGetSectionAttachments(owner, irNumber, sectionId) {
+  return offlineAttachmentDb().then(db => new Promise((resolve, reject) => {
+    let tx;
+    try { tx = db.transaction(ATTACH_STORE, 'readonly'); }
+    catch (e) { reject(e); return; }
+    const req = tx.objectStore(ATTACH_STORE).get(offlineAttachKey(owner, irNumber, sectionId));
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error || new Error('IndexedDB read failed'));
+  }));
+}
+function idbPruneSectionAttachments(owner, irNumber, sectionId, stamp) {
+  return idbGetSectionAttachments(owner, irNumber, sectionId).then(rec => {
+    if (!rec) return false;
+    if (stamp && Number(rec.updatedAt) > Number(stamp)) return false; // newer attachment arrived in flight
+    return idbPutSectionAttachments(owner, irNumber, sectionId, []);
+  }).catch(() => false);
+}
+
+// Persist the section's current pending attachment snapshot. Cheap to call on
+// every draft save: the signature skips identical snapshots and only the
+// changed section is written.
+function persistSectionAttachments(sectionId, irNumber) {
+  const owner = offlineAttachOwner();
+  const ir = irNumber || (currentIR && currentIR.irNumber) || '';
+  if (!owner || !ir || !SECTIONS[sectionId]) return Promise.resolve(false);
+  const items = collectSectionAttachments(sectionId);
+  const sig = attachmentSignature(ir, items);
+  if (_attachSignatures[sectionId] === sig) return Promise.resolve(true);
+  _attachSignatures[sectionId] = sig;
+  return idbPutSectionAttachments(owner, ir, sectionId, items).then(() => {
+    _attachStorageError = '';
+    if (items.length) _pendingAttachSections.add(ir + '|' + sectionId);
+    else _pendingAttachSections.delete(ir + '|' + sectionId);
+    renderOfflineBanner();
+    return true;
+  }).catch(err => {
+    _attachStorageError = (err && err.message) || 'Offline attachment storage unavailable';
+    renderOfflineBanner();
+    return false;
+  });
+}
+
+function makeStoredFile(blob, name, mime) {
+  try {
+    if (typeof File !== 'undefined') return new File([blob], name || 'attachment', { type: mime || (blob && blob.type) || '' });
+  } catch (_) { /* fall through */ }
+  return blob;
+}
+
+function renderEvidenceOrAudioAfterRestore(fieldId, kind) {
+  if (kind === 'audio') { refreshAudioNote(fieldId); return; }
+  if (typeof renderImageEvidence === 'function') renderImageEvidence(fieldId);
+}
+
+// Bring IDB-stored attachments back into the open ticket's live state after
+// saved data and localStorage drafts are applied. Matches draft entries by
+// index/name and leaves already-uploaded entries alone.
+async function restoreOfflineAttachments(irNumber) {
+  const owner = offlineAttachOwner();
+  if (!owner || !irNumber) return 0;
+  let restored = 0;
+  for (const sectionId of Object.keys(SECTIONS)) {
+    let rec = null;
+    try { rec = await idbGetSectionAttachments(owner, irNumber, sectionId); }
+    catch (err) { _attachStorageError = (err && err.message) || 'Offline attachment storage unavailable'; continue; }
+    if (!rec || !Array.isArray(rec.items) || !rec.items.length) continue;
+    let sectionRestored = 0;
+    const fileGroups = new Map();
+    for (const item of rec.items) {
+      if (!item || !item.blob) continue;
+      const file = makeStoredFile(item.blob, item.name, item.mime);
+      if (item.kind === 'evidence') {
+        const fid = item.fieldId || item.uploadFieldId;
+        if (!evidenceState[fid]) evidenceState[fid] = [];
+        const arr = evidenceState[fid];
+        let target = arr[item.index];
+        if (!target || target.link || target.file) {
+          target = arr.find(e => e && !e.link && !e.file &&
+            (!item.name || !e.name || e.name === item.name));
+        }
+        if (!target && arr.length === 0) {
+          target = { caption: item.caption || '', link: '', file: null, url: null,
+                     type: item.type || '', name: item.name || '' };
+          arr[item.index] = target;
+        }
+        if (!target) continue;
+        target.file = file;
+        target.name = target.name || item.name || '';
+        target.caption = target.caption || item.caption || '';
+        target.type = target.type || item.type || '';
+        if (target.url) { try { URL.revokeObjectURL(target.url); } catch (_) {} }
+        target.url = (typeof URL !== 'undefined' && URL.createObjectURL) ? URL.createObjectURL(file) : '';
+        renderEvidenceOrAudioAfterRestore(fid, 'evidence');
+        restored++; sectionRestored++;
+      } else if (item.kind === 'audio') {
+        const fid = item.fieldId;
+        const url = (typeof URL !== 'undefined' && URL.createObjectURL) ? URL.createObjectURL(file) : '';
+        audioNotes[fid] = Object.assign(audioNotes[fid] || {}, {
+          file: file, url: url, name: item.name || file.name || 'voice-note.webm',
+          mime: item.mime || file.type || 'audio/webm'
+        });
+        renderEvidenceOrAudioAfterRestore(fid, 'audio');
+        restored++; sectionRestored++;
+      } else if (item.kind === 'file') {
+        const fid = item.fieldId;
+        if (!fileGroups.has(fid)) fileGroups.set(fid, []);
+        fileGroups.get(fid).push(file);
+      }
+    }
+    // Generic file inputs: best-effort restore via DataTransfer where supported.
+    fileGroups.forEach((files, fid) => {
+      const el = document.getElementById(fid);
+      if (!el) return;
+      try {
+        if (typeof DataTransfer !== 'undefined') {
+          const dt = new DataTransfer();
+          files.forEach(f => dt.items.add(f));
+          el.files = dt.files;
+          restored += files.length; sectionRestored += files.length;
+        }
+      } catch (_) { /* browser refuses programmatic file input; bytes stay in IDB */ }
+    });
+    if (sectionRestored) {
+      _attachSignatures[sectionId] = attachmentSignature(irNumber, rec.items);
+      _pendingAttachSections.add(irNumber + '|' + sectionId);
+      if (typeof markSectionDirty === 'function') markSectionDirty(sectionId);
+      if (typeof scheduleAutoSave === 'function') scheduleAutoSave(sectionId);
+    }
+  }
+  if (_attachStorageError) renderOfflineBanner();
+  return restored;
+}
+
+function filePayloadFromAttachmentItems(items) {
+  const list = (items || []).filter(i => i && i.blob);
+  return Promise.all(list.map(async i => {
+    let b64 = '';
+    try { b64 = await fileToBase64(i.blob); } catch (_) { b64 = ''; }
+    return {
+      fieldId: i.uploadFieldId || i.fieldId,
+      name: i.name || (i.blob && i.blob.name) || 'attachment',
+      mimeType: i.mime || (i.blob && i.blob.type) || '',
+      base64: b64,
+    };
+  })).then(rows => rows.filter(r => r.fieldId && r.name && r.base64));
+}
+
 function pendingOfflineDrafts() {
   const out = [];
   try {
@@ -19177,13 +19426,21 @@ function pendingOfflineDrafts() {
 }
 
 async function syncDraftEntry(entry) {
+  const owner = offlineAttachOwner();
+  let attachRec = null;
+  if (owner) {
+    try { attachRec = await idbGetSectionAttachments(owner, entry.irNumber, entry.sectionId); }
+    catch (_) { attachRec = null; }
+  }
+  const attachItems = attachRec && Array.isArray(attachRec.items) ? attachRec.items : [];
+  const filePayload = attachItems.length ? await filePayloadFromAttachmentItems(attachItems) : [];
   const fd = new FormData();
   fd.append('action', 'saveSection');
   fd.append('irNumber', entry.irNumber);
   fd.append('sectionId', entry.sectionId);
   fd.append('savedBy', (currentUser && currentUser.email) || 'offline-sync');
   fd.append('fields', JSON.stringify(entry.values));
-  fd.append('files', JSON.stringify([]));
+  fd.append('files', JSON.stringify(filePayload));
   fd.append('mode', 'auto');
   if (isInstalledMobileApp()) fd.append('persistent', 'true');
   const res = await fetch(CONFIG.GAS_URL, { method: 'POST', body: fd });
@@ -19192,6 +19449,11 @@ async function syncDraftEntry(entry) {
   // A newer keystroke could have replaced the draft while this request was in
   // flight; only the exact snapshot that reached the server is cleared.
   try { if (localStorage.getItem(entry.key) === entry.raw) localStorage.removeItem(entry.key); } catch (_) {}
+  if (owner && attachRec) {
+    const removed = await idbPruneSectionAttachments(owner, entry.irNumber, entry.sectionId, attachRec.updatedAt).catch(() => false);
+    if (removed) _pendingAttachSections.delete(entry.irNumber + '|' + entry.sectionId);
+    delete _attachSignatures[entry.sectionId];
+  }
 }
 
 async function flushOfflineDrafts() {
@@ -19300,7 +19562,8 @@ function renderOfflineBanner() {
   }
   const drafts = pendingOfflineDrafts();
   const queuedState = Object.keys(readStateOutbox()).length;
-  const waiting = drafts.length + queuedState;
+  const pendingAttachments = _pendingAttachSections.size;
+  const waiting = drafts.length + queuedState + pendingAttachments;
   const heading = browserOffline ? 'You are offline.' : 'Cannot reach the I-PASSBOOK server.';
   el.style.display = 'flex';
   el.innerHTML =
@@ -19309,8 +19572,10 @@ function renderOfflineBanner() {
     (waiting ? ' (' + waiting + ' waiting)' : '') +
     ' and will sync automatically when the connection returns. ' +
     '<b>To preserve them:</b> keep this tab/app open, do not clear browser data or site storage, ' +
-    'and avoid private windows or another device until synced. Photos, voice notes or logs attached ' +
-    'while offline cannot be uploaded yet - if the tab closes before sync they may need to be attached again.</div>' +
+    'and avoid private windows or another device until synced. Photos, voice notes and logs attached ' +
+    'offline are stored in this browser and upload on reconnect; clearing site data or using a private window erases them.' +
+    (_attachStorageError ? ' <b>Attachment storage is unavailable here (' + escHtml(_attachStorageError) + ') - keep this tab open until online.</b>' : '') +
+    '</div>' +
     '<button type="button" class="offline-banner-btn" id="offline-retry-btn" onclick="retryOfflineSync()">Try again</button>';
 }
 window.addEventListener('offline', () => { renderOfflineBanner(); });
@@ -19359,6 +19624,7 @@ async function closeSection(sectionId, irNumber) {
   _savesInFlight.add(sectionId);
 
   setAutosaveNote(sectionId, 'saving');
+  const attachStamp = Date.now();
   try {
     // ALWAYS posts, even when nothing is dirty. Closing is a deliberate act and it
     // is the only moment worth recording as an event, so the backend is asked to
@@ -19372,6 +19638,7 @@ async function closeSection(sectionId, irNumber) {
     const saved = await postSectionSave(sectionId, irNumber, { withFiles: true, mode: 'close' });
     _autosaveSnapshots[sectionId] = JSON.stringify(saved || {});
     refreshPassbookCacheAfterSave(sectionId, irNumber, saved || {});
+    pruneOfflineAttachmentsAfterSave(sectionId, irNumber, attachStamp);
     delete _autosaveFailed[sectionId];
     clearDraft(sectionId);
     refreshDraftBanner();
@@ -19585,9 +19852,11 @@ async function saveSection(sectionId, irNumber) {
   if (btn) { btn.textContent = 'Saving…'; btn.className = 'btn saving'; btn.disabled = true; }
   setAutosaveNote(sectionId, 'saving');
 
+  const attachStamp = Date.now();
   try {
     const saved = await postSectionSave(sectionId, irNumber, { withFiles: true });
     _autosaveSnapshots[sectionId] = JSON.stringify(saved || {});
+    pruneOfflineAttachmentsAfterSave(sectionId, irNumber, attachStamp);
     delete _autosaveFailed[sectionId];
     if (btn) { btn.textContent = '✓ Saved!'; btn.className = 'btn saved'; }
     setAutosaveNote(sectionId, 'saved');

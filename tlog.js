@@ -26,7 +26,7 @@ globalThis.TLog = (function () {
 
   const V1 = 0xFE;
   const V2 = 0xFD;
-  const CHUNK = 4 * 1024 * 1024;
+  const CHUNK = 1024 * 1024;
 
   const MSG = {
     0:   { name: 'HEARTBEAT',            len: 9 },
@@ -138,7 +138,7 @@ globalThis.TLog = (function () {
 
   // Walk the stream and keep only what the report needs. Every count is bounded by
   // the file, so a long tlog cannot grow this beyond a few maps and samples.
-  function scan(bytes) {
+  function createScanner() {
     const state = {
       frames: 0, knownFrames: 0, skipped: 0, truncated: false,
       counts: {}, unknown: 0,
@@ -176,30 +176,40 @@ globalThis.TLog = (function () {
       return 'mode ' + code;
     };
 
+  let carry = new Uint8Array(0);
+
+  function push(chunk) {
+    if (!chunk || !chunk.length) return;
+    let bytes;
+    if (carry.length) {
+      bytes = new Uint8Array(carry.length + chunk.length);
+      bytes.set(carry, 0);
+      bytes.set(chunk, carry.length);
+    } else {
+      bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+    }
     let i = 0;
+    let carryFrom = -1;
     while (i < bytes.length - 1) {
+
       const magic = bytes[i];
       if (magic !== V1 && magic !== V2) { i++; state.skipped++; continue; }
 
       let len, msgid, payloadAt, end;
       if (magic === V1) {
         len = bytes[i + 1];
+        end = i + 8 + len;
+        if (end > bytes.length) { carryFrom = i; break; }
         msgid = bytes[i + 5];
         payloadAt = i + 6;
-        end = i + 8 + len;
       } else {
+        if (i + 2 >= bytes.length) { carryFrom = i; break; }
         len = bytes[i + 1];
         const incompat = bytes[i + 2];
+        end = i + 12 + len + ((incompat & 0x01) ? 13 : 0);
+        if (end > bytes.length) { carryFrom = i; break; }
         msgid = bytes[i + 7] | (bytes[i + 8] << 8) | (bytes[i + 9] << 16);
         payloadAt = i + 10;
-        end = i + 12 + len + ((incompat & 0x01) ? 13 : 0);
-      }
-      if (!Number.isFinite(len) || len < 0 || end > bytes.length) {
-        // A real frame cut off at EOF is worth saying; a random 0xFD in the stream
-        // is not. Only the former leaves no room for the rest of its own frame.
-        if (i + len + 12 > bytes.length) state.truncated = true;
-        i++;
-        continue;
       }
 
       const def = MSG[msgid];
@@ -335,15 +345,29 @@ globalThis.TLog = (function () {
             state.tSec, text, 'STATUSTEXT severity ' + (SEVERITY[sev] || sev));
         }
       }
-      i = end;
-    }
+      i = end;    }
+    if (carryFrom >= 0) carry = bytes.slice(carryFrom);
+    else if (i < bytes.length) carry = bytes.slice(i);
+    else carry = new Uint8Array(0);
+  }
 
+  function finish() {
+    if (carry.length >= 2 && (carry[0] === V1 || carry[0] === V2)) {
+      const len = carry[1];
+      const end = carry[0] === V1
+        ? 8 + len
+        : 12 + len + ((carry[2] & 0x01) ? 13 : 0);
+      if (end > carry.length) state.truncated = true;
+    }
+    carry = new Uint8Array(0);
     if (!state.firmware) {
       const fw = state.status.find(s => /ArduCopter|ArduPlane|ArduRover|ArduSub|PX4|Mission Planner/i.test(s.text));
       if (fw) state.firmware = fw.text;
     }
     return state;
   }
+  return { push, finish };
+}
 
   function makeReport(state, fileName, fileBytes) {
     const findings = [];
@@ -417,20 +441,50 @@ globalThis.TLog = (function () {
     };
   }
 
-  // Whole-file read: a tlog is a stream and the reader keeps only aggregates, so
-  // there is no second pass to make streaming worth its complexity. The caller
-  // (the IR-folder path) already caps a log at 30 MB.
+  // Stream the file in bounded slices so a large .tlog never has to exist whole
+  // in the tab's memory. File-like objects without slice() still work through
+  // the single arrayBuffer fallback.
   async function analyseFile(file, onProgress) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (onProgress) onProgress(1);
-    const report = makeReport(scan(bytes), file.name, file.size);
-    return report;
+    const scanner = createScanner();
+    const total = Number(file && file.size) || 0;
+    if (file && typeof file.slice === 'function' && total > 0) {
+      for (let at = 0; at < total; at += CHUNK) {
+        const end = Math.min(at + CHUNK, total);
+        const buf = await file.slice(at, end).arrayBuffer();
+        scanner.push(new Uint8Array(buf));
+        if (onProgress) onProgress(Math.min(1, end / total));
+        if (total > CHUNK) await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    } else {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      scanner.push(bytes);
+      if (onProgress) onProgress(1);
+    }
+    return makeReport(scanner.finish(), file.name, total || 0);
   }
 
   function analyseBuffer(buffer, fileName) {
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    return makeReport(scan(bytes), fileName || '', bytes.length);
+    const scanner = createScanner();
+    scanner.push(bytes);
+    return makeReport(scanner.finish(), fileName || '', bytes.length);
   }
 
-  return { analyseFile, analyseBuffer, VERSION: '1.1.0' };
+  // Streaming entry for the IR-folder range reader: feed chunks as they arrive
+  // and get the finished report from finish(). meta = { fileName, fileBytes }.
+  function createAnalysisStream(meta) {
+    const scanner = createScanner();
+    const info = meta || {};
+    return {
+      push(chunk) {
+        scanner.push(chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk));
+      },
+      finish(override) {
+        const m = override || info;
+        return makeReport(scanner.finish(), m.fileName || m.name || '', Number(m.fileBytes || m.size) || 0);
+      },
+    };
+  }
+
+  return { analyseFile, analyseBuffer, createAnalysisStream, VERSION: '1.2.0' };
 })();

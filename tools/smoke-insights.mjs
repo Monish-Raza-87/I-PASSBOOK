@@ -1049,4 +1049,17 @@ r.head('the month chart can be opened into its own numbers');
     /<tfoot>/.test(h));
 }
 
+// — The sidebar list under Insights, whatever drawing the list screen remembers —
+r.head('Insights shows its filtered rows even though the app opens in Grid');
+{
+  const css = fs.readFileSync(new URL('../views.css', import.meta.url), 'utf8');
+  r.ok('the visible list is #ir-list in Insights, overriding the Grid/Board hide rules',
+    /body\.view-insights #index-view \.ir-list\s*\{[^}]*display:\s*flex/.test(css));
+  r.ok('...and the remembered grid and board containers are hidden while Insights is open',
+    /body\.view-insights #index-view \.ir-board,\s*body\.view-insights #index-view \.ir-grid\s*\{[^}]*display:\s*none/.test(css));
+  r.ok('...outranking the ordinary #index-view.is-grid / .is-board rules',
+    /#index-view\.is-grid \.ir-list/.test(css) && /#index-view\.is-board \.ir-list/.test(css) &&
+    /body\.view-insights #index-view \.ir-list/.test(css));
+}
+
 r.finish();

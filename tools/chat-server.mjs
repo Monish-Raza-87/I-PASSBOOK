@@ -349,6 +349,22 @@ export function startChatServer(opts = {}) {
         return;
       }
 
+      const irMatch = p.match(/^\/ir\/([^/]+)$/);
+      if (req.method === 'GET' && irMatch) {
+        if (user.role !== 'employee') { send(403, { status: 'error', message: 'Employees only' }); return; }
+        const ir = decodeURIComponent(irMatch[1]).trim().toUpperCase();
+        const convs = Object.values(store.conversations)
+          .filter(c => (c.irNumbers || []).map(x => String(x).toUpperCase()).includes(ir))
+          .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+          .map(c => ({
+            id: c.id, type: c.type, displayTitle: defaultTitle(c, user), company: c.company || '',
+            updatedAt: c.updatedAt, handledBy: c.handledBy || null, canOpen: visibleTo(user, c),
+            messages: (c.messages || []).map(publicMessage),
+          }));
+        send(200, { status: 'ok', ir, conversations: convs });
+        return;
+      }
+
       const msgMatch = p.match(/^\/conversations\/([^/]+)\/messages$/);
       const readMatch = p.match(/^\/conversations\/([^/]+)\/read$/);
       const typingMatch = p.match(/^\/conversations\/([^/]+)\/typing$/);

@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v207';
+const APP_VERSION = 'v208';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -15095,6 +15095,17 @@ function toggleActivity() {
   applyActivityState(open);
 }
 
+function renderIRChatContext() {
+  const host = document.getElementById('ir-chat-context');
+  if (!host) return;
+  if (!chatConfigured()) { host.innerHTML = ''; return; }
+  const ir = currentIR && currentIR.irNumber;
+  if (!ir) { host.innerHTML = ''; return; }
+  host.dataset.ir = ir;
+  const h = ensureChatHandle();
+  if (h && typeof h.loadIrContext === 'function') h.loadIrContext(ir, host);
+}
+
 function renderOverview() {
   const panel = document.getElementById('ir-overview');
   if (!panel) return;
@@ -15109,6 +15120,7 @@ function renderOverview() {
   renderOverviewFacts();
   renderOverviewEditable();
   renderLegacyLog();
+  renderIRChatContext();
   applyOverviewGating();
   loadActivityLog(currentIR.irNumber);
 }

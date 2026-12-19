@@ -254,6 +254,22 @@
 .ipc-empty-note { color: #8ea3b5; font-size: 0.78rem; margin: 0.2rem 0; }
 .ipc-toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); background: #2a1f0d; border: 1px solid #66501d; color: #ffe7a8; padding: 0.45rem 0.75rem; border-radius: 6px; font-size: 0.78rem; z-index: 30020; box-shadow: 0 8px 30px rgba(0,0,0,0.4); }
 
+.ipc-ir-context { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.85rem; border-top: 1px solid var(--outline-gray-1, #d0d0d0); padding-top: 0.7rem; }
+.ipc-ir-ctx-head { color: var(--ink-gray-7, #383838); font-size: 0.78rem; font-weight: 700; display: flex; align-items: center; gap: 0.4rem; }
+.ipc-ir-ctx-head span { color: var(--ink-gray-6, #525252); font-weight: 500; }
+.ipc-ir-card { border: 1px solid var(--outline-gray-1, #d0d0d0); border-radius: 6px; background: var(--surface-base, #fff); overflow: hidden; }
+.ipc-ir-card > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.6rem; padding: 0.45rem 0.6rem; font-size: 0.78rem; }
+.ipc-ir-card-title { color: var(--ink-gray-9, #0f0f0f); font-weight: 600; }
+.ipc-ir-card-meta { color: var(--ink-gray-6, #525252); font-size: 0.7rem; }
+.ipc-ir-msgs { padding: 0.2rem 0.6rem 0.45rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.ipc-ir-msg { display: flex; flex-direction: column; gap: 0.15rem; padding-top: 0.35rem; border-top: 1px solid var(--outline-gray-1, #ededed); }
+.ipc-ir-msg-meta { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; font-size: 0.7rem; color: var(--ink-gray-6, #525252); }
+.ipc-ir-msg-meta b { color: var(--ink-gray-8, #171717); }
+.ipc-ir-msg .ipc-bubble { background: var(--surface-gray-2, #f3f3f3); color: var(--ink-gray-9, #0f0f0f); border: 1px solid var(--outline-gray-1, #ededed); }
+.ipc-ir-att { display: inline-flex; border: 1px solid var(--outline-gray-1, #d0d0d0); background: var(--surface-gray-1, #f8f8f8); color: var(--ink-gray-8, #171717); border-radius: 5px; padding: 0.25rem 0.45rem; font-size: 0.7rem; text-decoration: none; max-width: 100%; overflow-wrap: anywhere; }
+.ipc-ir-att img { display: block; max-width: 180px; max-height: 120px; object-fit: cover; }
+.ipc-ir-card-foot { padding: 0 0.6rem 0.5rem; }
+
 @media (max-width: 759px) {
   .ipc-shell { grid-template-columns: minmax(0, 1fr); }
   .ipc-shell.is-mobile-active .ipc-side { display: none; }

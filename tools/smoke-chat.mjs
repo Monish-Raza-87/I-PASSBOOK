@@ -92,6 +92,13 @@ try {
   r.ok('the customer can download their own attachment', dl.status === 200 && (await dl.text()) === 'FAKE-BIN-DATA');
   const dlOther = await fetch(base + '/api/chat/attachments/' + attachments[0].id + '?token=' + beta.token);
   r.ok('another customer cannot download it', dlOther.status === 404, dlOther.status);
+  const irCtxM = await M('GET', '/ir/IR409');
+  r.ok('all employees can read the IR-tagged transcript from the IR context endpoint', irCtxM.status === 200 && irCtxM.data.conversations.some(c => c.id === pp.id && c.messages.length >= 2), irCtxM.data && irCtxM.data.conversations.length);
+  const irCtxE = await E('GET', '/ir/IR409');
+  r.ok('a non-support employee sees the IR transcript read-only (cannot open live customer chat)',
+    irCtxE.status === 200 && irCtxE.data.conversations.some(c => c.id === pp.id && c.canOpen === false));
+  const irCtxP = await P('GET', '/ir/IR409');
+  r.ok('a customer cannot call the employee IR-context endpoint', irCtxP.status === 403, irCtxP.status);
 
   r.head('internal DMs and groups');
   const createInt = await M('POST', '/conversations', { type: 'internal', memberEmails: ['engineer@indrones.com'], title: '', irNumbers: ['IR411'] });

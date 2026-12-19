@@ -166,6 +166,32 @@
       sortConvs();
     }
 
+    async function ensureAuth() {
+      if (token && api) return;
+      let identity = typeof opts.getIdentity === 'function' ? await opts.getIdentity() : (opts.identity || {});
+      identity = Object.assign({ email: '', name: '', company: '', role: 'employee' }, identity || {});
+      if (isLocal()) {
+        const as = new URLSearchParams(location.search).get('chatAs');
+        if (as) {
+          if (as.indexOf('customer:') === 0) identity = { email: as.slice(9), name: identity.name || 'Customer', company: identity.company || 'Customer Company', role: 'customer' };
+          else identity = { email: as.replace(/^employee:/, ''), name: identity.name || '', company: '', role: 'employee' };
+        }
+      }
+      if (opts.getToken) token = await opts.getToken();
+      if (!token) {
+        if (!isLocal() && !opts.devAuth) throw new Error('Chat sign-in is not configured.');
+        const dev = await fetch(base + '/api/chat/dev-session', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: identity.email, name: identity.name, company: identity.company, role: identity.role }),
+        }).then(r => r.json());
+        if (!dev || dev.status !== 'ok' || !dev.token) throw new Error((dev && dev.message) || 'Could not sign in to chat.');
+        token = dev.token;
+        if (!me) me = dev.me || identity;
+      }
+      api = apiClient(base, token);
+      if (!me) me = identity;
+    }
+
     async function open() {
       closed = false;
       overlay.hidden = false;
@@ -178,26 +204,7 @@
       setConn('connecting');
       if (typeof opts.onOpen === 'function') opts.onOpen();
       try {
-        let identity = typeof opts.getIdentity === 'function' ? await opts.getIdentity() : (opts.identity || {});
-        identity = Object.assign({ email: '', name: '', company: '', role: 'employee' }, identity || {});
-        if (isLocal()) {
-          const as = new URLSearchParams(location.search).get('chatAs');
-          if (as) {
-            if (as.indexOf('customer:') === 0) identity = { email: as.slice(9), name: identity.name || 'Customer', company: identity.company || 'Customer Company', role: 'customer' };
-            else identity = { email: as.replace(/^employee:/, ''), name: identity.name || '', company: '', role: 'employee' };
-          }
-        }
-        if (opts.getToken) token = await opts.getToken();
-        if (!token) {
-          if (!isLocal() && !opts.devAuth) throw new Error('Chat sign-in is not configured.');
-          const dev = await fetch(base + '/api/chat/dev-session', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: identity.email, name: identity.name, company: identity.company, role: identity.role }),
-          }).then(r => r.json());
-          if (!dev || dev.status !== 'ok' || !dev.token) throw new Error((dev && dev.message) || 'Could not sign in to chat.');
-          token = dev.token;
-        }
-        api = apiClient(base, token);
+        await ensureAuth();
         const boot = await api('/bootstrap');
         me = boot.me || identity;
         conversations = boot.conversations || [];
@@ -707,6 +714,50 @@
     });
     overlay.addEventListener('keydown', e => { if (e.key === 'Escape' && overlay.hidden === false) { const m = $('#ipc-modal-host'); if (m && m.innerHTML) m.innerHTML = ''; } });
 
+    async function loadIrContext(ir, root) {
+      if (!root) return;
+      if (!base) { root.innerHTML = ''; return; }
+      root.innerHTML = `<div class="ipc-ir-context"><div class="ipc-ir-ctx-head">Chats tagged ${esc(ir)}</div><p class="ipc-empty-note">Loading...</p></div>`;
+      try {
+        await ensureAuth();
+        const data = await api('/ir/' + encodeURIComponent(ir));
+        if (root.dataset && root.dataset.ir && root.dataset.ir !== ir) return;
+        renderIrContext(ir, data.conversations || [], root);
+      } catch (e) {
+        root.innerHTML = `<div class="ipc-ir-context"><div class="ipc-ir-ctx-head">Chats tagged ${esc(ir)}</div><p class="ipc-empty-note">${esc((e && e.message) || 'Chat context unavailable.')}</p></div>`;
+      }
+    }
+    function renderIrContext(ir, list, root) {
+      if (!list.length) {
+        root.innerHTML = `<div class="ipc-ir-context"><div class="ipc-ir-ctx-head">Chats tagged ${esc(ir)}</div><p class="ipc-empty-note">No chat is tagged to this IR yet. Use Discuss to start one, or tag an existing chat with ${esc(ir)}.</p></div>`;
+        return;
+      }
+      const cards = list.map(c => {
+        const msgs = (c.messages || []).map(m => {
+          const atts = (m.attachments || []).map(a => {
+            const url = base + '/api/chat/attachments/' + encodeURIComponent(a.id) + '?token=' + encodeURIComponent(token);
+            if (/^image\//.test(a.mime || '')) return `<a class="ipc-ir-att" href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="${esc(a.name)}" loading="lazy" /></a>`;
+            return `<a class="ipc-ir-att" href="${esc(url)}" target="_blank" rel="noopener">${esc(a.name)} (${fileSize(a.size)})</a>`;
+          }).join('');
+          return `<div class="ipc-ir-msg">
+            <div class="ipc-ir-msg-meta"><b>${esc((m.sender && (m.sender.name || m.sender.email)) || 'Unknown')}</b><time>${esc(new Date(m.createdAt).toLocaleString())}</time></div>
+            ${m.text ? `<div class="ipc-bubble">${esc(m.text).replace(/\n/g, '<br>')}</div>` : ''}
+            ${atts ? `<div class="ipc-atts">${atts}</div>` : ''}
+          </div>`;
+        }).join('');
+        const meta = `${c.type === 'internal' ? 'Internal' : (c.type === 'customer_company' ? 'Company group' : 'Customer')} · ${(c.messages || []).length} message${(c.messages || []).length === 1 ? '' : 's'}${c.handledBy ? ' · handled by ' + (c.handledBy.name || c.handledBy.email) : ''}`;
+        return `<details class="ipc-ir-card"${list.length === 1 ? ' open' : ''}>
+          <summary><span class="ipc-ir-card-title">${esc(c.displayTitle)}</span><span class="ipc-ir-card-meta">${esc(meta)}</span></summary>
+          <div class="ipc-ir-msgs">${msgs || '<p class="ipc-empty-note">No messages yet.</p>'}</div>
+          ${c.canOpen ? `<div class="ipc-ir-card-foot"><button type="button" class="ipc-mini-btn" data-open-live-chat="${esc(c.id)}">Open live chat</button></div>` : ''}
+        </details>`;
+      }).join('');
+      root.innerHTML = `<div class="ipc-ir-context"><div class="ipc-ir-ctx-head">Chats tagged ${esc(ir)} <span>${list.length}</span></div>${cards}</div>`;
+      if (root.querySelectorAll) root.querySelectorAll('[data-open-live-chat]').forEach(b => b.addEventListener('click', () => {
+        open().then(() => openConversation(b.dataset.openLiveChat));
+      }));
+    }
+
     async function refresh() {
       if (!canUseChat()) return open();
       try {
@@ -727,7 +778,7 @@
       close();
       overlay.remove();
     }
-    return { open, close, destroy, refresh, newChat: openNewModal, isOpen: () => !overlay.hidden, overlay };
+    return { open, close, destroy, refresh, newChat: openNewModal, loadIrContext, isOpen: () => !overlay.hidden, overlay };
   }
 
   window.IPChat = { version: '0.1.0-staging', mount, baseUrl, isLocal };

@@ -16,6 +16,60 @@ import { loadApp, makeReporter } from './harness.mjs';
 
 const r = makeReporter();
 const tick = (ms = 20) => new Promise(res => setTimeout(res, ms));
+
+// Minimal IndexedDB double for the attachment store: just the single object
+// store API the app uses (open -> transaction -> get/put/delete).
+function makeFakeIndexedDB() {
+  const map = new Map();
+  return {
+    map,
+    open() {
+      const req = {};
+      setTimeout(() => {
+        const db = {
+          objectStoreNames: { contains: () => true },
+          createObjectStore() {},
+          transaction() {
+            const tx = {};
+            const store = {
+              put(v) { map.set(v.key, v); setTimeout(() => tx.oncomplete && tx.oncomplete(), 0); return {}; },
+              delete(k) { map.delete(k); setTimeout(() => tx.oncomplete && tx.oncomplete(), 0); return {}; },
+              get(k) {
+                const r = {};
+                setTimeout(() => { r.result = map.get(k); if (r.onsuccess) r.onsuccess(); }, 0);
+                return r;
+              },
+            };
+            tx.objectStore = () => store;
+            return tx;
+          },
+        };
+        req.result = db;
+        if (req.onupgradeneeded) req.onupgradeneeded();
+        if (req.onsuccess) req.onsuccess();
+      }, 0);
+      return req;
+    },
+  };
+}
+class FakeFile {
+  constructor(parts, name, opts) {
+    this.name = name || 'file';
+    this.type = (opts && opts.type) || '';
+    const text = parts.map(p => typeof p === 'string' ? p : (p && p.content) || '').join('');
+    this.content = text;
+    this.size = typeof text === 'string' ? text.length : 0;
+    this.lastModified = Date.now();
+  }
+}
+class FakeFileReader {
+  constructor() { this.result = ''; }
+  readAsDataURL(blob) {
+    this.result = 'data:' + (blob.type || 'application/octet-stream') + ';base64,' +
+      Buffer.from(String((blob && blob.content) || '')).toString('base64');
+    setTimeout(() => { if (this.onload) this.onload(); }, 0);
+  }
+}
 const asUser = (T, email) => {
   T.persistUser({ name: email, email, initial: email[0].toUpperCase() });
   T.currentUser = { email, name: email };
@@ -202,6 +256,8 @@ r.head('offline is clearly announced and drafts/state sync when the connection r
       text: () => Promise.resolve('{"status":"ok"}'),
     });
   };
+  const idb = makeFakeIndexedDB();
+  const attachKey = 'att|monish.raza@indrones.com|IR470|sec-c';
   const { T, byId } = loadApp(`
     renderOfflineBanner, noteBackendUnreachable, noteBackendReachable,
     pendingOfflineDrafts, flushOfflineWork, queueStateWrite, readStateOutbox,
@@ -209,16 +265,22 @@ r.head('offline is clearly announced and drafts/state sync when the connection r
     get irState() { return irState; }, set irState(v) { irState = v; },
     persistUser, clearLocalAuth,
     set currentUser(v) { currentUser = v; },
+    set currentIR(v) { currentIR = v; },
+    get evidenceState() { return evidenceState; },
+    persistSectionAttachments, restoreOfflineAttachments, filePayloadFromAttachmentItems,
     get navigatorOnline() { return navigator.onLine; },
     set navigatorOnline(v) { navigator.onLine = v; },
     get storage() { return localStorage; },
-  `, { capture: true, fetch: fetchImpl });
+  `, { capture: true, fetch: fetchImpl,
+        globals: { indexedDB: idb, File: FakeFile, FileReader: FakeFileReader } });
   asUser(T, 'monish.raza@indrones.com');
 
   // Draft left by an earlier offline edit of another ticket.
   const draftKey = 'ipb_draft_IR470_sec-c';
   T.storage.setItem(draftKey, JSON.stringify({
-    savedAt: Date.now(), by: 'monish.raza@indrones.com', values: { c_remarks: 'checked connector' },
+    savedAt: Date.now(), by: 'monish.raza@indrones.com',
+    values: { c_remarks: 'checked connector',
+              c_iqcPhotos: [{ caption: 'damage', link: '', type: 'image', name: 'photo.jpg' }] },
   }));
   T.navigatorOnline = false;
   T.renderOfflineBanner();
@@ -227,7 +289,8 @@ r.head('offline is clearly announced and drafts/state sync when the connection r
     /You are offline\./.test(banner) && /local drafts/.test(banner) && /sync automatically/.test(banner));
   r.ok('...and warns how offline work can be lost and how to preserve it',
     /do not clear browser data/i.test(banner) && /keep this tab/i.test(banner) &&
-    /private windows/i.test(banner) && /attached again/.test(banner));
+    /private window/i.test(banner) && /stored in this browser and upload on reconnect/i.test(banner) &&
+    /erases them/i.test(banner));
   r.ok('...and counts what is waiting on this device',
     /1 waiting/.test(banner) && T.pendingOfflineDrafts().length === 1, banner);
 
@@ -238,7 +301,32 @@ r.head('offline is clearly announced and drafts/state sync when the connection r
     /2 waiting/.test(byId.get('offline-banner').innerHTML) &&
     T.readStateOutbox().IR470.status === 'On Hold');
 
-  // Back online: drain both queues.
+  // Offline attachment bytes live in IndexedDB and come back after a reload.
+  T.currentIR = { irNumber: 'IR470', folderUrl: 'https://drive.google.com/drive/folders/f' };
+  T.evidenceState.c_iqcPhotos = [{
+    caption: 'damage', link: '', type: 'image', name: 'photo.jpg', url: '',
+    file: new FakeFile(['DEMO-BYTES'], 'photo.jpg', { type: 'image/jpeg' }),
+  }];
+  await T.persistSectionAttachments('sec-c', 'IR470');
+  await tick(10);
+  r.ok('picked photo bytes are persisted in IndexedDB with their metadata',
+    idb.map.has(attachKey) &&
+    idb.map.get(attachKey).items.length === 1 &&
+    idb.map.get(attachKey).items[0].name === 'photo.jpg' &&
+    idb.map.get(attachKey).items[0].caption === 'damage' &&
+    idb.map.get(attachKey).items[0].kind === 'evidence',
+    idb.map.get(attachKey));
+  delete T.evidenceState.c_iqcPhotos;
+  const restoredN = await T.restoreOfflineAttachments('IR470');
+  r.ok('after a reload the attachment is restored into the live evidence state with its caption',
+    restoredN === 1 && T.evidenceState.c_iqcPhotos.length === 1 &&
+    T.evidenceState.c_iqcPhotos[0].name === 'photo.jpg' &&
+    T.evidenceState.c_iqcPhotos[0].caption === 'damage' &&
+    T.evidenceState.c_iqcPhotos[0].file && T.evidenceState.c_iqcPhotos[0].file.name === 'photo.jpg',
+    { restoredN, arr: T.evidenceState.c_iqcPhotos });
+  T.currentIR = null;
+
+  // Back online: drain both queues, including the stored attachment bytes.
   T.navigatorOnline = true;
   calls.length = 0;
   await T.flushOfflineWork();
@@ -247,15 +335,22 @@ r.head('offline is clearly announced and drafts/state sync when the connection r
   r.ok('once online, the queued draft is POSTed to the backend with its values',
     !!savedDraft && savedDraft.action === 'saveSection' && savedDraft.irNumber === 'IR470' &&
     /checked connector/.test(savedDraft.fields || '') && savedDraft.mode === 'auto' &&
-    savedDraft.files === '[]',
+    (() => {
+      try {
+        const files = JSON.parse(savedDraft.files || '[]');
+        return files.length === 1 && files[0].fieldId === 'c_iqcPhotos' &&
+          files[0].name === 'photo.jpg' && files[0].mimeType === 'image/jpeg' &&
+          files[0].base64 === Buffer.from('DEMO-BYTES').toString('base64');
+      } catch (e) { return false; }
+    })(),
     savedDraft);
   r.ok('...and the queued app-owned state is POSTed too',
     !!savedState && savedState.action === 'saveSection' && savedState.irNumber === '__IRS__' &&
     savedState.sectionId === 'IR470' && /On Hold/.test(savedState.fields || ''),
     savedState);
-  r.ok('...both are removed from this device and the banner clears',
+  r.ok('...both are removed from this device, the attachment snapshot is pruned, and the banner clears',
     !T.pendingOfflineDrafts().length && !Object.keys(T.readStateOutbox()).length &&
-    !T.storage.getItem(draftKey) &&
+    !T.storage.getItem(draftKey) && !idb.map.has(attachKey) &&
     byId.get('offline-banner').style.display === 'none');
 
   // Backend unreachable while the browser thinks it has a network.

@@ -138,6 +138,22 @@ const junkReport = T.analyseBuffer(junk, 'junk.tlog');
 r.ok('no MAVLink frames is an honest refusal', junkReport.ok === false &&
   /MAVLink telemetry .tlog/i.test(junkReport.error), junkReport.error);
 
+r.head('streaming chunks gives the same report as one buffer');
+r.ok('TLog exposes createAnalysisStream and reports its version',
+  typeof T.createAnalysisStream === 'function' && T.VERSION === '1.2.0', T.VERSION);
+[1, 2, 3, 7, 257, 1024].forEach(sz => {
+  const st = T.createAnalysisStream({ fileName: 'chunked.tlog', fileBytes: bytes.length });
+  for (let at = 0; at < bytes.length; at += sz) {
+    st.push(bytes.slice(at, Math.min(at + sz, bytes.length)));
+  }
+  const chunked = st.finish();
+  const whole = T.analyseBuffer(bytes, 'chunked.tlog');
+  r.ok(`chunked at ${sz} byte${sz > 1 ? 's' : ''} matches the whole-buffer report`,
+    JSON.stringify(chunked) === JSON.stringify(whole) &&
+    chunked.meta.frames === 6 && chunked.verdict === 'REVIEW',
+    { frames: chunked.meta && chunked.meta.frames, verdict: chunked.verdict });
+});
+
 r.head('analyseFile consumes a File-like object');
 (async () => {
   const file = {
@@ -147,6 +163,22 @@ r.head('analyseFile consumes a File-like object');
   };
   const byFile = await T.analyseFile(file);
   r.ok('...and returns the same report', byFile.ok === true && byFile.meta.frames === 6, byFile.meta);
+
+  const sliced = {
+    name: 'sliced.tlog',
+    size: bytes.length,
+    slice(start, end) {
+      const sub = bytes.slice(start, end);
+      return { arrayBuffer: async () => sub.buffer };
+    },
+  };
+  const seenProgress = [];
+  const bySlice = await T.analyseFile(sliced, p => seenProgress.push(p));
+  r.ok('...and a File with slice() is read in chunks to the same report',
+    bySlice.ok === true && bySlice.meta.frames === 6 &&
+    JSON.stringify(bySlice) === JSON.stringify(T.analyseBuffer(bytes, 'sliced.tlog')) &&
+    seenProgress.length && seenProgress[seenProgress.length - 1] === 1,
+    { progress: seenProgress, meta: bySlice.meta });
 
   // A file that is not precached and not served reaches nobody. The same three
   // places dataflash.js is wired: the page, the offline shell, the deploy set.

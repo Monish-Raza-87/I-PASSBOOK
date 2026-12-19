@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v210';
+const APP_VERSION = 'v211';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -10844,10 +10844,19 @@ const LOG_TARGET_KEY = 'ipassbook.log.target';
 // never disagree about what is on screen.
 const logState = {
   target:    '',      // IR number the report will be pushed into
-  irNumber:  '',      // optional "working on" IR — its folder supplies log files
+  irNumber:  '',      // optional "working on" IR - its folder supplies log files
   irFiles:   [],      // .bin/.log/.tlog in that IR's By ID folder
   irFilesBusy: false,
   irFilesError: '',
+  // The Working-IR picker lists only folders that actually contain a log file.
+  // `irLogFolders` is the backend's current scan; `irFoldersKnown` keeps an old
+  // backend's unknown action from hiding every IR (fallback is the full list).
+  irLogFolders:  [],
+  irLogFoldersBusy: false,
+  irLogFoldersError: '',
+  irLogFoldersAt: 0,
+  irFoldersKnown: false,
+  irInfoOpen: false,  // the Working-on-IR 'i' help panel
   model:     '',      // airframe the log is scored AS — see logRules()
   fileName:  '',
   fileSize:  0,
@@ -12035,13 +12044,33 @@ function logTargetSelectHTML() {
 // log for one ticket while the result belongs on another. Choosing an IR here also
 // preselects the push target, because the common case is that they are the same.
 function logWorkingIRSelectHTML() {
-  const known = allIRs.some(ir => ir.irNumber === logState.irNumber);
-  const orphan = logState.irNumber && !known
-    ? `<option value="${escHtml(logState.irNumber)}" selected>${escHtml(logState.irNumber)} (not in the list)</option>` : '';
+  const selected = String(logState.irNumber || '');
+  // Only IR folders that actually contain a log file are offered. Before the
+  // inventory arrives (or when an older backend lacks the action) the full IR
+  // list is kept as a usable fallback, never a dead picker.
+  const checking = !logState.irFoldersKnown && logState.irLogFoldersBusy;
+  const entries = logState.irFoldersKnown
+    ? (Array.isArray(logState.irLogFolders) ? logState.irLogFolders : [])
+    : (checking ? [] : allIRs.map(ir => ({ irNumber: ir.irNumber })));
+  const inList = entries.some(x => x && String(x.irNumber) === selected);
+  const orphan = selected && !inList
+    ? `<option value="${escHtml(selected)}" selected>${escHtml(selected)}${logState.irFoldersKnown ? ' (no log files)' : ' (not in the list)'}</option>` : '';
+  const opts = entries.map(x => {
+    if (!x || !x.irNumber) return '';
+    const ir = allIRs.find(r => r.irNumber === x.irNumber);
+    const count = Number(x.count) || 0;
+    const detail = ir && ir.droneId
+      ? ir.droneId
+      : (count ? count + ' log file' + (count === 1 ? '' : 's') : '');
+    return `<option value="${escHtml(x.irNumber)}"${String(x.irNumber) === selected ? ' selected' : ''}>${escHtml(x.irNumber)}${detail ? ' \u2014 ' + escHtml(detail) : ''}</option>`;
+  }).join('');
+  const waiting = checking && !entries.length
+    ? '<option value="" disabled>Checking IR folders for log files...</option>'
+    : (logState.irFoldersKnown && !entries.length
+      ? '<option value="" disabled>No IR folder has a log file yet</option>' : '');
   return `<select id="log-ir" class="form-input" aria-label="IR you are working on (optional)">
-      <option value=""${logState.irNumber ? '' : ' selected'}>No IR — just read a file</option>
-      ${orphan}
-      ${allIRs.map(ir => `<option value="${escHtml(ir.irNumber)}"${ir.irNumber === logState.irNumber ? ' selected' : ''}>${escHtml(ir.irNumber)} · ${escHtml(ir.droneId || 'no drone id')}</option>`).join('')}
+      <option value=""${selected ? '' : ' selected'}>No IR - just read a file</option>
+      ${orphan}${opts}${waiting}
     </select>`;
 }
 
@@ -12085,6 +12114,34 @@ function logIREvidenceHTML() {
         ? `<p class="log-note">Also filed here, but not readable by this analyser: ${others.map(f => escHtml(f.name)).join(', ')}.</p>`
         : ''
     }`;
+}
+
+const LOG_IR_FOLDERS_TTL_MS = 25000;
+
+// Ask the backend which By ID/IRxxx folders actually hold a log file. The
+// endpoint caches its scan for a few seconds and this side throttles the call,
+// so opening the analyser again is cheap while a newly filed log appears here.
+async function loadIRLogFolders(force) {
+  if (logState.irLogFoldersBusy) return;
+  const now = Date.now();
+  if (!force && logState.irFoldersKnown && now - logState.irLogFoldersAt < LOG_IR_FOLDERS_TTL_MS) return;
+  logState.irLogFoldersBusy = true;
+  logState.irLogFoldersError = '';
+  if (currentView === 'log') renderLog();
+  try {
+    const url = `${CONFIG.GAS_URL}?action=listIRLogFolders${force ? '&refresh=1' : ''}`;
+    const res = await fetch(url).then(r => r.json());
+    if (!res || res.status !== 'ok') throw new Error((res && res.message) || 'Could not check IR folders for log files.');
+    logState.irLogFolders = Array.isArray(res.irs) ? res.irs : [];
+    logState.irFoldersKnown = true;
+    logState.irLogFoldersAt = Date.now();
+  } catch (e) {
+    logState.irFoldersKnown = false;
+    logState.irLogFoldersError = (e && e.message) || 'Could not check IR folders for log files.';
+  } finally {
+    logState.irLogFoldersBusy = false;
+    if (currentView === 'log') renderLog();
+  }
 }
 
 async function loadLogIREvidence(irNumber) {
@@ -12308,12 +12365,19 @@ function renderLog() {
   // bar so the flight viewer is what lands on screen, not a wall of form notes.
   const setup = [];
   setup.push(`<div class="insights-block">
-    <h3 class="insights-h">Working on an IR <span class="log-optional">optional</span></h3>
+    <div class="log-card-head">
+      <h3 class="insights-h">Working on an IR <span class="log-optional">optional</span></h3>
+      <button type="button" class="log-info-btn" id="log-ir-info" aria-expanded="${logState.irInfoOpen ? 'true' : 'false'}" aria-controls="log-ir-help" title="How reading logs from an IR folder works">i</button>
+    </div>
+    <div class="log-info-pop" id="log-ir-help"${logState.irInfoOpen ? '' : ' hidden'}>
+      <p>Pick an IR to read a DataFlash <b>.bin</b> or MAVLink <b>.tlog</b> already filed in its By ID folder - no download and re-upload. Leave it on "No IR" to read a file from this device only.</p>
+      <p>A <b>.bin</b> is read as ArduPilot DataFlash; a <b>.tlog</b> is read as MAVLink telemetry. A <b>.log</b> is usually a text log and is not read.</p>
+    </div>
     <div class="log-actions">
       ${logWorkingIRSelectHTML()}
+      <button type="button" class="btn btn-ghost btn-sm" id="log-ir-refresh" title="Re-scan IR folders for log files"${logState.irLogFoldersBusy ? ' disabled' : ''}>Refresh</button>
     </div>
-    <p class="log-note">Pick an IR to read a DataFlash <b>.bin</b> or MAVLink <b>.tlog</b> already filed in its By ID folder - no download and re-upload. Leave it on "No IR" to read a file from this device only.</p>
-    <p class="log-note">A <b>.bin</b> is read as ArduPilot DataFlash; a <b>.tlog</b> is read as MAVLink telemetry. A <b>.log</b> is usually a text log and is not read.</p>
+    ${logState.irLogFoldersError ? `<p class="log-note">Could not check IR folders for log files: ${escHtml(logState.irLogFoldersError)} Showing all IRs.</p>` : ''}
     ${logIREvidenceHTML()}
   </div>`);
   setup.push(`<div class="insights-block">
@@ -12537,6 +12601,9 @@ function showLog() {
   currentView = 'log';
   renderLayout();
   headerTitle.textContent = tFloor('nav.logAnalyser', 'Log analyser');
+  // Ask which IR folders have logs before painting so a first visit shows the
+  // checking state, never every IR in the repository for a frame.
+  loadIRLogFolders();
   // Renders from whatever is in memory; handleRoute() is what waits for the IR
   // list. Re-rendering on every entry keeps a re-entry from showing a stale pane.
   renderPaneSafely('Log analyser', 'log-body', renderLog);
@@ -12721,6 +12788,16 @@ if (logView) {
   logView.addEventListener('click', e => {
     const t = e.target;
     if (!t || !t.closest) return;
+    if (t.closest('#log-ir-info')) {
+      const help = document.getElementById('log-ir-help');
+      if (help) {
+        logState.irInfoOpen = help.hidden;
+        help.hidden = !help.hidden;
+        t.closest('#log-ir-info').setAttribute('aria-expanded', String(!help.hidden));
+      }
+      return;
+    }
+    if (t.closest('#log-ir-refresh')) { loadIRLogFolders(true); return; }
     if (t.closest('#log-clear')) { resetLog(); return; }
     if (t.closest('#log-read-ir')) { readLogFromIR(); return; }
     if (t.closest('#log-push')) { pushLogToIR(); return; }
@@ -12773,6 +12850,9 @@ if (logView) {
     }
     const at = t.closest('[data-jump]');
     if (at) jumpToLogGroup(at.dataset.jump);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && currentView === 'log') loadIRLogFolders();
   });
   logView.addEventListener('pointerdown', logBrushStart);
   logView.addEventListener('pointermove', logBrushMove);

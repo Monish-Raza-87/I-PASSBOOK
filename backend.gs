@@ -359,7 +359,11 @@ var CONFIG = {
   // 30 = LARGE LOGS ARE READ IN RANGES. `getIREvidenceChunk` slices a Drive log
   //      with the API's Range header, so an 80 MB DataFlash file can be streamed
   //      into the analyser without a 100 MB JSON response. New action = bump.
-  API_VERSION: 31,
+  // 32 = THE WORKING-IR PICKER LISTS ONLY FOLDERS WITH LOGS. `listIRLogFolders`
+  //      scans By ID/IRxxx directly for .bin/.log/.tlog files and returns a short
+  //      cached inventory, so the analyser no longer offers every IR in the sheet.
+  //      New action = bump.
+  API_VERSION: 32,
 
   // The ONE admin. Admins bypass every permission check and are the only accounts
   // that can provision people, set department grants or reset passwords. Must
@@ -700,6 +704,62 @@ function byIdIRFolderUrl(irNumber) {
 // not a file browser for a customer's photographs.
 var IR_LOG_FILE_RE = /\.(bin|log|tlog)$/i;
 var IR_LOG_MAX_BYTES = 30 * 1024 * 1024;
+// Short, so a log dropped into an IR folder soon shows up in the analyser's
+// Working-on-IR picker; long enough that opening the pane repeatedly does not
+// re-walk every By ID folder on each visit. The client waits longer than this
+// before asking again, and its Refresh button bypasses both with refresh=1.
+var IR_LOG_FOLDERS_CACHE_SECONDS = 20;
+
+// Which IR folders under By ID actually contain a log file? The Working-on-IR
+// select uses this so it offers only tickets whose folder has something the
+// analyser could read, instead of every IR in the repository. Staff-only like
+// the per-folder read below; the root id comes from Script Properties, never
+// from the request. refresh=1 skips the short cache.
+function listIRFoldersWithLogs(authEmail, refresh) {
+  refuseCustomer(getEffectiveAccess(authEmail), 'the evidence folder list');
+  var rootId = byIdFolderId();
+  if (!rootId) return { status: 'ok', irs: [], apiVersion: CONFIG.API_VERSION };
+  var cacheKey = 'byid:logfolders:' + rootId;
+  if (!refresh) {
+    try {
+      var hit = CacheService.getScriptCache().get(cacheKey);
+      if (hit) {
+        return { status: 'ok', irs: JSON.parse(hit), apiVersion: CONFIG.API_VERSION };
+      }
+    } catch (e) { /* cache unavailable or corrupt: scan live */ }
+  }
+  var root = DriveApp.getFolderById(rootId);
+  var out = [];
+  var folders = root.getFolders();
+  while (folders.hasNext()) {
+    var folder = folders.next();
+    var name = String(folder.getName() || '').trim();
+    if (!/^IR\d+$/.test(name)) continue;
+    var logNames = [];
+    try {
+      var files = folder.getFiles();
+      while (files.hasNext()) {
+        var f = files.next();
+        var fname = String(f.getName() || '');
+        if (IR_LOG_FILE_RE.test(fname)) logNames.push(fname);
+      }
+    } catch (e) { /* a folder that cannot be listed is skipped, not a failed scan */ }
+    if (!logNames.length) continue;
+    out.push({
+      irNumber: name,
+      count: logNames.length,
+      files: logNames.slice(0, 5)
+    });
+  }
+  out.sort(function (a, b) {
+    return parseInt(b.irNumber.slice(2), 10) - parseInt(a.irNumber.slice(2), 10) ||
+           a.irNumber.localeCompare(b.irNumber);
+  });
+  try {
+    CacheService.getScriptCache().put(cacheKey, JSON.stringify(out), IR_LOG_FOLDERS_CACHE_SECONDS);
+  } catch (e) { /* cache unavailable: the next visit scans again */ }
+  return { status: 'ok', irs: out, apiVersion: CONFIG.API_VERSION };
+}
 
 function listIREvidenceFiles(irNumber, authEmail) {
   refuseCustomer(getEffectiveAccess(authEmail), 'the evidence folder');
@@ -4901,6 +4961,7 @@ function doGet(e) {
       // ticket's By ID folder, and the bytes of one of them. Staff-only, and
       // scoped to the IR's own folder inside each function.
       listIREvidence: function () { return listIREvidenceFiles(e.parameter.irNumber, email); },
+      listIRLogFolders: function () { return listIRFoldersWithLogs(email, e.parameter.refresh === '1'); },
       getIREvidenceFile: function () { return getIREvidenceFile(e.parameter.fileId, e.parameter.irNumber, email); },
       getIREvidenceChunk: function () { return getIREvidenceChunk(e.parameter.fileId, e.parameter.irNumber, e.parameter.offset, e.parameter.length, email); },
       getAuditLog:   function () { return getAuditLog(e.parameter.irNumber, e.parameter.limit, e.parameter.fieldId, email); },

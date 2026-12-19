@@ -115,12 +115,20 @@ r.head('the owner\'s security decisions');
 // below are about the two things that are invisible until they are wrong — that a
 // customer's company is always the session's and never the body's, and that a rating is
 // only taken on a ticket that is actually closed.
-r.ok('API_VERSION is 31, and the analyser\'s IR-folder reads are routed',
-  /API_VERSION:\s*31\b/.test(code) && /submitFeedback:\s*function/.test(code) &&
+r.ok('API_VERSION is 32, and the analyser\'s IR-folder reads are routed',
+  /API_VERSION:\s*32\b/.test(code) && /submitFeedback:\s*function/.test(code) &&
   /getPortalActivity: function/.test(code) && /signAcknowledgement:function/.test(code) &&
-  /listIREvidence:\s*function/.test(code) && /getIREvidenceFile:/.test(code) &&
-  /getIREvidenceChunk:/.test(code),
+  /listIREvidence:\s*function/.test(code) && /listIRLogFolders:\s*function/.test(code) &&
+  /getIREvidenceFile:/.test(code) && /getIREvidenceChunk:/.test(code),
   (code.match(/API_VERSION:[^\n]*/) || [''])[0]);
+r.ok('the Working-IR picker reads a staff-only, cached scan of folders that hold a log',
+  /function listIRFoldersWithLogs\(authEmail, refresh\)/.test(code) &&
+  /refuseCustomer\(getEffectiveAccess\(authEmail\)/.test(fnBody('listIRFoldersWithLogs')) &&
+  /root\.getFolders\(\)/.test(fnBody('listIRFoldersWithLogs')) &&
+  /IR_LOG_FILE_RE\.test\(fname\)/.test(fnBody('listIRFoldersWithLogs')) &&
+  /if \(!refresh\)/.test(fnBody('listIRFoldersWithLogs')) &&
+  /CacheService\.getScriptCache\(\)\.put\(cacheKey/.test(fnBody('listIRFoldersWithLogs')) &&
+  /listIRLogFolders: function \(\) \{ return listIRFoldersWithLogs\(email, e\.parameter\.refresh === '1'\); \}/.test(fnBody('doGet')));
 r.ok('profile photos are private, per-account, and enforce the staff/customer rule',
   /function getProfilePhoto\(/.test(code) &&
   /PROFILE_LOGO_EMAIL/.test(code) &&
@@ -1874,7 +1882,7 @@ r.ok('the seed derives its names from the live sheet, and hard-codes none',
 // a later refactor is the failure this test exists to catch, and an aggregate check
 // would still pass with one missing.
 const NO_ACL = ['saveSection', 'sendNudgeEmail', 'getAuditLog', 'listLegacyIRs', 'getLegacyIR',
-                'listIREvidenceFiles', 'getIREvidenceFile', 'getIREvidenceChunk'];
+                'listIREvidenceFiles', 'listIRFoldersWithLogs', 'getIREvidenceFile', 'getIREvidenceChunk'];
 NO_ACL.forEach(fn => {
   r.ok(fn + ' refuses a customer outright',
     /refuseCustomer\(/.test(fnBody(fn)),
@@ -1889,7 +1897,7 @@ r.ok('the refusal is by role, and it throws rather than returning a soft envelop
 // The list above has to stay exhaustive. If a new no-ACL endpoint appears and is not
 // named here, nothing fails — so the count of call sites is pinned and a sixth one
 // forces this test to be looked at rather than silently skipped.
-r.ok('every refuseCustomer call site is one of the eight named above, and there are exactly eight',
+r.ok('every refuseCustomer call site is one of the nine named above, and there are exactly nine',
   (code.match(/refuseCustomer\(/g) || []).length === NO_ACL.length + 1,
   'call sites (incl. the definition): ' + (code.match(/refuseCustomer\(/g) || []).length);
 

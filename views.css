@@ -2374,6 +2374,55 @@
 .log-target { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; color: var(--ink-gray-7); font-size: var(--text-sm); }
 .log-note { color: var(--ink-gray-6); font-size: var(--text-sm); line-height: var(--leading-body); }
 
+/* The Working-on-IR help lives behind the 'i', not in the form as two
+   paragraphs. The popover is part of the deck, so it consumes the deck palette. */
+.log-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+.log-card-head .insights-h { margin: 0; }
+.log-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 1px solid var(--log-line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--log-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  cursor: pointer;
+}
+.log-info-btn:hover,
+.log-info-btn[aria-expanded="true"] {
+  color: var(--log-text);
+  border-color: var(--log-accent);
+}
+.log-info-btn:focus-visible {
+  outline: 2px solid var(--log-accent);
+  outline-offset: 2px;
+}
+.log-info-pop {
+  margin: 0 0 0.55rem;
+  padding: 0.55rem 0.65rem;
+  border-left: 2px solid var(--log-accent);
+  background: var(--log-panel);
+  color: var(--log-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+.log-info-pop[hidden] { display: none; }
+.log-info-pop p { margin: 0; }
+.log-info-pop p + p { margin-top: 0.35rem; }
+
 /* Flight review: a dedicated dark instrument deck inspired by UAV Log Viewer.
    The palette lives in custom properties on #log-view (not in a .log-* rule),
    and every .log-* declaration below consumes those properties or app tokens. */

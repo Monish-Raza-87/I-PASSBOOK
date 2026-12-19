@@ -681,6 +681,50 @@ r.ok('...and a folder with no .bin/.tlog is named, not offered as a readable fil
       /no readable log file/i.test(html) && /flight\.log/.test(html);
   })(), bodyHTML().slice(0, 400));
 
+r.ok('the Working-on-IR instructions live behind the i control, not as loose paragraphs',
+  (() => {
+    L.logState.irNumber = '';
+    L.logState.irInfoOpen = false;
+    L.renderLog();
+    const html = bodyHTML();
+    return /id="log-ir-info"[^>]*aria-expanded="false"/.test(html) &&
+      /class="log-info-pop" id="log-ir-help" hidden>[\s\S]*Pick an IR[\s\S]*<b>\.log<\/b> is usually a text log and is not read/.test(html) &&
+      /closest\('#log-ir-info'\)/.test(appSrc) &&
+      /help\.hidden = !help\.hidden/.test(appSrc);
+  })(), bodyHTML().slice(0, 500));
+r.ok('...and opening the i shows the same guidance in place',
+  (() => {
+    L.logState.irInfoOpen = true;
+    L.renderLog();
+    const html = bodyHTML();
+    L.logState.irInfoOpen = false;
+    return /id="log-ir-info"[^>]*aria-expanded="true"/.test(html) &&
+      /class="log-info-pop" id="log-ir-help">[\s\S]*Pick an IR/.test(html);
+  })());
+
+r.ok('the Working-IR picker offers only IR folders the backend says actually have logs',
+  (() => {
+    L.logState.irNumber = '';
+    L.logState.irFoldersKnown = true;
+    L.logState.irLogFolders = [{ irNumber: 'IR470', count: 2, files: ['flight.bin', 'flight.tlog'] }];
+    L.renderLog();
+    const sel = (bodyHTML().match(/<select id="log-ir"[\s\S]*?<\/select>/) || [''])[0];
+    return /IR470[^<]*DR-9/.test(sel) && !/IR471/.test(sel) &&
+      /id="log-ir-refresh"/.test(bodyHTML()) &&
+      /action=listIRLogFolders/.test(appSrc) && /function loadIRLogFolders/.test(appSrc) &&
+      /closest\('#log-ir-refresh'\)/.test(appSrc);
+  })(), bodyHTML().slice(0, 500));
+r.ok('...and says so plainly when no IR folder has a log file yet',
+  (() => {
+    L.logState.irFoldersKnown = true;
+    L.logState.irLogFolders = [];
+    L.renderLog();
+    const sel = (bodyHTML().match(/<select id="log-ir"[\s\S]*?<\/select>/) || [''])[0];
+    L.logState.irFoldersKnown = false;
+    L.logState.irLogFolders = [];
+    return /No IR folder has a log file yet/.test(sel) && !/IR470/.test(sel);
+  })());
+
 r.ok('the pushed Summary is prose a human can read, not a dump of the report',
   (() => {
     const text = L.logSummaryText(JSON.parse(JSON.stringify(REPORT)), 'flight.bin', 1258291, '2026-10-01');

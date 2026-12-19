@@ -1035,6 +1035,9 @@
            wrong. `smoke-shell.mjs` derives the required ids from app.js, so
            removing either slot below fails the suite. -->
       <div class="update-banner" id="update-banner-ws" style="display:none"></div>
+      <!-- Outage notice. Shown while the browser is offline or the backend cannot
+           be reached, and names exactly what is local-only and how to preserve it. -->
+      <div class="offline-banner" id="offline-banner" role="alert" aria-live="assertive" style="display:none"></div>
 
       <div id="panes">
 

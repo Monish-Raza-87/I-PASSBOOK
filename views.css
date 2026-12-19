@@ -571,6 +571,36 @@
 }
 .draft-banner-text { flex: 1; min-width: 200px; }
 
+/* Offline / server-unreachable notice, in the same slot family as the draft and
+   update notices: part of the layout (never floating over a form) and never
+   timer-dismissed while the outage is still true. */
+.offline-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.55rem 0.9rem;
+  background: var(--surface-amber-2);
+  border-bottom: 1px solid var(--outline-amber-2);
+  color: var(--ink-amber-8);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  flex: 0 0 auto;
+}
+.offline-banner-text { flex: 1 1 16rem; min-width: 0; }
+.offline-banner-btn {
+  flex: 0 0 auto;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--outline-amber-3);
+  border-radius: var(--radius-3);
+  background: transparent;
+  color: var(--ink-amber-8);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.offline-banner-btn:hover { background: var(--surface-amber-3); }
+
 /* ── Update-available notice ──────────────────────────────────
    Raised by checkForUpdate() when the DEPLOYED build is newer than the one this
    device is running. Applying it is a deliberate tap, never an automatic reload —

@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v211';
+const APP_VERSION = 'v212';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -227,6 +227,16 @@ function clearLocalAuth() {
     // sign-out path only; a device that is simply left signed in keeps its warm copy.
     const listKey = irListCacheKey();
     if (listKey) localStorage.removeItem(listKey);
+    const recentKey = recentIRCacheKey();
+    if (recentKey) localStorage.removeItem(recentKey);
+    const logFolderKey = logFolderCacheKey();
+    if (logFolderKey) localStorage.removeItem(logFolderKey);
+    const stateKey = cachedIRStateKey();
+    if (stateKey) localStorage.removeItem(stateKey);
+    // The state OUTBOX is deliberately kept until it is synced: a session that
+    // expired after a day offline must not erase triage edits made offline. It is
+    // scoped to this account, so the same person picks it up after signing in again.
+    clearPassbookCacheForUser();
     // And the pre-scoping key, from builds before the copy carried an identity. It is
     // never read again — readIRListCache() only asks for a scoped key — so this is
     // cleanup of dead bytes rather than a security step.
@@ -903,6 +913,24 @@ function refreshMyAccess() {
 }
 
 const _origFetch = window.fetch.bind(window);
+let _backendDown = false;          // last backend request could not reach the server
+function noteBackendUnreachable() {
+  if (!currentUser) return;
+  if (!_backendDown) {
+    _backendDown = true;
+    try { renderOfflineBanner(); } catch (_) {}
+  }
+}
+function noteBackendReachable() {
+  const was = _backendDown;
+  _backendDown = false;
+  if (was) {
+    try { renderOfflineBanner(); } catch (_) {}
+    if (currentUser && !_offlineFlushBusy) {
+      setTimeout(() => { flushOfflineWork(); }, 30);
+    }
+  }
+}
 let _authToastShown = false;       // one "session expired" hint per page session
 let _authSuspect = false;          // latched — at most one liveness probe per suspicion
 
@@ -956,21 +984,27 @@ window.fetch = function (input, init) {
     };
 
     let resp;
-    if (isAuthCall) {
-      resp = await _origFetch(input, init);
-    } else if (isFormData) {
-      // FormData() only accepts an HTMLFormElement, so copy entries by hand.
-      const fd = new FormData();
-      for (const [k, v] of origBody.entries()) fd.append(k, v);
-      appendAuth(fd);
-      resp = await _origFetch(url, Object.assign({}, init, { body: fd }));
-    } else {
-      const sep = url.indexOf('?') >= 0 ? '&' : '?';
-      let q = '';
-      if (sessionToken) q += (q ? '&' : '') + 'sessionToken=' + encodeURIComponent(sessionToken);
-      if (email) q += (q ? '&' : '') + 'userEmail=' + encodeURIComponent(email);
-      resp = await _origFetch(url + (q ? sep + q : ''), init);
+    try {
+      if (isAuthCall) {
+        resp = await _origFetch(input, init);
+      } else if (isFormData) {
+        // FormData() only accepts an HTMLFormElement, so copy entries by hand.
+        const fd = new FormData();
+        for (const [k, v] of origBody.entries()) fd.append(k, v);
+        appendAuth(fd);
+        resp = await _origFetch(url, Object.assign({}, init, { body: fd }));
+      } else {
+        const sep = url.indexOf('?') >= 0 ? '&' : '?';
+        let q = '';
+        if (sessionToken) q += (q ? '&' : '') + 'sessionToken=' + encodeURIComponent(sessionToken);
+        if (email) q += (q ? '&' : '') + 'userEmail=' + encodeURIComponent(email);
+        resp = await _origFetch(url + (q ? sep + q : ''), init);
+      }
+    } catch (err) {
+      noteBackendUnreachable();
+      throw err;
     }
+    noteBackendReachable();
 
     // Rule 2 — nothing below may run unless a token was actually presented.
     if (!resp || !resp.ok || isAuthCall || !sessionToken) return resp;
@@ -1258,10 +1292,75 @@ function saveSentinel(irNumber, sectionId, fields) {
 // row exists only once a human has allotted a stage through Allot CAPS or a section's
 // move-on offer, so every status in the store is one a person chose. CR allots every
 // ticket by hand; the app's job is to remember what they said, not to guess it.
+const IR_STATE_CACHE_KEY = 'ipb_ir_state';
+const IR_STATE_OUTBOX_KEY = 'ipb_state_outbox';
+function scopedLocalKey(base) {
+  const u = loadStoredUser();
+  const who = u && u.email ? String(u.email).trim().toLowerCase() : '';
+  return who ? base + ':' + who : null;
+}
+function cachedIRStateKey() { return scopedLocalKey(IR_STATE_CACHE_KEY); }
+function stateOutboxKey() { return scopedLocalKey(IR_STATE_OUTBOX_KEY); }
 const IR_STATE_IR = '__IRS__';
 let irState = {};             // irNumber -> { status, statusOwned, statusAt, statusBy,
                               //              assignee, priority, category, subCategory, done[], … }
 let irStateSyncedAt = null;   // Date of the last successful __IRS__ read
+
+function readCachedIRState() {
+  try {
+    const key = cachedIRStateKey();
+    if (!key) return null;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const c = JSON.parse(raw);
+    if (!c || !c.irs || typeof c.irs !== 'object' || Array.isArray(c.irs)) return null;
+    return c.irs;
+  } catch { return null; }
+}
+function writeCachedIRState() {
+  try {
+    const key = cachedIRStateKey();
+    if (!key) return;
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), irs: irState }));
+  } catch { /* quota/private mode: drafts still keep the open section safe */ }
+}
+function restoreCachedIRState() {
+  if (Object.keys(irState).length) return false;
+  const cached = readCachedIRState();
+  if (!cached) return false;
+  irState = cached;
+  try { applyIRStateToAllIRs(); } catch (_) { /* list will paint next */ }
+  return true;
+}
+function readStateOutbox() {
+  try {
+    const key = stateOutboxKey();
+    if (!key) return {};
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const o = JSON.parse(raw);
+    return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+  } catch { return {}; }
+}
+function writeStateOutbox(map) {
+  try {
+    const key = stateOutboxKey();
+    if (!key) return;
+    if (!map || !Object.keys(map).length) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(map));
+  } catch { /* quota: the in-memory row still applies this session */ }
+}
+function queueStateWrite(irNumber, row) {
+  const outbox = readStateOutbox();
+  outbox[irNumber] = row;
+  writeStateOutbox(outbox);
+}
+function unqueueStateWrite(irNumber) {
+  const outbox = readStateOutbox();
+  if (!Object.prototype.hasOwnProperty.call(outbox, irNumber)) return;
+  delete outbox[irNumber];
+  writeStateOutbox(outbox);
+}
 // True while `allIRs` holds the demo sample because BOTH the Sheet and the backend
 // refused to sync. Only the Insights page reads it: a fabricated card in the IR list
 // is self-evidently a placeholder, but "CRASH: 2" on a dashboard is a number
@@ -1314,8 +1413,18 @@ async function loadIRState() {
     const row = sections[ir];
     if (row && typeof row === 'object' && !Array.isArray(row)) irState[ir] = row;
   });
+  // Unsent local triage/state edits sit on top of the server snapshot until
+  // their outbox write succeeds; the server copy never silently erases them.
+  const pendingState = readStateOutbox();
+  Object.keys(pendingState).forEach(ir => {
+    if (pendingState[ir] && typeof pendingState[ir] === 'object') {
+      irState[ir] = Object.assign({}, irState[ir] || {}, pendingState[ir]);
+    }
+  });
   irStateSyncedAt = new Date();
   applyIRStateToAllIRs();
+  writeCachedIRState();
+  writeRecentIRCache();
   if (currentView === 'detail' && currentIR) {
     renderBannerMeta();
     // `done` lives in this store, and it arrives on its own slower read — so a
@@ -1354,6 +1463,7 @@ function setAllIRs(records) {
   // standing. See its header for why an early return cannot leave the pane stale.
   renderInsights();
   renderSetup();
+  syncLogFolderInventoryWithIRs();
   return allIRs;
 }
 
@@ -1408,13 +1518,21 @@ async function patchIRState(irNumber, patch) {
   delete next.seededBy;
   irState[irNumber] = next;
   applyIRStateToAllIRs();
+  writeRecentIRCache();
+  writeCachedIRState();
   if (currentView === 'detail' && currentIR?.irNumber === irNumber) renderBannerMeta();
   // Same guard as loadIRState: an IR can be opened by deep link before the
   // list has loaded, and there is nothing to re-render until it does.
   if (allIRs.length) repaintListSurface();
   const res = await saveSentinel(IR_STATE_IR, irNumber, next);
-  if (res && res.status === 'ok') irStateSyncedAt = new Date();
-  else showToast('Saved locally — backend unreachable, will not reach other users');
+  if (res && res.status === 'ok') {
+    irStateSyncedAt = new Date();
+    unqueueStateWrite(irNumber);
+  } else {
+    queueStateWrite(irNumber, next);
+    showToast('Saved on this device - state will sync automatically when online');
+  }
+  renderOfflineBanner();
   return next;
 }
 
@@ -5526,6 +5644,8 @@ window.addEventListener('hashchange', () => { handleRoute(); });
 // stops the nudge poll during teardown, and a signed-in user who never gets it
 // back has a silently dead comment bell for the life of the page.
 function startAppData() {
+  // Show the outage notice immediately on re-entry too if the device is offline.
+  renderOfflineBanner();
   // Fetch IRs. The promise is kept so a deep link (#/tickets/IR409) can wait
   // for the list before it opens the passbook.
   _irsReady = fetchIRs();
@@ -5547,8 +5667,10 @@ function startAppData() {
   // Load app-owned workflow state (status / assignee / priority / category per IR).
   // Runs alongside the first fetchIRs(); setAllIRs merges whatever has arrived,
   // and loadIRState re-merges + re-renders when it lands, so either order is
-  // correct.
-  loadIRState();
+  // correct. Once it lands, drain any offline outbox left by an earlier session.
+  loadIRState().then(() => {
+    if (currentUser && navigator.onLine !== false) flushOfflineWork();
+  });
   // Load the LEGACY archive — the pre-app I-PASSBOOK workbook, one tab per IR
   // (≈IR310–IR441). Read-only, and the reason it is here rather than dropped:
   //
@@ -5596,6 +5718,7 @@ function showApp() {
   document.body.classList.remove('login-open');
   document.body.classList.add('app-mode');
   startIiraBillboard();
+  renderOfflineBanner();
 
   // After the shell is on screen, introduce Quick unlock once per account. The
   // guards inside skip an enrolled device and a snoozed account; the landing never
@@ -5614,6 +5737,11 @@ function showApp() {
   // comment polling, no IR refresh and no app state, silently and permanently.
   if (_appBooted) { renderLayout(); syncNavAccess(); applyChatEntry(); startAppData(); return; }
   _appBooted = true;
+
+  // Paint the device's saved list (or its recent 30) BEFORE the first route, so
+  // the Service Desk opens on real cards rather than a blank "syncing" frame.
+  restoreCachedIRState();
+  if (!allIRs.length) paintCachedIRList();
 
   // Enter the FIRST screen synchronously, before startAppData() assigns _irsReady
   // and before handleRoute() runs. Calling showIndex() unconditionally here would
@@ -10852,6 +10980,7 @@ const logState = {
   // `irLogFolders` is the backend's current scan; `irFoldersKnown` keeps an old
   // backend's unknown action from hiding every IR (fallback is the full list).
   irLogFolders:  [],
+  irFoldersScanned: [],  // every IR name checked (with or without logs)
   irLogFoldersBusy: false,
   irLogFoldersError: '',
   irLogFoldersAt: 0,
@@ -12045,9 +12174,9 @@ function logTargetSelectHTML() {
 // preselects the push target, because the common case is that they are the same.
 function logWorkingIRSelectHTML() {
   const selected = String(logState.irNumber || '');
-  // Only IR folders that actually contain a log file are offered. Before the
-  // inventory arrives (or when an older backend lacks the action) the full IR
-  // list is kept as a usable fallback, never a dead picker.
+  // Only IR folders with a log file are offered. Once the device has scanned
+  // (or read its own saved scan) this is instant; an older backend without the
+  // inventory still gets the full list as a fallback, never a dead picker.
   const checking = !logState.irFoldersKnown && logState.irLogFoldersBusy;
   const entries = logState.irFoldersKnown
     ? (Array.isArray(logState.irLogFolders) ? logState.irLogFolders : [])
@@ -12077,7 +12206,7 @@ function logWorkingIRSelectHTML() {
 function logIREvidenceHTML() {
   if (!logState.irNumber) return '';
   if (logState.irFilesBusy) {
-    return `<p class="log-note">Looking in ${escHtml(logState.irNumber)}'s evidence folder…</p>`;
+    return `<p class="log-note">Looking in ${escHtml(logState.irNumber)}'s evidence folder.</p>`;
   }
   if (logState.irFilesError) {
     return `<p class="log-note">${escHtml(logState.irFilesError)}</p>`;
@@ -12089,24 +12218,24 @@ function logIREvidenceHTML() {
   // is usually text, so it is named but not offered, because the Read button would
   // only be able to refuse it.
   const readable = logState.irFiles
-    .filter(f => /\.(bin|tlog)$/i.test(f.name))
+    .filter(f => f && /\.(bin|tlog)$/i.test(f.name))
     .sort((a, b) => {
       const ab = /\.bin$/i.test(a.name) ? 0 : 1;
       const bb = /\.bin$/i.test(b.name) ? 0 : 1;
       return ab - bb || String(a.name).localeCompare(String(b.name));
     });
-  const others = logState.irFiles.filter(f => !/\.(bin|tlog)$/i.test(f.name));
+  const others = logState.irFiles.filter(f => f && !/\.(bin|tlog)$/i.test(f.name));
   if (!readable.length) {
     return `<p class="log-note">This IR has no readable log file (DataFlash .bin or MAVLink .tlog).${
       others.length
         ? ' It has ' + others.map(f => escHtml(f.name)).join(', ') +
-          ' — evidence, but not a format this analyser can read.'
+          ' - evidence, but not a format this analyser can read.'
         : ''
     }</p>`;
   }
   return `<div class="log-actions">
       <select id="log-ir-file" class="form-input" aria-label="Log file from this IR">
-        ${readable.map(f => `<option value="${escHtml(f.id)}">${escHtml(f.name)} · ${escHtml(logBytes(f.size))}</option>`).join('')}
+        ${readable.map(f => `<option value="${escHtml(f.id)}">${escHtml(f.name)} \u2014 ${escHtml(logBytes(f.size))}</option>`).join('')}
       </select>
       <button type="button" class="btn" id="log-read-ir">Read from IR folder</button>
     </div>${
@@ -12116,28 +12245,162 @@ function logIREvidenceHTML() {
     }`;
 }
 
-const LOG_IR_FOLDERS_TTL_MS = 25000;
+// The log-folder inventory is kept on this device per account: after one scan
+// opening the analyser again is instant and even offline, with the file ids
+// already in hand. The Refresh button asks the backend to scan again; a new IR
+// seen in the list is checked by itself, without re-walking every folder.
+const LOG_FOLDER_CACHE_KEY = 'ipb_log_folders';
+function logFolderCacheKey() {
+  const u = loadStoredUser();
+  const who = u && u.email ? String(u.email).trim().toLowerCase() : '';
+  return who ? LOG_FOLDER_CACHE_KEY + ':' + who : null;
+}
+function normalizeLogFolderRow(x) {
+  if (!x) return null;
+  const ir = String(x.irNumber || '').trim().toUpperCase();
+  if (!/^IR\d+$/.test(ir)) return null;
+  const files = Array.isArray(x.files)
+    ? x.files.filter(f => f && typeof f === 'object' && f.id && f.name)
+      .map(f => ({ id: String(f.id), name: String(f.name), size: Number(f.size) || 0,
+                   mimeType: String(f.mimeType || ''), updatedAt: Number(f.updatedAt) || 0 }))
+    : [];
+  return { irNumber: ir, count: Number(x.count) || files.length, files };
+}
+function sortLogFolderRows(rows) {
+  return rows.slice().sort((a, b) =>
+    parseInt(b.irNumber.slice(2), 10) - parseInt(a.irNumber.slice(2), 10) ||
+    a.irNumber.localeCompare(b.irNumber));
+}
+function readLogFolderCache() {
+  try {
+    const key = logFolderCacheKey();
+    if (!key) return null;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const c = JSON.parse(raw);
+    if (!c || typeof c !== 'object' || !Array.isArray(c.irs)) return null;
+    return {
+      at: Number(c.at) || 0,
+      irs: sortLogFolderRows(c.irs.map(normalizeLogFolderRow).filter(Boolean)),
+      scanned: Array.isArray(c.scanned) ? c.scanned.map(s => String(s).trim().toUpperCase()).filter(s => /^IR\d+$/.test(s)) : [],
+    };
+  } catch { return null; }
+}
+function writeLogFolderCache() {
+  try {
+    const key = logFolderCacheKey();
+    if (!key || !logState.irFoldersKnown) return;
+    localStorage.setItem(key, JSON.stringify({
+      at: logState.irLogFoldersAt,
+      irs: logState.irLogFolders,
+      scanned: logState.irFoldersScanned,
+    }));
+  } catch { /* quota/private mode: memory still works for this session */ }
+}
+function applyLogFolderCache(c) {
+  logState.irLogFolders = sortLogFolderRows((c.irs || []).map(normalizeLogFolderRow).filter(Boolean));
+  logState.irFoldersScanned = Array.isArray(c.scanned) ? c.scanned.slice() : [];
+  logState.irFoldersKnown = true;
+  logState.irLogFoldersAt = Number(c.at) || 0;
+}
+function logFolderRowFor(irNumber) {
+  const ir = String(irNumber || '').trim().toUpperCase();
+  return (logState.irLogFolders || []).find(x => x && x.irNumber === ir) || null;
+}
+function logInventoryFilesFor(irNumber) {
+  const row = logFolderRowFor(irNumber);
+  if (!row) return null;
+  return Array.isArray(row.files) ? row.files.filter(f => f && f.id && f.name) : [];
+}
+function syncSelectedIRFilesFromInventory() {
+  if (!logState.irNumber || !logState.irFoldersKnown) return;
+  const row = logFolderRowFor(logState.irNumber);
+  const files = logInventoryFilesFor(logState.irNumber);
+  if (files && files.length) {
+    logState.irFiles = files;
+    logState.irFilesBusy = false;
+    logState.irFilesError = '';
+  } else if (!row || !Number(row.count)) {
+    logState.irFiles = [];
+    logState.irFilesBusy = false;
+    logState.irFilesError = '';
+  }
+}
+function checkNewIRLogFolders() {
+  if (!logState.irFoldersKnown || logState.irLogFoldersBusy) return;
+  const seen = new Set(logState.irFoldersScanned || []);
+  const fresh = [];
+  allIRs.forEach(ir => {
+    const n = ir && ir.irNumber ? String(ir.irNumber).trim().toUpperCase() : '';
+    if (!/^IR\d+$/.test(n) || seen.has(n)) return;
+    if (fresh.indexOf(n) < 0) fresh.push(n);
+  });
+  if (fresh.length) loadIRLogFolders(false, fresh);
+}
+function syncLogFolderInventoryWithIRs() {
+  if (!logState.irFoldersKnown && !logState.irLogFoldersBusy) {
+    const cached = readLogFolderCache();
+    if (cached) applyLogFolderCache(cached);
+  }
+  if (logState.irFoldersKnown) checkNewIRLogFolders();
+}
+function initLogFolderInventory() {
+  if (!logState.irFoldersKnown) {
+    const cached = readLogFolderCache();
+    if (cached) applyLogFolderCache(cached);
+  }
+  if (!logState.irFoldersKnown && !logState.irLogFoldersBusy) {
+    loadIRLogFolders(false);
+  } else if (logState.irFoldersKnown) {
+    checkNewIRLogFolders();
+  }
+}
 
-// Ask the backend which By ID/IRxxx folders actually hold a log file. The
-// endpoint caches its scan for a few seconds and this side throttles the call,
-// so opening the analyser again is cheap while a newly filed log appears here.
-async function loadIRLogFolders(force) {
+// targets (array of IR numbers) checks only those new IRs; without targets it
+// scans every By ID folder. force asks for a full fresh scan (Refresh).
+async function loadIRLogFolders(force, targets) {
+  const targetList = Array.isArray(targets)
+    ? targets.map(s => String(s || '').trim().toUpperCase()).filter(s => /^IR\d+$/.test(s))
+    : [];
   if (logState.irLogFoldersBusy) return;
-  const now = Date.now();
-  if (!force && logState.irFoldersKnown && now - logState.irLogFoldersAt < LOG_IR_FOLDERS_TTL_MS) return;
   logState.irLogFoldersBusy = true;
   logState.irLogFoldersError = '';
+  const hadKnown = logState.irFoldersKnown;
   if (currentView === 'log') renderLog();
   try {
-    const url = `${CONFIG.GAS_URL}?action=listIRLogFolders${force ? '&refresh=1' : ''}`;
+    let url = `${CONFIG.GAS_URL}?action=listIRLogFolders`;
+    if (force) url += '&refresh=1';
+    if (targetList.length) url += '&irs=' + encodeURIComponent(targetList.join(','));
     const res = await fetch(url).then(r => r.json());
     if (!res || res.status !== 'ok') throw new Error((res && res.message) || 'Could not check IR folders for log files.');
-    logState.irLogFolders = Array.isArray(res.irs) ? res.irs : [];
+    const incoming = sortLogFolderRows((Array.isArray(res.irs) ? res.irs : []).map(normalizeLogFolderRow).filter(Boolean));
+    const scannedIn = Array.isArray(res.scanned)
+      ? res.scanned.map(s => String(s || '').trim().toUpperCase()).filter(s => /^IR\d+$/.test(s)) : [];
+    if (targetList.length) {
+      const map = new Map((logState.irLogFolders || []).map(x => [x.irNumber, x]));
+      targetList.forEach(ir => map.delete(ir));
+      incoming.forEach(x => map.set(x.irNumber, x));
+      const scannedSet = new Set(logState.irFoldersScanned || []);
+      scannedIn.forEach(x => scannedSet.add(x));
+      targetList.forEach(x => scannedSet.add(x));
+      logState.irLogFolders = sortLogFolderRows([...map.values()]);
+      logState.irFoldersScanned = [...scannedSet];
+    } else {
+      const scannedSet = new Set(scannedIn);
+      if (!scannedIn.length) incoming.forEach(x => scannedSet.add(x.irNumber));
+      // A full scan has walked the root: an IR currently in the list whose
+      // folder was absent has no logs until a later refresh finds a new folder.
+      allIRs.forEach(ir => { if (ir && ir.irNumber) scannedSet.add(String(ir.irNumber).trim().toUpperCase()); });
+      logState.irLogFolders = incoming;
+      logState.irFoldersScanned = [...scannedSet];
+    }
     logState.irFoldersKnown = true;
     logState.irLogFoldersAt = Date.now();
+    writeLogFolderCache();
+    syncSelectedIRFilesFromInventory();
   } catch (e) {
-    logState.irFoldersKnown = false;
     logState.irLogFoldersError = (e && e.message) || 'Could not check IR folders for log files.';
+    if (!hadKnown) logState.irFoldersKnown = false;
   } finally {
     logState.irLogFoldersBusy = false;
     if (currentView === 'log') renderLog();
@@ -12377,7 +12640,7 @@ function renderLog() {
       ${logWorkingIRSelectHTML()}
       <button type="button" class="btn btn-ghost btn-sm" id="log-ir-refresh" title="Re-scan IR folders for log files"${logState.irLogFoldersBusy ? ' disabled' : ''}>Refresh</button>
     </div>
-    ${logState.irLogFoldersError ? `<p class="log-note">Could not check IR folders for log files: ${escHtml(logState.irLogFoldersError)} Showing all IRs.</p>` : ''}
+    ${logState.irLogFoldersError ? `<p class="log-note">Could not check IR folders for log files: ${escHtml(logState.irLogFoldersError)} ${logState.irFoldersKnown ? 'Showing the last saved list.' : 'Showing all IRs.'}</p>` : ''}
     ${logIREvidenceHTML()}
   </div>`);
   setup.push(`<div class="insights-block">
@@ -12601,9 +12864,9 @@ function showLog() {
   currentView = 'log';
   renderLayout();
   headerTitle.textContent = tFloor('nav.logAnalyser', 'Log analyser');
-  // Ask which IR folders have logs before painting so a first visit shows the
-  // checking state, never every IR in the repository for a frame.
-  loadIRLogFolders();
+  // Load the device's saved log-folder inventory first; only a device with no
+  // inventory scans on entry (showing the checking state, never every IR).
+  initLogFolderInventory();
   // Renders from whatever is in memory; handleRoute() is what waits for the IR
   // list. Re-rendering on every entry keeps a re-entry from showing a stale pane.
   renderPaneSafely('Log analyser', 'log-body', renderLog);
@@ -12758,12 +13021,21 @@ if (logView) {
       logState.irNumber = t.value || '';
       logState.irFiles = [];
       logState.irFilesError = '';
+      logState.irFilesBusy = false;
       // The working IR is the common push target; preselect it so the report's
       // destination is not a second decision the reader has to remember.
       if (logState.irNumber) {
         logState.target = logState.irNumber;
         try { localStorage.setItem(LOG_TARGET_KEY, logState.target); } catch (_) { /* private mode */ }
-        loadLogIREvidence(logState.irNumber);
+        const cached = logState.irFoldersKnown ? logInventoryFilesFor(logState.irNumber) : null;
+        if (cached && cached.length) {
+          logState.irFiles = cached;      // already in the device's inventory - no folder read
+          renderLog();
+        } else {
+          const row = logState.irFoldersKnown ? logFolderRowFor(logState.irNumber) : null;
+          if (logState.irFoldersKnown && !(row && Number(row.count))) renderLog();
+          else loadLogIREvidence(logState.irNumber);   // legacy cache / no inventory yet
+        }
       } else {
         renderLog();
       }
@@ -12850,9 +13122,6 @@ if (logView) {
     }
     const at = t.closest('[data-jump]');
     if (at) jumpToLogGroup(at.dataset.jump);
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && currentView === 'log') loadIRLogFolders();
   });
   logView.addEventListener('pointerdown', logBrushStart);
   logView.addEventListener('pointermove', logBrushMove);
@@ -13354,6 +13623,11 @@ async function fetchIRs() {
 // only a list of cards — an IR opened while the backend is down is built from the
 // cached record, and a trimmed copy would quietly empty its 📋 Report tab.
 const IR_LIST_CACHE_KEY = 'ipb_ir_list';
+// The last 30 IRs are kept in a small, separate copy so the Service Desk has
+// something real to open with even if the larger list cache is empty, stale or
+// over quota - and so an offline reopen is not a blank "syncing" screen.
+const RECENT_IR_CACHE_KEY = 'ipb_recent_irs';
+const RECENT_IR_LIMIT = 30;
 
 // WHO the copy belongs to, appended to the key. Without this the copy was
 // device-global, and that is not merely a staleness problem: this app has two kinds of
@@ -13387,11 +13661,41 @@ function readIRListCache() {
 }
 
 function writeIRListCache() {
+  writeRecentIRCache();
   try {
     const key = irListCacheKey();
     if (!key) return;
     localStorage.setItem(key, JSON.stringify({ at: Date.now(), records: allIRs }));
   } catch { /* non-fatal: a full quota must never break a sync that succeeded */ }
+}
+
+function recentIRCacheKey() {
+  const u = loadStoredUser();
+  const who = u && u.email ? String(u.email).trim().toLowerCase() : '';
+  return who ? RECENT_IR_CACHE_KEY + ':' + who : null;
+}
+function writeRecentIRCache() {
+  try {
+    const key = recentIRCacheKey();
+    if (!key) return;
+    const sorted = allIRs.slice().sort((a, b) =>
+      parseInt(String(b.irNumber || '').replace(/\D/g, ''), 10) -
+      parseInt(String(a.irNumber || '').replace(/\D/g, ''), 10));
+    const recent = sorted.slice(0, RECENT_IR_LIMIT);
+    if (!recent.length) return;
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), records: recent }));
+  } catch { /* quota/private mode: the live list still works */ }
+}
+function readRecentIRCache() {
+  try {
+    const key = recentIRCacheKey();
+    if (!key) return null;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const c = JSON.parse(raw);
+    if (!c || !Array.isArray(c.records) || !c.records.length) return null;
+    return c.records.slice(0, RECENT_IR_LIMIT);
+  } catch { return null; }
 }
 
 // Paint the last copy, but only when the screen has nothing yet — a manual refresh
@@ -13400,7 +13704,7 @@ function writeIRListCache() {
 // to know before it decides whether demo data would be a lie.
 function paintCachedIRList() {
   if (allIRs.length) return false;
-  const records = readIRListCache();
+  const records = readIRListCache() || readRecentIRCache();
   if (!records) return false;
   setAllIRs(records);
   repaintListSurface();   // the current drawing, not always the list — see the note above
@@ -15263,6 +15567,7 @@ async function saveOverview() {
     // Keep the in-memory record in step, or a re-render would revert to the old
     // values and look like the save was lost.
     currentSectionData[OVERVIEW_KEY] = Object.assign({}, currentSectionData[OVERVIEW_KEY] || {}, fields);
+    writePassbookCache(irNumber, { sections: currentSectionData, folderUrl: currentIR?.folderUrl || '' });
     loadActivityLog(irNumber);
   } catch (err) {
     if (btn) { btn.textContent = '⚠ Retry Save'; btn.className = 'btn error'; }
@@ -17598,62 +17903,123 @@ function paintSectionsLoaded(ok) {
   });
 }
 
-async function loadSectionData(irNumber) {
+// Per-account, last-N saved passbook copies so a recent ticket can still be read
+// offline. Only data already fetched while online is cached; edits made offline
+// stay drafts until the backend is reachable again.
+const PASSBOOK_CACHE_BASE = 'ipb_passbook';
+const PASSBOOK_CACHE_LRU_LIMIT = 30;
+function passbookCachePrefix() {
+  const u = loadStoredUser();
+  const who = u && u.email ? String(u.email).trim().toLowerCase() : '';
+  return who ? PASSBOOK_CACHE_BASE + ':' + who + ':' : null;
+}
+function passbookCacheKey(irNumber) {
+  const prefix = passbookCachePrefix();
+  return prefix && /^IR\d+$/.test(String(irNumber || '')) ? prefix + irNumber : null;
+}
+function readPassbookCache(irNumber) {
   try {
-    const url = `${CONFIG.GAS_URL}?action=getPassbook&irNumber=${encodeURIComponent(irNumber)}`;
-    const res  = await fetch(url);
-    const data = await res.json();
-    if (data.status === 'ok' && data.sections) {
-      // NOT mutated below, and not to be: this object is exactly what the backend
-      // said, and openPassbook unions its keys straight into the ticket's `done` list
-      // — so inventing a key here would mark a section COMPLETE that nobody saved.
-      currentSectionData = data.sections;
-      // The staff-only evidence-folder link, resolved by the backend under By ID.
-      // Kept on the open record rather than in a second cache: the Report tab reads
-      // `currentIR.folderUrl`, and the next open replaces it.
-      if (currentIR && data.folderUrl !== undefined) {
-        currentIR.folderUrl = data.folderUrl;
-        // The dock's Report preview is built from the LIST record, not from
-        // currentIR, so the folder link has to reach that copy too.
-        const listed = allIRs.find(x => x.irNumber === currentIR.irNumber);
-        if (listed) listed.folderUrl = data.folderUrl;
-      }
-      // Populate form fields.
-      //
-      // The section to populate is the one that DECLARES the field, never the one
-      // the record happened to store it under. Those differ whenever a field moves
-      // home — `d_repairTable` and friends were in `sec-d` until 2026-10-13 and are
-      // in `sec-cost` now, and every ticket saved before then still holds them one
-      // section over. Handing the STORED id to populateFieldValue would resolve no
-      // field (it looks the type up in SECTIONS[secId]), fall through to a generic
-      // `el.value =`, and leave a cost table — a wrapper of rows, not an input —
-      // blank. The pane would then look like a section nobody had filled in.
-      //
-      // This is the file's own rule one more time: resolve a field's home by INDEX,
-      // never by prefix and never by where it was found (see FIELD_SECTION_INDEX).
-      //
-      // A value at its TRUE home is written FIRST, so that a field briefly stored in
-      // both places — between a Costing save and the next Investigation save — shows
-      // what the new section holds, and a stale copy cannot overwrite it.
-      const pending = [];
-      Object.entries(data.sections).forEach(([secId, fields]) => {
-        Object.entries(fields).forEach(([fieldId, value]) => {
-          const home = FIELD_SECTION_INDEX[fieldId] || secId;
-          pending.push({ fieldId, value, home, atHome: home === secId });
-        });
-      });
-      pending.sort((a, b) => (b.atHome ? 1 : 0) - (a.atHome ? 1 : 0));
-      const placed = new Set();
-      pending.forEach(({ fieldId, value, home }) => {
-        if (placed.has(fieldId)) return;   // the true home already had its say
-        placed.add(fieldId);
-        populateFieldValue(home, fieldId, value);
-      });
-      return true;
+    const key = passbookCacheKey(irNumber);
+    if (!key) return null;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const c = JSON.parse(raw);
+    if (!c || !c.sections || typeof c.sections !== 'object') return null;
+    return c;
+  } catch { return null; }
+}
+function writePassbookCache(irNumber, data) {
+  try {
+    const key = passbookCacheKey(irNumber);
+    if (!key || !data || !data.sections) return;
+    localStorage.setItem(key, JSON.stringify({
+      at: Date.now(),
+      sections: data.sections,
+      folderUrl: data.folderUrl || '',
+    }));
+    // Keep at most the most recently written 30 ticket copies; oldest keys go.
+    const prefix = passbookCachePrefix();
+    const keys = [];
+    for (let i = 0; i < Number(localStorage.length || 0); i++) {
+      const k = typeof localStorage.key === 'function' ? localStorage.key(i) : '';
+      if (k && k.indexOf(prefix) === 0) keys.push(k);
     }
-  } catch {
-    // Offline or error. The caller paints "couldn't load" over the empty forms; the
-    // drafts are still on disk and are restored on top either way.
+    if (keys.length > PASSBOOK_CACHE_LRU_LIMIT) {
+      const withAt = keys.map(k => {
+        let at = 0;
+        try { at = Number(JSON.parse(localStorage.getItem(k) || '{}').at) || 0; } catch (_) {}
+        return { k, at };
+      }).sort((x, y) => x.at - y.at);
+      withAt.slice(0, keys.length - PASSBOOK_CACHE_LRU_LIMIT)
+        .forEach(x => { try { localStorage.removeItem(x.k); } catch (_) {} });
+    }
+  } catch { /* quota/private mode: live reads still work */ }
+}
+function clearPassbookCacheForUser() {
+  try {
+    const prefix = passbookCachePrefix();
+    if (!prefix) return;
+    const keys = [];
+    for (let i = 0; i < Number(localStorage.length || 0); i++) {
+      const k = typeof localStorage.key === 'function' ? localStorage.key(i) : '';
+      if (k && k.indexOf(prefix) === 0) keys.push(k);
+    }
+    keys.forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
+  } catch (_) {}
+}
+
+function applyPassbookData(data) {
+  // NOT mutated below, and not to be: this object is exactly what the backend
+  // said, and openPassbook unions its keys straight into the ticket's `done` list
+  // - so inventing a key here would mark a section COMPLETE that nobody saved.
+  currentSectionData = data.sections;
+  // The staff-only evidence-folder link, resolved by the backend under By ID.
+  // Kept on the open record rather than in a second cache: the Report tab reads
+  // `currentIR.folderUrl`, and the next open replaces it.
+  if (currentIR && data.folderUrl !== undefined) {
+    currentIR.folderUrl = data.folderUrl;
+    // The dock's Report preview is built from the LIST record, not from
+    // currentIR, so the folder link has to reach that copy too.
+    const listed = allIRs.find(x => x.irNumber === currentIR.irNumber);
+    if (listed) listed.folderUrl = data.folderUrl;
+  }
+  // Populate form fields. The section to populate is the one that DECLARES the
+  // field, never the one the record happened to store it under. A value at its
+  // TRUE home is written FIRST, so a field briefly stored in both places shows
+  // what the new section holds and a stale copy cannot overwrite it.
+  const pending = [];
+  Object.entries(data.sections).forEach(([secId, fields]) => {
+    Object.entries(fields || {}).forEach(([fieldId, value]) => {
+      const home = FIELD_SECTION_INDEX[fieldId] || secId;
+      pending.push({ fieldId, value, home, atHome: home === secId });
+    });
+  });
+  pending.sort((a, b) => (b.atHome ? 1 : 0) - (a.atHome ? 1 : 0));
+  const placed = new Set();
+  pending.forEach(({ fieldId, value, home }) => {
+    if (placed.has(fieldId)) return;   // the true home already had its say
+    placed.add(fieldId);
+    populateFieldValue(home, fieldId, value);
+  });
+  return true;
+}
+
+async function loadSectionData(irNumber) {
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    try {
+      const url = `${CONFIG.GAS_URL}?action=getPassbook&irNumber=${encodeURIComponent(irNumber)}`;
+      const res  = await fetch(url);
+      const data = await res.json();
+      if (data.status === 'ok' && data.sections) {
+        writePassbookCache(irNumber, data);
+        return applyPassbookData(data);
+      }
+    } catch { /* offline/unreachable: fall through to the device copy */ }
+  }
+  const cached = readPassbookCache(irNumber);
+  if (cached && cached.sections) {
+    applyPassbookData(cached);
+    return true;
   }
   return false;
 }
@@ -18098,10 +18464,13 @@ function saveDraft(sectionId) {
   // guard keeps the #sections-wrapper listener from writing empty junk for it.
   if (!SECTIONS[sectionId]) return;
   const { fieldValues } = collectSectionValues(sectionId);
+  const by = (currentUser && currentUser.email) ||
+             (loadStoredUser() && loadStoredUser().email) || '';
   try {
-    localStorage.setItem(draftKey(sectionId), JSON.stringify({ savedAt: Date.now(), values: fieldValues }));
+    localStorage.setItem(draftKey(sectionId), JSON.stringify({ savedAt: Date.now(), by, values: fieldValues }));
   } catch {}
   refreshDraftBanner();
+  renderOfflineBanner();
 }
 function loadDraft(sectionId) {
   try {
@@ -18113,6 +18482,7 @@ function loadDraft(sectionId) {
 }
 function clearDraft(sectionId) {
   try { localStorage.removeItem(draftKey(sectionId)); } catch {}
+  renderOfflineBanner();
 }
 function clearAllDrafts() {
   if (!currentIR?.irNumber) return;
@@ -18282,6 +18652,7 @@ async function autoSaveUnit(unitId) {
   try {
     const saved = await postSectionSave(unitId, irNumber, { withFiles: true, collected });
     _autosaveSnapshots[unitId] = JSON.stringify(saved || {});
+    refreshPassbookCacheAfterSave(unitId, irNumber, saved || collected.fieldValues || {});
     delete _autosaveFailed[unitId];
     delete _autosaveAttempts[unitId];
     clearDraft(unitId);
@@ -18296,6 +18667,15 @@ async function autoSaveUnit(unitId) {
     // NOT silent, and NOT final. The entry is still in the draft and the section
     // is still marked dirty, so the retry below has something to send.
     _autosaveFailed[unitId] = true;
+    const offlineNow = (typeof navigator !== 'undefined' && navigator.onLine === false) || _backendDown;
+    if (offlineNow) {
+      // Offline is not a rejected save: keep the draft, do not burn the retry
+      // budget or mail the admin, and let the online/reachable sync retry this.
+      setAutosaveNote(unitId, 'retrying');
+      showToast('Offline - changes are kept as a draft on this device and will sync when online.');
+      renderOfflineBanner();
+      return;
+    }
     const attempt = (_autosaveAttempts[unitId] || 0) + 1;
     _autosaveAttempts[unitId] = attempt;
     alertUnsavedChange(unitId, err);
@@ -18756,6 +19136,195 @@ function showInspectorBlocks(blocks) {
 // `done[]`. Closing is the gate the Inspector speaks at: it is the moment a
 // section is declared finished, which is why it is the only moment worth
 // auditing as an event and the only moment the trackers move.
+function refreshPassbookCacheAfterSave(sectionId, irNumber, savedFields) {
+  if (!irNumber || !currentSectionData) return;
+  if (!Object.prototype.hasOwnProperty.call(currentSectionData, sectionId)) {
+    currentSectionData[sectionId] = {};
+  }
+  currentSectionData[sectionId] = Object.assign({}, currentSectionData[sectionId] || {}, savedFields || {});
+  if (currentIR && currentIR.irNumber === irNumber) {
+    writePassbookCache(irNumber, { sections: currentSectionData, folderUrl: currentIR.folderUrl || '' });
+  }
+}
+
+// ── OFFLINE OUTBOX / SYNC ──────────────────────────────
+// While the connection is down, edits stay as localStorage drafts and app-state
+// rows stay in a small outbox. The outage banner says exactly what is at risk;
+// when the browser (or the server) is reachable again these functions drain the
+// queue without the user having to retype or press Save again.
+const DRAFT_KEY_PREFIX = 'ipb_draft_';
+function pendingOfflineDrafts() {
+  const out = [];
+  try {
+    const n = Number(localStorage.length) || 0;
+    for (let i = 0; i < n; i++) {
+      const key = typeof localStorage.key === 'function' ? localStorage.key(i) : '';
+      if (!key || key.indexOf(DRAFT_KEY_PREFIX) !== 0) continue;
+      const m = /^ipb_draft_(IR\d+)_(sec-[a-z-]+)$/.exec(key);
+      if (!m || !SECTIONS[m[2]]) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      let parsed = null;
+      try { parsed = JSON.parse(raw); } catch (_) { continue; }
+      if (!parsed || !parsed.values || typeof parsed.values !== 'object') continue;
+      out.push({
+        key, irNumber: m[1], sectionId: m[2], savedAt: Number(parsed.savedAt) || 0,
+        by: String(parsed.by || ''), values: parsed.values, raw
+      });
+    }
+  } catch (_) { /* storage unavailable: nothing to report */ }
+  return out;
+}
+
+async function syncDraftEntry(entry) {
+  const fd = new FormData();
+  fd.append('action', 'saveSection');
+  fd.append('irNumber', entry.irNumber);
+  fd.append('sectionId', entry.sectionId);
+  fd.append('savedBy', (currentUser && currentUser.email) || 'offline-sync');
+  fd.append('fields', JSON.stringify(entry.values));
+  fd.append('files', JSON.stringify([]));
+  fd.append('mode', 'auto');
+  if (isInstalledMobileApp()) fd.append('persistent', 'true');
+  const res = await fetch(CONFIG.GAS_URL, { method: 'POST', body: fd });
+  const data = await res.json();
+  if (!data || data.status !== 'ok') throw new Error((data && data.message) || 'Backend error');
+  // A newer keystroke could have replaced the draft while this request was in
+  // flight; only the exact snapshot that reached the server is cleared.
+  try { if (localStorage.getItem(entry.key) === entry.raw) localStorage.removeItem(entry.key); } catch (_) {}
+}
+
+async function flushOfflineDrafts() {
+  if (!currentUser) return 0;
+  const me = String(currentUser.email || '').toLowerCase();
+  const openIr = currentIR && currentIR.irNumber ? currentIR.irNumber : '';
+  let synced = 0;
+  const entries = pendingOfflineDrafts();
+  for (const e of entries) {
+    if (e.by && me && e.by.toLowerCase() !== me) continue;      // another account's draft
+    if (openIr && e.irNumber === openIr) continue;              // live editor's own auto-save retries
+    try {
+      await syncDraftEntry(e);
+      synced++;
+    } catch (err) {
+      // Network is down again or the backend refused it; keep every remaining
+      // draft and stop this pass so we do not hammer a dead endpoint.
+      break;
+    }
+  }
+  return synced;
+}
+
+async function flushIRStateOutbox() {
+  if (!currentUser) return 0;
+  const outbox = readStateOutbox();
+  const irs = Object.keys(outbox);
+  let synced = 0;
+  for (const ir of irs) {
+    const row = outbox[ir];
+    if (!row || typeof row !== 'object') { unqueueStateWrite(ir); continue; }
+    const res = await saveSentinel(IR_STATE_IR, ir, row);
+    if (res && res.status === 'ok') {
+      synced++;
+      irStateSyncedAt = new Date();
+      // Only remove if a newer local edit has not replaced the queued row.
+      const now = readStateOutbox();
+      if (JSON.stringify(now[ir]) === JSON.stringify(row)) unqueueStateWrite(ir);
+    } else {
+      break;
+    }
+  }
+  return synced;
+}
+
+// Called when connectivity returns: retry the open editor's dirty sections with
+// a fresh retry budget, drain queued app state, and sync saved drafts for other
+// tickets. Never throws; failures leave the drafts untouched.
+function resumePendingSaves() {
+  let any = false;
+  Object.keys(_autosaveAttempts).forEach(id => { _autosaveAttempts[id] = 0; });
+  Object.keys(_autosaveFailed).forEach(id => { delete _autosaveFailed[id]; });
+  Array.from(_dirtySections).filter(unitAutoSaves).forEach(id => {
+    clearTimeout(_autosaveTimers[id]);
+    delete _autosaveTimers[id];
+    setAutosaveNote(id, 'retrying');
+    any = true;
+    autoSaveUnit(id);
+  });
+  return any;
+}
+
+let _offlineFlushBusy = false;
+async function flushOfflineWork() {
+  if (_offlineFlushBusy) return;
+  if (!currentUser) { renderOfflineBanner(); return; }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) { renderOfflineBanner(); return; }
+  _offlineFlushBusy = true;
+  try {
+    let synced = 0;
+    synced += await flushIRStateOutbox();
+    const draftSynced = await flushOfflineDrafts();
+    synced += draftSynced;
+    const retrying = resumePendingSaves();
+    if (synced > 0) showToast('Synced ' + synced + ' offline change' + (synced === 1 ? '' : 's') + '.');
+    else if (retrying) showToast('Back online - saving your changes.');
+  } catch (_) { /* banner and drafts remain the honest state */ }
+  finally {
+    _offlineFlushBusy = false;
+    renderOfflineBanner();
+  }
+}
+
+async function retryOfflineSync() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    showToast('Still offline - reconnect to the internet first.');
+    renderOfflineBanner();
+    return;
+  }
+  try {
+    const r = await fetch(CONFIG.GAS_URL + (CONFIG.GAS_URL.indexOf('?') >= 0 ? '&' : '?') + 'action=ping');
+    if (r) { _backendDown = false; renderOfflineBanner(); }
+  } catch (_) { /* wrapper already marked unreachable */ }
+  flushOfflineWork();
+  if (currentUser && typeof refreshIRList === 'function') refreshIRList().catch(() => {});
+}
+
+function renderOfflineBanner() {
+  const el = document.getElementById('offline-banner');
+  if (!el) return;
+  const browserOffline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+  if (!currentUser || (!browserOffline && !_backendDown)) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  const drafts = pendingOfflineDrafts();
+  const queuedState = Object.keys(readStateOutbox()).length;
+  const waiting = drafts.length + queuedState;
+  const heading = browserOffline ? 'You are offline.' : 'Cannot reach the I-PASSBOOK server.';
+  el.style.display = 'flex';
+  el.innerHTML =
+    '<div class="offline-banner-text"><strong>' + escHtml(heading) + '</strong> ' +
+    'You can keep reading and editing on this device; changes are kept as local drafts' +
+    (waiting ? ' (' + waiting + ' waiting)' : '') +
+    ' and will sync automatically when the connection returns. ' +
+    '<b>To preserve them:</b> keep this tab/app open, do not clear browser data or site storage, ' +
+    'and avoid private windows or another device until synced. Photos, voice notes or logs attached ' +
+    'while offline cannot be uploaded yet - if the tab closes before sync they may need to be attached again.</div>' +
+    '<button type="button" class="offline-banner-btn" id="offline-retry-btn" onclick="retryOfflineSync()">Try again</button>';
+}
+window.addEventListener('offline', () => { renderOfflineBanner(); });
+window.addEventListener('online', () => {
+  renderOfflineBanner();
+  if (currentUser) flushOfflineWork();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && currentUser) {
+    renderOfflineBanner();
+    if (navigator.onLine !== false) flushOfflineWork();
+  }
+});
+
 async function closeSection(sectionId, irNumber) {
   const section = SECTIONS[sectionId];
   if (!section || !irNumber) return;
@@ -18802,6 +19371,7 @@ async function closeSection(sectionId, irNumber) {
     // against a stale body.
     const saved = await postSectionSave(sectionId, irNumber, { withFiles: true, mode: 'close' });
     _autosaveSnapshots[sectionId] = JSON.stringify(saved || {});
+    refreshPassbookCacheAfterSave(sectionId, irNumber, saved || {});
     delete _autosaveFailed[sectionId];
     clearDraft(sectionId);
     refreshDraftBanner();

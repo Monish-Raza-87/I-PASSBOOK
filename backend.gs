@@ -359,11 +359,11 @@ var CONFIG = {
   // 30 = LARGE LOGS ARE READ IN RANGES. `getIREvidenceChunk` slices a Drive log
   //      with the API's Range header, so an 80 MB DataFlash file can be streamed
   //      into the analyser without a 100 MB JSON response. New action = bump.
-  // 32 = THE WORKING-IR PICKER LISTS ONLY FOLDERS WITH LOGS. `listIRLogFolders`
-  //      scans By ID/IRxxx directly for .bin/.log/.tlog files and returns a short
-  //      cached inventory, so the analyser no longer offers every IR in the sheet.
-  //      New action = bump.
-  API_VERSION: 32,
+  // 33 = THE LOG-FOLDER INVENTORY CARRIES FILE IDS AND CHECKED-NO-LOG FOLDERS.
+  //      `listIRLogFolders` now returns `scanned` plus each positive folder's file
+  //      metadata (so choosing an IR needs no folder read), and accepts `irs=` to
+  //      check newly reported IRs by themselves. Response shape change = bump.
+  API_VERSION: 33,
 
   // The ONE admin. Admins bypass every permission check and are the only accounts
   // that can provision people, set department grants or reset passwords. Must
@@ -710,55 +710,102 @@ var IR_LOG_MAX_BYTES = 30 * 1024 * 1024;
 // before asking again, and its Refresh button bypasses both with refresh=1.
 var IR_LOG_FOLDERS_CACHE_SECONDS = 20;
 
+// A log folder's file metadata, sorted the same way the analyser's picker
+// expects: a readable .bin first, then newest, then name. Capped at 50 per IR.
+function irLogFilesInFolder(folder) {
+  var out = [];
+  var it = folder.getFiles();
+  while (it.hasNext()) {
+    var f = it.next();
+    var name = String(f.getName() || '');
+    if (!IR_LOG_FILE_RE.test(name)) continue;
+    out.push({
+      id: f.getId(),
+      name: name,
+      size: f.getSize(),
+      mimeType: f.getMimeType(),
+      updatedAt: f.getLastUpdated().getTime()
+    });
+  }
+  out.sort(function (a, b) {
+    var ab = /\.bin$/i.test(a.name) ? 0 : 1;
+    var bb = /\.bin$/i.test(b.name) ? 0 : 1;
+    return ab - bb || b.updatedAt - a.updatedAt || a.name.localeCompare(b.name);
+  });
+  return out.slice(0, 50);
+}
+
+function parseIRTargets(raw) {
+  var seen = {}, out = [];
+  String(raw || '').split(/[,\s]+/).forEach(function (x) {
+    var s = String(x || '').trim().toUpperCase();
+    if (!/^IR\d+$/.test(s) || seen[s]) return;
+    seen[s] = true;
+    out.push(s);
+  });
+  return out.slice(0, 100);
+}
+
 // Which IR folders under By ID actually contain a log file? The Working-on-IR
 // select uses this so it offers only tickets whose folder has something the
 // analyser could read, instead of every IR in the repository. Staff-only like
 // the per-folder read below; the root id comes from Script Properties, never
-// from the request. refresh=1 skips the short cache.
-function listIRFoldersWithLogs(authEmail, refresh) {
+// from the request. `refresh=1` skips the short cache; `irs=IR1,IR2` checks just
+// those folders so the app can learn about newly reported IRs cheaply.
+function listIRFoldersWithLogs(authEmail, refresh, targets) {
   refuseCustomer(getEffectiveAccess(authEmail), 'the evidence folder list');
   var rootId = byIdFolderId();
-  if (!rootId) return { status: 'ok', irs: [], apiVersion: CONFIG.API_VERSION };
-  var cacheKey = 'byid:logfolders:' + rootId;
-  if (!refresh) {
+  if (!rootId) return { status: 'ok', irs: [], scanned: [], apiVersion: CONFIG.API_VERSION };
+  var wanted = parseIRTargets(targets);
+  var cacheKey = 'byid:logfolders:v2:' + rootId;
+  if (!wanted.length && !refresh) {
     try {
       var hit = CacheService.getScriptCache().get(cacheKey);
       if (hit) {
-        return { status: 'ok', irs: JSON.parse(hit), apiVersion: CONFIG.API_VERSION };
+        var cached = JSON.parse(hit);
+        if (cached && Array.isArray(cached.irs)) {
+          return { status: 'ok', irs: cached.irs, scanned: cached.scanned || [],
+                   apiVersion: CONFIG.API_VERSION };
+        }
       }
     } catch (e) { /* cache unavailable or corrupt: scan live */ }
   }
-  var root = DriveApp.getFolderById(rootId);
-  var out = [];
-  var folders = root.getFolders();
-  while (folders.hasNext()) {
-    var folder = folders.next();
-    var name = String(folder.getName() || '').trim();
-    if (!/^IR\d+$/.test(name)) continue;
-    var logNames = [];
-    try {
-      var files = folder.getFiles();
-      while (files.hasNext()) {
-        var f = files.next();
-        var fname = String(f.getName() || '');
-        if (IR_LOG_FILE_RE.test(fname)) logNames.push(fname);
-      }
-    } catch (e) { /* a folder that cannot be listed is skipped, not a failed scan */ }
-    if (!logNames.length) continue;
-    out.push({
-      irNumber: name,
-      count: logNames.length,
-      files: logNames.slice(0, 5)
+  var out = [], scanned = [];
+  if (wanted.length) {
+    wanted.forEach(function (ir) {
+      scanned.push(ir);
+      var fid = byIdIRFolderId(ir);
+      if (!fid) return;
+      var files = [];
+      try { files = irLogFilesInFolder(DriveApp.getFolderById(fid)); }
+      catch (e) { /* unreadable folder counts as no readable logs for this check */ }
+      if (files.length) out.push({ irNumber: ir, count: files.length, files: files });
     });
+  } else {
+    var root = DriveApp.getFolderById(rootId);
+    var folders = root.getFolders();
+    while (folders.hasNext()) {
+      var folder = folders.next();
+      var name = String(folder.getName() || '').trim();
+      if (!/^IR\d+$/.test(name)) continue;
+      scanned.push(name);
+      var files = [];
+      try { files = irLogFilesInFolder(folder); }
+      catch (e) { /* a folder that cannot be listed is skipped, not a failed scan */ }
+      if (files.length) out.push({ irNumber: name, count: files.length, files: files });
+    }
   }
   out.sort(function (a, b) {
     return parseInt(b.irNumber.slice(2), 10) - parseInt(a.irNumber.slice(2), 10) ||
            a.irNumber.localeCompare(b.irNumber);
   });
-  try {
-    CacheService.getScriptCache().put(cacheKey, JSON.stringify(out), IR_LOG_FOLDERS_CACHE_SECONDS);
-  } catch (e) { /* cache unavailable: the next visit scans again */ }
-  return { status: 'ok', irs: out, apiVersion: CONFIG.API_VERSION };
+  if (!wanted.length) {
+    try {
+      CacheService.getScriptCache().put(cacheKey,
+        JSON.stringify({ irs: out, scanned: scanned }), IR_LOG_FOLDERS_CACHE_SECONDS);
+    } catch (e) { /* cache unavailable: the next visit scans again */ }
+  }
+  return { status: 'ok', irs: out, scanned: scanned, apiVersion: CONFIG.API_VERSION };
 }
 
 function listIREvidenceFiles(irNumber, authEmail) {
@@ -4961,7 +5008,7 @@ function doGet(e) {
       // ticket's By ID folder, and the bytes of one of them. Staff-only, and
       // scoped to the IR's own folder inside each function.
       listIREvidence: function () { return listIREvidenceFiles(e.parameter.irNumber, email); },
-      listIRLogFolders: function () { return listIRFoldersWithLogs(email, e.parameter.refresh === '1'); },
+      listIRLogFolders: function () { return listIRFoldersWithLogs(email, e.parameter.refresh === '1', e.parameter.irs || ''); },
       getIREvidenceFile: function () { return getIREvidenceFile(e.parameter.fileId, e.parameter.irNumber, email); },
       getIREvidenceChunk: function () { return getIREvidenceChunk(e.parameter.fileId, e.parameter.irNumber, e.parameter.offset, e.parameter.length, email); },
       getAuditLog:   function () { return getAuditLog(e.parameter.irNumber, e.parameter.limit, e.parameter.fieldId, email); },

@@ -115,20 +115,23 @@ r.head('the owner\'s security decisions');
 // below are about the two things that are invisible until they are wrong — that a
 // customer's company is always the session's and never the body's, and that a rating is
 // only taken on a ticket that is actually closed.
-r.ok('API_VERSION is 32, and the analyser\'s IR-folder reads are routed',
-  /API_VERSION:\s*32\b/.test(code) && /submitFeedback:\s*function/.test(code) &&
+r.ok('API_VERSION is 33, and the analyser\'s IR-folder reads are routed',
+  /API_VERSION:\s*33\b/.test(code) && /submitFeedback:\s*function/.test(code) &&
   /getPortalActivity: function/.test(code) && /signAcknowledgement:function/.test(code) &&
   /listIREvidence:\s*function/.test(code) && /listIRLogFolders:\s*function/.test(code) &&
   /getIREvidenceFile:/.test(code) && /getIREvidenceChunk:/.test(code),
   (code.match(/API_VERSION:[^\n]*/) || [''])[0]);
 r.ok('the Working-IR picker reads a staff-only, cached scan of folders that hold a log',
-  /function listIRFoldersWithLogs\(authEmail, refresh\)/.test(code) &&
+  /function listIRFoldersWithLogs\(authEmail, refresh, targets\)/.test(code) &&
+  /function irLogFilesInFolder\(folder\)/.test(code) &&
+  /function parseIRTargets\(raw\)/.test(code) &&
   /refuseCustomer\(getEffectiveAccess\(authEmail\)/.test(fnBody('listIRFoldersWithLogs')) &&
   /root\.getFolders\(\)/.test(fnBody('listIRFoldersWithLogs')) &&
-  /IR_LOG_FILE_RE\.test\(fname\)/.test(fnBody('listIRFoldersWithLogs')) &&
-  /if \(!refresh\)/.test(fnBody('listIRFoldersWithLogs')) &&
+  /IR_LOG_FILE_RE\.test\(name\)/.test(fnBody('irLogFilesInFolder')) &&
+  /if \(!wanted\.length && !refresh\)/.test(fnBody('listIRFoldersWithLogs')) &&
+  /return \{ status: 'ok', irs: out, scanned: scanned/.test(fnBody('listIRFoldersWithLogs')) &&
   /CacheService\.getScriptCache\(\)\.put\(cacheKey/.test(fnBody('listIRFoldersWithLogs')) &&
-  /listIRLogFolders: function \(\) \{ return listIRFoldersWithLogs\(email, e\.parameter\.refresh === '1'\); \}/.test(fnBody('doGet')));
+  /listIRLogFolders: function \(\) \{ return listIRFoldersWithLogs\(email, e\.parameter\.refresh === '1', e\.parameter\.irs \|\| ''\); \}/.test(fnBody('doGet')));
 r.ok('profile photos are private, per-account, and enforce the staff/customer rule',
   /function getProfilePhoto\(/.test(code) &&
   /PROFILE_LOGO_EMAIL/.test(code) &&

@@ -4253,6 +4253,14 @@ body.has-dock #detail-view { padding-bottom: var(--dock-tab-h); }
 }
 body.view-insights .insights-list-head { display: flex; }
 body.view-insights #list-toolbar { display: none; }
+/* The app opens in Grid (and a device may remember Board), which hides
+   #ir-list and shows #ir-grid/#ir-board instead. Insights paints its own filtered
+   rows into #ir-list, so without this the visible grid/board was the last ordinary
+   list's FULL row set while the header count named the filtered number. The
+   id+element+class selectors here outrank the #index-view.is-grid / .is-board rules. */
+body.view-insights #index-view .ir-list { display: flex; }
+body.view-insights #index-view .ir-board,
+body.view-insights #index-view .ir-grid { display: none; }
 .insights-list-count {
   margin-left: auto;
   color: var(--ink-gray-6);

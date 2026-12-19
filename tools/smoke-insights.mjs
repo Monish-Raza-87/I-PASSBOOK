@@ -39,7 +39,7 @@ const { T, byId } = loadApp(`
   get corrections() { return corrections; },
   get accessCache() { return accessCache; }, set accessCache(v) { accessCache = v; },
   get currentUser() { return currentUser; }, set currentUser(v) { currentUser = v; },
-  categoryCounts, renderCategorySegments, applyListFilters, setCategoryFilter, setListView,
+  categoryCounts, renderCategorySegments, applyListFilters, repaintListSurface, setCategoryFilter, setListView,
   IR_CATEGORIES, REPAIR_SUBCATEGORIES, REPAIR_OTHERS, UNCATEGORISED, CATEGORY_ALL,
   INSIGHTS_ALL, SEGMENT_LABELS, categoryLabel, subCategoryLabel, statusCategory,
   get allIRs() { return allIRs; }, set allIRs(v) { allIRs = v; },
@@ -481,6 +481,19 @@ r.ok('...and the head states how many of the whole list are showing',
 r.ok('...and a row opens the full ticket, not the glance dock',
   /onclick="openInsightsTicket\('IRa'\)"/.test(insList),
   (insList.match(/onclick="[^"]+"/) || [''])[0]);
+r.ok('a later data refresh repaints the Insights list with the Insights filters, not the hidden list toolbar filters',
+  (() => {
+    T.currentView = 'insights';
+    T.insightsFilters = Object.assign({}, ALL_ON, { model: 'SIGMA 100' });
+    T.renderInsights();
+    const a = byId.get('ir-list').innerHTML;
+    T.searchInput.value = 'ir-no-such';
+    T.repaintListSurface();
+    const b = byId.get('ir-list').innerHTML;
+    T.searchInput.value = '';
+    T.insightsFilters = Object.assign({}, ALL_ON);
+    return /IRa/.test(a) && /IRa/.test(b) && !/no matches|No IRs/i.test(b);
+  })());
 T.insightsFilters = Object.assign({}, ALL_ON);
 r.ok('the REPAIR breakout lists all nine sub-categories, each in the house style',
   T.REPAIR_SUBCATEGORIES.every(k => painted.includes(T.subCategoryLabel(k))));

@@ -317,8 +317,9 @@ globalThis.TLog = (function () {
         if (!state.vehicleType) state.vehicleType = VEHICLE_TYPES[type] || ('type ' + type);
         if (!state.autopilot) state.autopilot = AUTOPILOTS[ap] || ('autopilot ' + ap);
         if (state.modes[state.modes.length - 1] !== custom) {
+          if (state.modes.length >= 200) state.modes.shift();
           state.modes.push(custom);
-          state.modeChanges = Math.max(0, state.modes.length - 1);
+          state.modeChanges++;
           addEvent('mode', 'info', state.tSec, 'Mode: ' + modeName(custom),
             'Heartbeat mode number ' + custom);
         }
@@ -326,7 +327,7 @@ globalThis.TLog = (function () {
         const sev = bytes[payloadAt];
         const text = readText(bytes, payloadAt + 1, 50);
         if (text) {
-          state.status.push({ severity: sev, text: text, at: state.tSec });
+          if (state.status.length < 200) state.status.push({ severity: sev, text: text, at: state.tSec });
           if (/failsafe|fs_|crash|unhealthy|ekf.*(fail|variance)|brownout/i.test(text)) state.failsafe = true;
           const isFs = /failsafe|fs_|crash|unhealthy|ekf.*(fail|variance)|brownout/i.test(text);
           addEvent(isFs ? 'failsafe' : 'status',

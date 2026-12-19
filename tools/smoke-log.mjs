@@ -439,6 +439,41 @@ const spikedWhole = DF.analyseBuffer(spiked);
 r.ok('...and a truncation is still seen through a chunk boundary',
   DF.analyseBuffer(full.slice(0, full.length - 7), 3).meta?.truncated === true);
 
+// �� 9b. Memory and CPU bounds on damaged or pathological logs ��������������
+r.head('a pathological log is bounded rather than left to exhaust the tab');
+{
+  const many = [DEFS.ATT];
+  for (let i = 0; i < 4000; i++) many.push(att(i * 100000, 100, 0, 0));
+  const rollOver = DF.analyseBuffer(join(many));
+  const past = findings(rollOver, 'past vertical');
+  r.ok('repeated per-frame faults are capped and a grouped note explains it',
+    rollOver.ok && rollOver.verdict === 'FAIL' && past.length === 12 &&
+    rollOver.findings.length <= 302 &&
+    findings(rollOver, 'grouped').length === 1,
+    { past: past.length, total: rollOver.findings && rollOver.findings.length });
+
+  const errors = [DEFS.ERR];
+  for (let i = 0; i < 1000; i++) errors.push(err(i * 100000, 5, 2));
+  const errLog = DF.analyseBuffer(join(errors));
+  const errFinding = findings(errLog, 'reported errors')[0];
+  r.ok('a flood of ERR frames reports the true count once without storing a million rows',
+    errFinding && /1000 ERR messages/.test(errFinding.detail) && errLog.findings.length <= 302,
+    errFinding && errFinding.detail);
+
+  const glitch = [DEFS.BAT];
+  for (let i = 0; i < 6000; i++) {
+    // Timestamp stalls and jumps backwards: the sustained-current window must
+    // not grow with the file or turn its inner scan into a hang.
+    const us = i % 2 ? i * 100000 : 0;
+    glitch.push(bat(us, 24.8, 24.7, 12));
+  }
+  const t0 = Date.now();
+  const glitchReport = DF.analyseBuffer(join(glitch));
+  const ms = Date.now() - t0;
+  r.ok('stalled or backwards timestamps finish quickly and bound the current window',
+    glitchReport.ok && glitchReport.meta.frames >= 6000 && ms < 3000, ms + ' ms');
+}
+
 // ── 10. How it ships ─────────────────────────────────────────────────────────
 r.head('it is wired into the app the way the other plain script is');
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');

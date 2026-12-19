@@ -56,7 +56,9 @@ globalThis.DataFlash = (function () {
   // the file is required to open with an FMT, and that FMT is what defines every
   // length afterwards. 89 is the documented total (3-byte header + 86 payload).
   const FMT_LEN_BOOTSTRAP = 89;
-  const CHUNK_BYTES = 4 * 1024 * 1024;
+  // 1 MB slices keep the tab responsive on large local logs: each slice is
+  // parsed in a short turn and the UI gets a paint between slices.
+  const CHUNK_BYTES = 1024 * 1024;
 
   // Type characters. Lower case is signed, upper case unsigned, and the letters
   // that carry a fixed-point divisor are listed separately below.
@@ -341,12 +343,13 @@ globalThis.DataFlash = (function () {
       return true;
     }
 
-    function decode(bytes, at, fmt) {
+    function decode(bytes, at, fmt, sharedView) {
       // The DataView is built with the array's own byteOffset so that every
       // offset below is relative to the array, matching the `bytes[k]` reads
       // readString does. `new DataView(bytes.buffer)` alone would be right only
-      // while the array happens to start at the beginning of its buffer.
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      // while the array happens to start at the beginning of its buffer. The
+      // parser reuses one per chunk; the fallback keeps direct calls working.
+      const view = sharedView || new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       const out = { _name: fmt.name, _t: null };
       let off = at + 3;
       let ci = 0;
@@ -405,11 +408,15 @@ globalThis.DataFlash = (function () {
       }
 
       let pos = 0;
+      let view = null;
       while (pos + 3 <= bytes.length) {
-        // Find the sync pair at or after pos.
+        // Find the sync pair at or after pos. indexOf runs in native code, so a
+        // large chunk does not spend whole seconds in a per-byte JS loop.
         let i = -1;
-        for (let k = pos; k + 1 < bytes.length; k++) {
-          if (bytes[k] === SYNC0 && bytes[k + 1] === SYNC1) { i = k; break; }
+        let k = bytes.indexOf(SYNC0, pos);
+        while (k >= 0 && k + 1 < bytes.length) {
+          if (bytes[k + 1] === SYNC1) { i = k; break; }
+          k = bytes.indexOf(SYNC0, k + 1);
         }
         if (i < 0) {
           skippedBytes += bytes.length - pos;
@@ -441,7 +448,8 @@ globalThis.DataFlash = (function () {
         else if (known) {
           counts.set(known.name, (counts.get(known.name) || 0) + 1);
           if (WATCHED.indexOf(known.name) !== -1 && !known.bad) {
-            const msg = decode(bytes, i, known);
+            if (!view) view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            const msg = decode(bytes, i, known, view);
             if (msg.TimeUS !== undefined) msg._t = msg.TimeUS / 1e6;
             sink(msg);
           } else if (known.bad) {
@@ -536,7 +544,7 @@ globalThis.DataFlash = (function () {
       for (let i = 0; i < this.arr.length; i += 2) next.push(this.arr[i]);
       this.arr = next;
     }
-    this.arr.push([+t.toFixed(3), +v.toFixed(3)]);
+    this.arr.push([Math.round(t * 1000) / 1000, Math.round(v * 1000) / 1000]);
   };
 
   function PositionTrack(cap) { this.cap = cap; this.arr = []; }
@@ -549,8 +557,8 @@ globalThis.DataFlash = (function () {
       for (let i = 0; i < this.arr.length; i += 2) next.push(this.arr[i]);
       this.arr = next;
     }
-    const a = (typeof alt === 'number' && isFinite(alt)) ? +alt.toFixed(2) : null;
-    this.arr.push([+t.toFixed(3), +lat.toFixed(7), +lng.toFixed(7), a]);
+    const a = (typeof alt === 'number' && isFinite(alt)) ? Math.round(alt * 100) / 100 : null;
+    this.arr.push([Math.round(t * 1000) / 1000, Math.round(lat * 1e7) / 1e7, Math.round(lng * 1e7) / 1e7, a]);
   };
 
   function createSeriesBag() {
@@ -614,20 +622,30 @@ globalThis.DataFlash = (function () {
       prevAlt: null,
       volts: new Sample(), currs: new Sample(),
       batMin: Infinity, batMinAt: null, batMaxCurr: -Infinity, batMaxCurrAt: null,
-      errs: [],
+      errs: [], errCount: 0,
       msgs: [],
+      findingKeys: new Map(), suppressedFindings: 0,
       firmware: null, vehicle: null,
       series: createSeriesBag(),
       events: [],
       lastMode: null,
     };
-    st.add = (severity, title, atSeconds, detail, message) =>
+    st.add = (severity, title, atSeconds, detail, message) => {
+      const key = severity + '|' + title + '|' + (message || '');
+      const seen = (st.findingKeys.get(key) || 0) + 1;
+      st.findingKeys.set(key, seen);
+      const perKey = severity === 'fail' ? 12 : 8;
+      if (seen > perKey || st.findings.length >= 300) {
+        st.suppressedFindings++;
+        return;
+      }
       st.findings.push({
         severity, title,
         atSeconds: atSeconds == null ? null : +atSeconds.toFixed(3),
         detail: detail || '',
         message: message || null,
       });
+    };
     st.addEvent = (kind, severity, t, label, detail) => {
       if (st.events.length >= 200) return;
       st.events.push({
@@ -834,7 +852,8 @@ globalThis.DataFlash = (function () {
           break;
         }
         case 'ERR': {
-          errs.push({ t, subsys: msg.Subsys, code: msg.ECode });
+          state.errCount++;
+          if (errs.length < 200) errs.push({ t, subsys: msg.Subsys, code: msg.ECode });
           addEvent('error', 'fail', t, 'Firmware error',
             'Subsystem ' + msg.Subsys + ', code ' + msg.ECode);
           break;
@@ -847,7 +866,9 @@ globalThis.DataFlash = (function () {
               vehicle = (firmware.match(/ArduCopter/) ? 'copter' : firmware.match(/ArduPlane/) ? 'plane'
                 : firmware.match(/ArduRover/) ? 'rover' : firmware.match(/ArduSub/) ? 'sub' : null);
             }
-            msgs.push({ t, text });
+            if (/error|fail|failsafe|crash|ekf|bad |unhealthy|imbalanced|thrust/i.test(text)) {
+              if (msgs.length < 200) msgs.push({ t, text });
+            }
             if (/failsafe|fs_|crash|unhealthy|ekf.*(fail|variance)|brownout|error|fail|bad /i.test(text)) {
               addEvent(/failsafe|fs_|crash|unhealthy|ekf|brownout/i.test(text) ? 'failsafe' : 'error',
                 'review', t, text, 'MSG');
@@ -878,9 +899,10 @@ globalThis.DataFlash = (function () {
           `${col} was ${st.value === 'high' ? 'at maximum' : 'at minimum'} for the last ${((lastRcouT - st.since)).toFixed(1)} s of the recording.`, 'RCOU');
       }
     });
-    if (errs.length) {
+    const errCount = state.errCount || errs.length;
+    if (errCount) {
       add('fail', 'Firmware reported errors', errs[0].t,
-        `${errs.length} ERR message${errs.length > 1 ? 's' : ''}. The first was subsystem ${errs[0].subsys}, code ${errs[0].code}. The full list is in the report below.`, 'ERR');
+        `${errCount} ERR message${errCount > 1 ? 's' : ''}. The first was subsystem ${errs[0].subsys}, code ${errs[0].code}.${errCount > errs.length ? ' The first ' + errs.length + ' are listed in the report below.' : ' The full list is in the report below.'}`, 'ERR');
     }
     const badMsgs = msgs.filter(m => /error|fail|failsafe|crash|ekf|bad |unhealthy|imbalanced|thrust/i.test(m.text));
     if (badMsgs.length) {
@@ -926,6 +948,14 @@ globalThis.DataFlash = (function () {
       : scoreFlightLog(parsed, findings, rules);
 
     // ── verdict ───────────────────────────────────────────────────────────────
+    if (state.suppressedFindings > 0) {
+      findings.push({
+        severity: 'info', title: 'Repeated findings grouped', atSeconds: null,
+        detail: `${state.suppressedFindings} further repeated finding(s) were folded away so a long or damaged log stays readable. The first occurrences are listed above.`,
+        message: null,
+      });
+    }
+
     const worst = findings.reduce((w, f) =>
       f.severity === 'fail' ? 'FAIL' : (f.severity === 'review' && w !== 'FAIL' ? 'REVIEW' : w), 'PASS');
 
@@ -1159,6 +1189,10 @@ globalThis.DataFlash = (function () {
           // themselves, because Indrones overrode it for current on 2026-10-06;
           // the SHAPE — hold, not spike — is ArduPilot's and does not move.
           if (t != null) {
+            // A backwards timestamp is a restart or a corrupt sample. Starting a
+            // fresh window keeps the trim below proportional to the hold period.
+            if (curWindow.length && t < curWindow[curWindow.length - 1].t) curWindow.length = 0;
+            if (curWindow.length >= 1024) curWindow.shift();
             curWindow.push({ t: t, v: c });
             const hold = (R.curHoldMs != null ? R.curHoldMs : LIMITS.curHoldMs) / 1000;
             if (t - curWindow[0].t >= hold) {
@@ -1510,7 +1544,7 @@ globalThis.DataFlash = (function () {
 
 
   return {
-    VERSION: '1.2.0',
+    VERSION: '1.2.1',
     LIMITS,
     TUNED,
     resolveRules,

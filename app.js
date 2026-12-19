@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v208';
+const APP_VERSION = 'v209';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -1327,7 +1327,7 @@ async function loadIRState() {
   // Re-render only once the list has actually arrived. This runs alongside the
   // first fetchIRs(), and rendering an empty list here would replace the boot
   // skeletons with "0 total" for a frame.
-  if (allIRs.length) applyListFilters();
+  if (allIRs.length) repaintListSurface();
   // The overlay carries `category`, which is a dashboard dimension, and it lands
   // AFTER the list — so the dashboard has to be repainted here too or it would
   // count a list whose categories have not arrived yet.
@@ -1411,7 +1411,7 @@ async function patchIRState(irNumber, patch) {
   if (currentView === 'detail' && currentIR?.irNumber === irNumber) renderBannerMeta();
   // Same guard as loadIRState: an IR can be opened by deep link before the
   // list has loaded, and there is nothing to re-render until it does.
-  if (allIRs.length) applyListFilters();
+  if (allIRs.length) repaintListSurface();
   const res = await saveSentinel(IR_STATE_IR, irNumber, next);
   if (res && res.status === 'ok') irStateSyncedAt = new Date();
   else showToast('Saved locally — backend unreachable, will not reach other users');
@@ -13232,7 +13232,7 @@ async function fetchIRs() {
     // of the three drawings is current and is sorted the way the sort select says.
     // The old direct call was mode-blind, so a Grid user's reload quietly painted a
     // List into the hidden list pane and left the grid empty.
-    applyListFilters();
+    repaintListSurface();
     return;
   } catch (err) {
     // A REAL list is never replaced by fabricated cards. If a list is already on
@@ -13258,7 +13258,7 @@ async function fetchIRs() {
     // stops demonstrating anything. In memory only, never saved: nothing here is real.
     irState = getDemoIRState();
     setAllIRs(getDemoIRs());
-    applyListFilters();   // the current drawing, not always the list — see the note above
+    repaintListSurface();   // the current drawing, not always the list — see the note above
   }
 }
 
@@ -13323,7 +13323,7 @@ function paintCachedIRList() {
   const records = readIRListCache();
   if (!records) return false;
   setAllIRs(records);
-  applyListFilters();   // the current drawing, not always the list — see the note above
+  repaintListSurface();   // the current drawing, not always the list — see the note above
   return true;
 }
 
@@ -13400,7 +13400,7 @@ async function loadLegacyIndex() {
       // by the renderer — so an index whose IRs are all in the Sheet would still
       // need this render to show them as legacy.
       mergeLegacyOnlyIRs();
-      applyListFilters();   // the current drawing, not always the list — see the note above
+      repaintListSurface();   // the current drawing, not always the list — see the note above
       // NO SUCCESS TOAST. It fired on every sign-in for a load that always
       // succeeds, which is a daily interruption announcing that nothing went
       // wrong; the 161 legacy cards appearing in the list are the evidence. The
@@ -14451,6 +14451,14 @@ function sortIRRows(rows, mode) {
     return out.sort((a, b) => (rank(a) - rank(b)) || newestFirst(a, b));
   }
   return out.sort(newestFirst);   // 'newest' — the default
+}
+
+// Data-arrival / state-save painters use this instead of applyListFilters so a
+// refresh landing while Insights is open cannot overwrite the dashboard-filtered
+// list with the hidden list-toolbar filters.
+function repaintListSurface() {
+  if (currentView === 'insights') { renderInsights(); return; }
+  applyListFilters();
 }
 
 // The one place the search box, the two segment strips, the priority select and the

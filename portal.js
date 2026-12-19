@@ -4961,6 +4961,11 @@
           role: 'customer',
         }),
         getIrs: () => (TICKETS || []).map(t => t.ir).filter(Boolean),
+        faqHref: './faq.html',
+        onAskIira: () => {
+          const panel = document.getElementById('chat-panel');
+          if (panel && panel.hidden && typeof openChat === 'function') openChat();
+        },
       });
     }
     _portalChatHandle.open();

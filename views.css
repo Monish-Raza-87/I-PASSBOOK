@@ -1164,43 +1164,59 @@
   margin-bottom: 8px;
 }
 
-/* ── Section export row ────────────────────────────────────
-   Download / Download and share, under the close row of every section. Exporting
-   reads the section, so these stay live for view-only users (see the gating
-   exemption in app.js) — only the Close button is gated. */
-.sec-export-row {
+/* ── Section footer: status + four actions, centred together ─────────
+   One footer holds the auto-save line and four buttons: Not applicable,
+   Mark Section completed, Download, and Download and share. On desktop the
+   status sits centred above one centred row (wrapping to centred lines when
+   the pane narrows); on phones the buttons form a tidy 2 x 2 block under the
+   status. The old .sec-close-row / .sec-export-row wrappers stay in the DOM
+   for their wiring and tests, with display:contents so their children join
+   this single footer layout. Exporting is a read, so it stays live for
+   view-only users (see the .sec-export-btn exemption in app.js). */
+.sec-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
-  margin-top: 0.6rem;
+  justify-content: center;
+  gap: 0.5rem 0.6rem;
+  margin-top: 0.85rem;
 }
-/* Width:auto is load-bearing: .btn is width:100% by default, and with flex-basis
-   auto that made each export button claim a full row - one above the other, far
-   wider than its short label. The pair sits side by side at its content width. */
-.sec-export-row .btn {
+.sec-footer .autosave-note {
+  flex: 0 0 100%;
+  order: 0;
+  text-align: center;
+}
+.sec-footer .sec-close-row,
+.sec-footer .sec-export-row { display: contents; }
+/* Width:auto is load-bearing: .btn is width:100% by default, and with
+   flex-basis auto each button claimed a full row. */
+.sec-footer .btn {
   flex: 0 0 auto;
+  order: 5;
   width: auto;
   padding: 0 0.7rem;
   font-size: var(--text-sm);
 }
-
-/* ── Section close row ─────────────────────────────────────
-   The one button left on a section, plus the auto-save indicator beside it. There
-   is no Save button any more: every change is recorded as it is made, and this row
-   is what tells the user whether it has reached the server. */
-.sec-close-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
-  margin-top: 0.75rem;
+.sec-footer .btn-na-section { order: 1; }
+.sec-footer .btn-close-section { order: 2; }
+.sec-footer .sec-download-btn { order: 3; }
+.sec-footer .sec-share-btn { order: 4; }
+.sec-footer .btn-move-on { order: 5; }
+.sec-footer .move-gate-note {
+  flex: 1 1 100%;
+  order: 6;
+  margin: 0.15rem 0 0;
+  text-align: center;
+  color: var(--ink-gray-6);
+  font-size: var(--text-xs);
+  line-height: 1.4;
 }
-/* Without this the button is full-width, like every other button in a section, and
-   the indicator is pushed onto a line of its own above it. Its whole job is to sit
-   beside the button, so it opts out of the full-width default exactly as
-   .sec-export-row does — and wraps only when the label genuinely will not fit. */
-.sec-close-row .btn { flex: 0 1 auto; width: auto; }
+
+@media (max-width: 639px) {
+  /* Allow long labels (localized or narrow phones) to wrap inside their
+     centred 2 x 2 footer grid instead of overflowing the button. */
+  .sec-footer .btn { white-space: normal; }
+}
 
 /* The indicator is quiet on purpose. It sits beside a button, not in the user's
    way, and it never animates a spinner over the form — a save that takes 2 s must

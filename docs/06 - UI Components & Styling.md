@@ -1018,23 +1018,38 @@ keystroke, so no fold state may live inside the list.
 `applyChromeState()` sets both from storage and re-runs `renderLayout()` rather than
 duplicating the rule; `showApp()` calls it once, before the first paint.
 
-### Section export row — `.sec-export-row`
-Every section A–G ends with two buttons under Save: **⬇ Download**
-(`#download-sec-<x>`) and **⬇ Download and share** (`#share-sec-<x>`). Both build the
-section as a real PDF file; the second hands it to the device share sheet. See
-`docs/03` → *Per-section export* for what goes into the document.
+### Section footer - `.sec-footer` (status + four actions)
+Every section A–G ends with one centred footer holding the save state and four
+buttons: **Not applicable** (injected before Close by `buildSectionForms`),
+**Mark Section <letter> completed** (`.btn-close-section`), **Download**
+(`#download-sec-<x>`, `.sec-download-btn`), and **Download and share**
+(`#share-sec-<x>`, `.sec-share-btn`). The old `.sec-close-row` and
+`.sec-export-row` wrappers remain in the markup for wiring/tests but are
+`display: contents`, so their children participate in one footer layout.
 
 ```css
-.sec-export-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: 0.6rem; }
-.sec-export-row .btn { flex: 0 0 auto; width: auto; padding: 0 0.7rem; font-size: var(--text-sm); }
+.sec-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem 0.6rem; margin-top: 0.85rem; }
+.sec-footer .autosave-note { flex: 0 0 100%; order: 0; text-align: center; }
+.sec-footer .sec-close-row, .sec-footer .sec-export-row { display: contents; }
+.sec-footer .btn { flex: 0 0 auto; width: auto; padding: 0 0.7rem; font-size: var(--text-sm); }
 ```
 
-Both buttons also carry `.sec-export-btn`, which is **not** cosmetic: a view-only
-user's pane disables every `input, textarea, select, button` in it, and this class is
-what exempts the two export buttons from that sweep. Exporting is a read, so a viewer
-may download and share while still being unable to save. The wiring in `app.js` and
-the exemption in the gating loop name the same class, so renaming one without the
-other would leave a viewer with a dead button.
+- **Desktop:** the autosave status line is centred on top; the four buttons sit
+  in one centred row when space allows, or wrap as centred rows when the pane is
+  narrow. Colours alternate **yellow · black/neutral · yellow · black/neutral**
+  in the order Not applicable → Mark completed → Download → Download and share.
+- **Phone (`max-width: 639px`):** the footer becomes a centred 2 × 2 grid —
+  status on top, then **Not applicable (yellow) + Mark completed (black)**,
+  then **Download (black) + Download and share (yellow)** (a checkerboard where
+  each button differs from the one directly above it).
+- All four buttons share the same 40px minimum height, typography and padding;
+  the neutral/black role uses the theme's solid neutral fill so it stays legible
+  in dark mode too.
+- `.sec-export-btn` is added by `app.js` to the two export buttons. It is **not**
+  cosmetic: a view-only user's pane disables every `input, textarea, select,
+  button`, and this class exempts the export buttons from that sweep. Exporting
+  is a read, so a viewer may download/share while still unable to close or edit.
+
 
 ### Digital signatures — removed
 `esignature` fields, `renderESignatureHTML`, `signSectionOnSave`, `esignatureState`

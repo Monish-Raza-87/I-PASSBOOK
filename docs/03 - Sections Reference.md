@@ -605,12 +605,13 @@ The damage-report sub-section from the sheet is deferred (later development).
 | `d_warrantyQualified` | Is This Repair Qualified For Cover Under Warranty? (Yes/No) | select | Options: _(blank)_, Yes, No. **Moved here from the costing half on 2026-10-13**; label matches the Format worksheet row exactly |
 
 ### Per-section export (Download / Download and share)
-Every section A–G ends with a `.sec-export-row` holding **two compact buttons side by side** (the `.btn` `width:100%` default is overridden with `width:auto; flex:0 0 auto` so each button is only as wide as its label):
-
-| Button | id | What it does |
-|---|---|---|
-| ⬇ Download | `download-sec-<x>` | Builds the section as a real PDF **file** and downloads it |
-| ⬇ Download and share | `share-sec-<x>` | Same file, handed to the device share sheet (`navigator.share`) |
+Every section A–G ends with one centred `.sec-footer`: the save status line
+(`Saved …`) on top, then four compact buttons — **Not applicable**, **Mark
+Section completed**, **Download**, and **Download and share**. On desktop the
+four sit in one centred row when space permits and wrap centred on narrower
+panes (buttons alternate yellow/black/neutral); on phones they form a centred
+2 × 2 grid with the two export buttons in their own row (Download black,
+Download and share yellow; checkerboard against the two section actions above).
 
 The export replaces the old D-only **⬇ Download Investigation (PDF)**, which wrote HTML
 into a popup and called the print dialog and so could never produce a file to attach.

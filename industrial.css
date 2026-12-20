@@ -1462,28 +1462,138 @@
   #detail-view .banner-actions { justify-content: flex-start; }
 }
 
-/* -- One height for the two section actions; NA is the brand yellow --------- */
-#detail-view .sec-close-row .btn-close-section,
-#detail-view .sec-close-row .btn-na-section {
-  min-height: 40px;
+/* ── Section footer actions ──────────────────────────────────────────────
+   Four equally-sized 40px actions beside the save state, centred as a group.
+   Colour is one alternating pair, in the order the buttons read:
+   desktop  : NA yellow · Mark completed neutral/black · Download yellow · Share neutral/black
+   phone    : row 1 NA yellow + Mark completed black
+              row 2 Download black + Download and share yellow
+   (the neutral role is the app's solid `.btn` fill: black in light mode and
+   its inverse in dark mode, so it stays readable in both themes). */
+#detail-view .sec-footer .btn {
   height: 40px;
-  padding-block: 0;
+  min-height: 40px;
+  padding: 0 0.75rem;
+  margin-left: 0;
+  border-radius: var(--radius-4);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.15;
 }
-#detail-view .btn-na-section {
+#detail-view .sec-footer .btn-na-section,
+#detail-view .sec-footer .sec-download-btn {
   background: var(--accent-bar);
   border-color: var(--accent-bar);
   color: var(--ind-on-yellow);
 }
-#detail-view .btn-na-section:hover {
+#detail-view .sec-footer .btn-na-section:hover,
+#detail-view .sec-footer .sec-download-btn:hover {
   background: var(--accent-bar);
   border-color: var(--accent-bar);
   color: var(--ind-on-yellow);
   filter: brightness(1.04);
 }
-#detail-view .btn-na-section.is-na {
+#detail-view .sec-footer .btn-na-section:active,
+#detail-view .sec-footer .sec-download-btn:active {
+  background: var(--accent-bar);
+  border-color: var(--accent-bar);
+  color: var(--ind-on-yellow);
+  filter: brightness(.95);
+}
+#detail-view .sec-footer .btn-close-section,
+#detail-view .sec-footer .sec-share-btn {
+  background: var(--surface-gray-10);
+  border-color: var(--surface-gray-10);
+  color: var(--ink-base);
+}
+#detail-view .sec-footer .btn-close-section:hover,
+#detail-view .sec-footer .sec-share-btn:hover {
+  background: var(--surface-gray-9);
+  border-color: var(--surface-gray-9);
+  color: var(--ink-base);
+  filter: none;
+}
+#detail-view .sec-footer .btn-close-section:active,
+#detail-view .sec-footer .sec-share-btn:active {
+  background: var(--surface-gray-8);
+  border-color: var(--surface-gray-8);
+  color: var(--ink-base);
+}
+#detail-view .sec-footer .btn-close-section.is-closed {
+  background: var(--surface-gray-1);
+  border-color: var(--outline-gray-2);
+  color: var(--ink-gray-6);
+  filter: none;
+}
+#detail-view .sec-footer .btn-na-section.is-na,
+#detail-view .sec-footer .btn-na-section.is-na:hover {
   background: var(--ink-gray-9);
   border-color: var(--ink-gray-9);
   color: var(--surface-base);
+  filter: none;
+}
+
+@media (max-width: 639px) {
+  /* Phone footer: one centred status line, then two centred rows of two. */
+  #detail-view .sec-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    justify-content: center;
+    align-items: stretch;
+    justify-items: stretch;
+    gap: 0.5rem;
+    width: 100%;
+    max-width: 24rem;
+    margin-inline: auto;
+  }
+  #detail-view .sec-footer .autosave-note {
+    grid-column: 1 / -1;
+    justify-self: center;
+    text-align: center;
+  }
+  #detail-view .sec-footer .btn {
+    width: 100%;
+    height: auto;
+    min-height: 40px;
+    padding: 0.35rem 0.45rem;
+    font-size: var(--text-xs);
+  }
+  #detail-view .sec-footer .btn-na-section { grid-column: 1; grid-row: 2; }
+  #detail-view .sec-footer .btn-close-section { grid-column: 2; grid-row: 2; }
+  #detail-view .sec-footer .sec-download-btn { grid-column: 1; grid-row: 3; }
+  #detail-view .sec-footer .sec-share-btn { grid-column: 2; grid-row: 3; }
+  #detail-view .sec-footer .btn-move-on { grid-column: 1 / -1; grid-row: 4; justify-self: center; width: auto; }
+  #detail-view .sec-footer .move-gate-note { grid-column: 1 / -1; grid-row: 5; }
+  /* Mobile checkerboard: the button under yellow Not Applicable is black, and
+     the button under black Mark Section completed is yellow. */
+  #detail-view .sec-footer .sec-download-btn,
+  #detail-view .sec-footer .sec-download-btn:hover {
+    background: var(--surface-gray-10);
+    border-color: var(--surface-gray-10);
+    color: var(--ink-base);
+    filter: none;
+  }
+  #detail-view .sec-footer .sec-download-btn:active {
+    background: var(--surface-gray-8);
+    border-color: var(--surface-gray-8);
+    color: var(--ink-base);
+  }
+  #detail-view .sec-footer .sec-share-btn,
+  #detail-view .sec-footer .sec-share-btn:hover {
+    background: var(--accent-bar);
+    border-color: var(--accent-bar);
+    color: var(--ind-on-yellow);
+  }
+  #detail-view .sec-footer .sec-share-btn:hover { filter: brightness(1.04); }
+  #detail-view .sec-footer .sec-share-btn:active {
+    background: var(--accent-bar);
+    border-color: var(--accent-bar);
+    color: var(--ind-on-yellow);
+    filter: brightness(.95);
+  }
 }
 
 /* -- User access follows the same brand yellow ------------------------------ */

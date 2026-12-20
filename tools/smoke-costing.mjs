@@ -18,6 +18,7 @@ const appJs = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const viewsCss = fs.readFileSync(new URL('../views.css', import.meta.url), 'utf8');
 const componentsCss = fs.readFileSync(new URL('../components.css', import.meta.url), 'utf8');
+const industrialCss = fs.readFileSync(new URL('../industrial.css', import.meta.url), 'utf8');
 const swJs = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 const deployJs = fs.readFileSync(new URL('./deploy-ghpages.mjs', import.meta.url), 'utf8');
 const catalogSrc = fs.readFileSync(new URL('../inventory-catalog.js', import.meta.url), 'utf8');
@@ -224,17 +225,45 @@ r.ok('saved row data now stores itemId/itemName while exports keep old particula
       legacy.join('|') === '|Old description|1|10|10|r';
   })());
 
-// ── 5. Export button placement ──────────────────────────────────────────────
-r.head('Download and Download and share sit side by side at content width');
-r.ok('the export row buttons opt out of .btn width:100% and shrink-wrap',
-  /\.sec-export-row \.btn\s*\{[^}]*flex:\s*0 0 auto;[^}]*width:\s*auto;/.test(viewsCss),
-  (viewsCss.match(/\.sec-export-row \.btn\s*\{[^}]*\}/) || ['missing'])[0]);
-r.ok('every section still has one export row with both buttons together',
+// ── 5. Section footer: status + four action buttons ─────────────────────────
+r.head('Status + four actions are centred, wrap cleanly, and alternate yellow/black');
+r.ok('every section footer wraps its close row and export row together',
   (() => {
-    const rows = html.match(/<div class="sec-export-row">[\s\S]*?<\/div>/g) || [];
-    return rows.length === 7 && rows.every(b =>
-      /id="download-sec-[a-z]+"/.test(b) && /id="share-sec-[a-z]+"/.test(b));
-  })());
+    const footers = html.match(/<div class="sec-footer">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/g) || [];
+    return (html.match(/class="sec-footer"/g) || []).length === 7 &&
+      (html.match(/class="sec-close-row"/g) || []).length === 7 &&
+      (html.match(/class="sec-export-row"/g) || []).length === 7 &&
+      footers.length === 7;
+  })(), (html.match(/class="sec-footer"/g) || []).length);
+r.ok('the footer exposes all four buttons with explicit role classes',
+  (html.match(/class="btn btn-close-section"/g) || []).length === 7 &&
+  (html.match(/class="btn btn-secondary sec-download-btn"/g) || []).length === 7 &&
+  (html.match(/class="btn btn-secondary sec-share-btn"/g) || []).length === 7 &&
+  (appJs.match(/naBtn\.className = 'btn btn-na-section'/g) || []).length === 1);
+r.ok('views.css lays the footer out as one centred flex group with the status on its own centred line',
+  /\.sec-footer\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap;[^}]*justify-content:\s*center;/.test(viewsCss) &&
+  /\.sec-footer \.autosave-note\s*\{[^}]*flex:\s*0 0 100%;[^}]*order:\s*0;[^}]*text-align:\s*center;/.test(viewsCss) &&
+  /\.sec-footer \.sec-close-row,\s*\.sec-footer \.sec-export-row\s*\{\s*display:\s*contents;/.test(viewsCss));
+r.ok('the four buttons share one width:auto ruleset and desktop order is NA, complete, download, share',
+  /\.sec-footer \.btn\s*\{[^}]*flex:\s*0 0 auto;[^}]*width:\s*auto;/.test(viewsCss) &&
+  /\.sec-footer \.btn-na-section\s*\{\s*order:\s*1;/.test(viewsCss) &&
+  /\.sec-footer \.btn-close-section\s*\{\s*order:\s*2;/.test(viewsCss) &&
+  /\.sec-footer \.sec-download-btn\s*\{\s*order:\s*3;/.test(viewsCss) &&
+  /\.sec-footer \.sec-share-btn\s*\{\s*order:\s*4;/.test(viewsCss));
+r.ok('desktop colours are yellow-black-yellow-black across the four roles',
+  /#detail-view \.sec-footer \.btn-na-section,\s*#detail-view \.sec-footer \.sec-download-btn\s*\{[^}]*background:\s*var\(--accent-bar\)/.test(industrialCss) &&
+  /#detail-view \.sec-footer \.btn-close-section,\s*#detail-view \.sec-footer \.sec-share-btn\s*\{[^}]*background:\s*var\(--surface-gray-10\)/.test(industrialCss));
+r.ok('phone layout is a centred 2 x 2 grid under the status with rows NA+complete / download+share',
+  /@media \(max-width: 639px\) \{[\s\S]*?#detail-view \.sec-footer \{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\)/.test(industrialCss) &&
+  /#detail-view \.sec-footer \.autosave-note \{[^}]*grid-column:\s*1 \/ -1;[^}]*text-align:\s*center;/.test(industrialCss) &&
+  /#detail-view \.sec-footer \.btn-na-section \{ grid-column:\s*1; grid-row:\s*2; \}/.test(industrialCss) &&
+  /#detail-view \.sec-footer \.btn-close-section \{ grid-column:\s*2; grid-row:\s*2; \}/.test(industrialCss) &&
+  /#detail-view \.sec-footer \.sec-download-btn \{ grid-column:\s*1; grid-row:\s*3; \}/.test(industrialCss) &&
+  /#detail-view \.sec-footer \.sec-share-btn \{ grid-column:\s*2; grid-row:\s*3; \}/.test(industrialCss));
+r.ok('on phones Download is neutral/black and Download-and-share is yellow (checkerboard with NA/complete)',
+  /@media \(max-width: 639px\) \{[\s\S]*?#detail-view \.sec-footer \.sec-download-btn,[\s\S]*?background:\s*var\(--surface-gray-10\)[\s\S]*?#detail-view \.sec-footer \.sec-share-btn,[\s\S]*?background:\s*var\(--accent-bar\)/.test(industrialCss));
+r.ok('long phone labels can wrap inside their button instead of overflowing',
+  /@media \(max-width: 639px\) \{[\s\S]*?\.sec-footer \.btn \{ white-space: normal; \}/.test(viewsCss));
 
 r.finish();
 

@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v214';
+const APP_VERSION = 'v215';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -16421,8 +16421,18 @@ const SECTIONS = {
   'sec-cost': {
     title: 'Section D — costing (repair estimate & lead time)',
     fields: [
+      // Chronological handoff, inside this one section:
+      //   1. Production line items  ->  2. Inventory costing PDF  ->  3. BD quotation PDF
+      // Existing d_* ids stay unchanged so every saved record, audit row and comment
+      // anchor keeps its history. The two upload fields let each team keep using
+      // its own spreadsheet / ERP / quotation format and attach the PDF here.
+      { id: 'd_step_production', label: '1. Production — repair / replace line items', type: 'divider' },
       { id: 'd_repairTable',  label: 'Particulars for repair / replace', type: 'costTable' },
-      { id: 'd_leadTime',     label: 'Estimated lead time', type: 'text', placeholder: 'e.g. 7–10 working days' },
+      { id: 'd_leadTime',     label: 'Estimated lead time', type: 'text', placeholder: 'e.g. 7-10 working days' },
+      { id: 'd_step_inventory', label: '2. Inventory — costing', type: 'divider' },
+      { id: 'd_inventoryCosting', label: 'Inventory costing (upload PDF — one file per cost sheet / version)', type: 'imageEvidence' },
+      { id: 'd_step_bd', label: '3. BD — quotation', type: 'divider' },
+      { id: 'd_bdQuotation', label: 'BD quotation (upload PDF — one file per revision / negotiation round)', type: 'imageEvidence' },
       { id: 'd_goAhead',      label: 'Received go ahead by the customer?', type: 'select', options: ['', 'Yes', 'No'] },
     ]
   },

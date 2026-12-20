@@ -1266,31 +1266,19 @@ code, pre, kbd { font-family: var(--font-mono); }
   100% { transform: scale(4.9); opacity: 0; }
 }
 
-/* ══════════════════════════════════════════════════════════
+/* ──────────────────────────────────────────────────────────
    THE GOOGLE RETURN: THE WAIT SCREEN
    Up while the one-time code the door handed back is exchanged for a session.
    Raised BEFORE PAINT by the head script in index.html, so the sign-in form never
    paints underneath it, and taken down by app.js the moment a real screen is
    reached. It is hidden by default and shown by the attribute, exactly like the
-   splash — the two are the same kind of thing, which is why the attribute pattern
+   splash - the two are the same kind of thing, which is why the attribute pattern
    is reused rather than a class toggled from app.js after parsing.
 
-   ⚠ IT STANDS ON THE APP'S GROUND NOW, AND IT USED TO STAND ON #0b0b0b. The old rule
-   was right when it was written and the reason has since inverted. It read: "a
-   full-screen transient about to be replaced by the app must not flash a light page
-   in between two dark ones" — true while the sign-in screen and the brand panel were
-   both near-black. The sign-in screen is not dark any more; it opens on the film's
-   own light field. So the argument now runs the other way and a black interstitial is
-   the flash, between a light sign-in and a light app. Taking `--ind-ground` means this
-   screen is whatever the app's own ground is, in both themes, by construction rather
-   than by a literal that has to be kept in step by hand.
-
-   ⚠ AND THE MARK IS NO LONGER INVERTED. It was a flat-white silhouette (`brightness(0)
-   invert(1)`) because it stood on black. On a light ground that filter renders the
-   brand mark as a white blob on white — invisible — so the filter goes WITH the dark
-   ground it was written for. What is left is the mark in its own colours, which is the
-   same one the sign-in head draws.
-   ══════════════════════════════════════════════════════════ */
+   The screen keeps the cool dark launch ground so it cannot flash a light page
+   between the dark launch and the app, and the mark is the silver-yellow brand
+   mark (assets/icon-mark-silver.png) with NO brightness/invert silhouette filter.
+   ────────────────────────────────────────────────────────── */
 #sso-wait {
   position: fixed;
   inset: 0;
@@ -1312,13 +1300,12 @@ html[data-sso="wait"] #sso-wait { display: flex; }
    wide (512x563 for the 2026 Option A artwork; 512x384 for the disc it replaced), so
    forcing 56x56 SQUASHES it - the mark is drawn at `width: auto` from a height for
    exactly this reason, the same rule `.auth-logo` and `.brand-mark` have followed
-   from the start. On the cool dark launch ground it takes the same flat-white
-   silhouette the other in-app marks take in dark mode. */
+   from the start. It is the silver-yellow brand mark on the cool dark launch ground
+   and carries no silhouette filter. */
 .sso-wait-mark {
   height: 56px;
   width: auto;
   display: block;
-  filter: brightness(0) invert(1);
   opacity: .95;
 }
 /* THE TYPE IS THE APP'S TYPE. The shell says everything in the mono face, uppercase,

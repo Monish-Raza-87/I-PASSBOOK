@@ -1,0 +1,258 @@
+// Smoke test for Section B IQC checklist fallback and Section D Costing line items.
+//
+//   node tools/smoke-costing.mjs
+//
+// Covers:
+//   1. The duplicate `applyIqcConfig` declaration that wiped the IQC checklist.
+//   2. The baseline IQC rows and the empty/malformed config fallback.
+//   3. Inventory catalog wiring (index, sw.js, deploy) and data sanity.
+//   4. Costing row structure (Item ID + Item Name), suggestions, cost prefill/editing.
+//   5. Export buttons side-by-side layout and markup.
+
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { loadApp, makeReporter } from './harness.mjs';
+
+const r = makeReporter();
+const appJs = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const viewsCss = fs.readFileSync(new URL('../views.css', import.meta.url), 'utf8');
+const componentsCss = fs.readFileSync(new URL('../components.css', import.meta.url), 'utf8');
+const swJs = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+const deployJs = fs.readFileSync(new URL('./deploy-ghpages.mjs', import.meta.url), 'utf8');
+const catalogSrc = fs.readFileSync(new URL('../inventory-catalog.js', import.meta.url), 'utf8');
+
+// The catalog is a classic script; evaluate it in its own bare realm.
+const cctx = {};
+vm.createContext(cctx);
+vm.runInContext(catalogSrc, cctx, { filename: 'inventory-catalog.js' });
+const CATALOG = cctx.INVENTORY_CATALOG;
+
+const { T } = loadApp(`
+  buildField, buildCostRow, SECTIONS, EXPORT_TABLES, sectionPdfModel,
+  inventoryItems, searchInventoryItems, exactInventoryItem,
+  applyInventoryItemToCostRow, onCostRateInput,
+  buildIqcRowsHTML, iqcZonesList, applyIqcConfig, loadIqcConfig,
+  get iqcZones() { return iqcZones; }, get iqcResultOptions() { return iqcResultOptions; },
+  setIqcLocal: v => localStorage.setItem('ipb_iqc_config', v),
+`, { preload: catalogSrc, capture: true });
+
+// ── 1. IQC checklist bug fix ────────────────────────────────────────────────
+r.head('Section B IQC checklist renders and survives config load');
+r.ok('applyIqcConfig is declared exactly once (no modal duplicate overwriting boot)',
+  (appJs.match(/function applyIqcConfig\s*\(/g) || []).length === 1 &&
+  /function applyIqcConfig\(saved\)/.test(appJs),
+  (appJs.match(/function applyIqcConfig[^\n]*/g) || []));
+r.ok('the admin modal Save has its own function and calls it',
+  /function applyIqcConfigFromModal\(\)/.test(appJs) &&
+  /onclick="applyIqcConfigFromModal\(\)">Save<\/button>/.test(appJs));
+r.ok('the boot shared-config applier still calls applyIqcConfig(sections[\'iqc-config\'])',
+  /applyIqcConfig\(sections\['iqc-config'\]\)/.test(appJs));
+r.ok('a fresh table renders all five group headers and every check row',
+  (() => {
+    const h = T.buildIqcRowsHTML();
+    return (h.match(/class="iqc-zone-header"/g) || []).length === 5 &&
+      (h.match(/class="iqc-row"/g) || []).length === 23 &&
+      h.includes('Airframe') && h.includes('All Four Arms') &&
+      h.includes('iqc-result') && h.includes('PASS');
+  })(), { zones: T.iqcZonesList().length });
+r.ok('an empty saved config never wipes the checklist (falls back to shipped defaults)',
+  (() => {
+    T.applyIqcConfig({ zones: [] });
+    return T.iqcZones.length === 28 && T.buildIqcRowsHTML().includes('Airframe') &&
+      T.buildIqcRowsHTML().includes('All Four Arms');
+  })(), { zones: T.iqcZones.length });
+r.ok('an invalid local cache with zones:[] is ignored too',
+  (() => {
+    T.setIqcLocal(JSON.stringify({ zones: [] }));
+    T.loadIqcConfig();
+    return T.iqcZones.length === 28 && T.buildIqcRowsHTML().includes('Propulsion');
+  })(), { zones: T.iqcZones.length });
+r.ok('a valid custom config still applies normally',
+  (() => {
+    T.applyIqcConfig({ zones: [{ id: 'X1', code: 'X.1.', name: 'Custom check', checks: 'Inspect' }], resultOptions: ['OK', 'NOK'] });
+    const h = T.buildIqcRowsHTML();
+    return T.iqcZones.length === 1 && h.includes('Custom check') && h.includes('>OK<') && h.includes('>NOK<');
+  })(), { zones: T.iqcZones });
+r.ok('blank rows in a config are dropped and an all-blank config restores defaults',
+  (() => {
+    T.applyIqcConfig({ zones: [{ id: '', code: '', name: '', checks: '' }] });
+    return T.iqcZones.length === 28;
+  })(), { zones: T.iqcZones.length });
+
+// ── 2. Inventory catalog wiring and data ────────────────────────────────────
+r.head('Inventory catalog is wired, precached and sane');
+r.ok('index.html loads inventory-catalog.js before app.js',
+  /<script src="inventory-catalog\.js"><\/script>/.test(html) &&
+  html.indexOf('<script src="inventory-catalog.js">') < html.indexOf('<script src="app.js">'));
+r.ok('sw.js precaches it, deploy serves it, and the raw xlsx is not shipped',
+  /'\.\/inventory-catalog\.js'/.test(swJs) &&
+  /^\s*'inventory-catalog\.js',\s*$/m.test(deployJs) &&
+  !/Product Price and Inventory/i.test(deployJs) &&
+  !/Product Price and Inventory/i.test(swJs));
+r.ok('the catalog is a classic script with 2,410 unique items',
+  Array.isArray(CATALOG) && CATALOG.length === 2410 &&
+  new Set(CATALOG.map(x => x[0])).size === CATALOG.length,
+  Array.isArray(CATALOG) ? CATALOG.length : typeof CATALOG);
+r.ok('every item has an ID, a name, a finite non-negative cost and a UOM',
+  CATALOG.every(x => Array.isArray(x) && x.length >= 4 &&
+    String(x[0] || '').trim() && String(x[1] || '').trim() &&
+    Number.isFinite(Number(x[2])) && Number(x[2]) >= 0 &&
+    typeof x[3] === 'string'));
+r.ok('footer marker is not an item and price coverage matches the report',
+  !CATALOG.some(x => /^report ends$/i.test(x[0])) &&
+  CATALOG.filter(x => Number(x[2]) > 0).length === 2156 &&
+  CATALOG.filter(x => Number(x[2]) === 0).length === 254);
+r.ok('sample IDs/names/costs come from the report as expected',
+  (() => {
+    const by = id => CATALOG.find(x => x[0] === id);
+    return by('VT-001')[1] === 'Vector 001' && by('VT-001')[2] === 500000 &&
+      by('TOOL0051')[1] === 'Soldering Station Soldron 938' && by('TOOL0051')[2] === 6500 &&
+      by('RM-WR-1635')[2] === 67 && by('vents')[2] === 0 &&
+      by('ME-TL-2390')[2] === 315;
+  })());
+r.ok('app inventoryItems() resolves the same catalog through the classic global',
+  T.inventoryItems().length === 2410 && T.inventoryItems()[0].idKey.length > 0);
+
+// ── 3. Autocomplete search (either Item ID or Item Name) ────────────────────
+r.head('Inventory suggestions answer both Item ID and Item Name typing');
+r.ok('typing an Item ID prefix returns matching SKU rows first',
+  (() => {
+    const res = T.searchInventoryItems('VT-00', 5);
+    return res.length === 5 && res.every(x => x.id.indexOf('VT-00') === 0);
+  })());
+r.ok('typing an Item Name returns the matching SKU',
+  (() => {
+    const res = T.searchInventoryItems('vector 001', 5);
+    return res.length >= 1 && res[0].id === 'VT-001' && res[0].name === 'Vector 001';
+  })());
+r.ok('typing part of a name finds the product too',
+  T.searchInventoryItems('Soldering Station', 5).some(x => x.id === 'TOOL0051'));
+r.ok('case-insensitive SKU search works',
+  T.searchInventoryItems('tool005', 5).some(x => x.id === 'TOOL0051'));
+r.ok('search is capped, blank returns nothing, no match means custom item allowed',
+  T.searchInventoryItems('a', 4).length <= 4 &&
+  T.searchInventoryItems('   ', 12).length === 0 &&
+  T.searchInventoryItems('zzz-not-in-catalog', 12).length === 0);
+r.ok('exact match resolves by ID or name and returns null for a custom item',
+  (T.exactInventoryItem('vt-001') || {}).id === 'VT-001' &&
+  T.exactInventoryItem('vent') === null &&
+  (T.exactInventoryItem('vents') || {}).id === 'vents' &&
+  (T.exactInventoryItem('vector 001') || {}).id === 'VT-001' &&
+  T.exactInventoryItem('custom-part-xyz') === null);
+
+// ── 4. Costing row structure, prefill and editing ────────────────────────────
+r.head('Costing row carries Item ID and Item Name, with cost prefill/editing');
+r.ok('buildCostRow has both Item ID and Item Name inputs (no legacy only-description box)',
+  (() => {
+    const h = T.buildCostRow(2);
+    return h.includes('cost-item-id') && h.includes('cost-item-name') &&
+      !h.includes('cost-particular') &&
+      /placeholder="Type Item ID \/ SKU"/.test(h) &&
+      /placeholder="Type item name"/.test(h) &&
+      (h.match(/onCostItemInput\(this\)/g) || []).length === 2 &&
+      (h.match(/onCostItemKeydown\(event, this\)/g) || []).length === 2;
+  })(), T.buildCostRow(2));
+r.ok('Unit cost is an editable number input; Total cost is the calculated read-only twin',
+  (() => {
+    const h = T.buildCostRow(2);
+    return /class="form-input cost-rate"[^>]*oninput="onCostRateInput\(this\)"/.test(h) &&
+      !/class="form-input cost-rate"[^>]*readonly/.test(h) &&
+      /class="form-input cost-cost" readonly/.test(h) &&
+      /class="form-input cost-qty"[^>]*oninput="recalcCostRow\(this\)"/.test(h);
+  })());
+r.ok('costTable field header lists Item ID, Item Name, Qty, Unit cost, Total cost, Remark in order',
+  (() => {
+    const h = T.buildField({ id: 'd_repairTable', type: 'costTable' }, 'IR1', 'sec-cost');
+    const names = ['Item ID', 'Item Name', 'Qty', 'Unit cost', 'Total cost', 'Remark'];
+    const at = names.map(n => h.indexOf('>' + n + '<'));
+    return at.every(i => i > 0) && at.every((v, i) => i === 0 || v > at[i - 1]) &&
+      (h.match(/class="cost-table-row"/g) || []).length === 3 &&
+      /cost-table-hint/.test(h) && /Inventory suggestions/.test(h) && /custom item/.test(h);
+  })());
+r.ok('suggestion popover is body-fixed and styled so the table wrapper cannot clip it',
+  /\.cost-suggest-list\s*\{[^}]*position:\s*fixed/.test(componentsCss) &&
+  /\.cost-suggest-list\[data-open="1"\]\s*\{\s*display:\s*block/.test(componentsCss) &&
+  /\.cost-suggest-item/.test(componentsCss));
+r.ok('picking an inventory item fills ID/Name and prefills cost + computed total',
+  (() => {
+    const row = fakeCostRow();
+    row.fields['.cost-qty'].value = '2';
+    T.applyInventoryItemToCostRow(row, T.exactInventoryItem('VT-001'));
+    return row.fields['.cost-item-id'].value === 'VT-001' &&
+      row.fields['.cost-item-name'].value === 'Vector 001' &&
+      row.fields['.cost-rate'].value === '500000' &&
+      row.fields['.cost-cost'].value === '1000000.00' &&
+      row.fields['.cost-rate'].dataset.autofilled === '1';
+  })());
+r.ok('the prefilled unit cost remains manually editable and recalculates',
+  (() => {
+    const row = fakeCostRow();
+    row.fields['.cost-qty'].value = '2';
+    T.applyInventoryItemToCostRow(row, T.exactInventoryItem('VT-001'));
+    row.fields['.cost-rate'].value = '250000';
+    T.onCostRateInput(row.fields['.cost-rate']);
+    return row.fields['.cost-cost'].value === '500000.00' &&
+      row.fields['.cost-rate'].dataset.autofilled === '';
+  })());
+r.ok('a no-price match leaves a manual cost alone, and does not invent a cost',
+  (() => {
+    const row = fakeCostRow();
+    row.fields['.cost-qty'].value = '1';
+    row.fields['.cost-rate'].value = '1234';
+    T.onCostRateInput(row.fields['.cost-rate']);
+    T.applyInventoryItemToCostRow(row, T.exactInventoryItem('vents'));
+    return row.fields['.cost-item-id'].value === 'vents' &&
+      row.fields['.cost-rate'].value === '1234' &&
+      row.fields['.cost-cost'].value === '1234.00';
+  })());
+r.ok('an auto-filled cost is cleared if a price-less item replaces it',
+  (() => {
+    const row = fakeCostRow();
+    row.fields['.cost-qty'].value = '1';
+    T.applyInventoryItemToCostRow(row, T.exactInventoryItem('VT-001'));
+    T.applyInventoryItemToCostRow(row, T.exactInventoryItem('vents'));
+    return row.fields['.cost-rate'].value === '' && row.fields['.cost-cost'].value === '0.00';
+  })());
+r.ok('saved row data now stores itemId/itemName while exports keep old particular fallback',
+  (() => {
+    const table = T.EXPORT_TABLES.costTable;
+    const newer = table.rows([{ itemId: 'VT-001', itemName: 'Vector 001', qty: '1', rate: '10', cost: '10', remark: 'r' }])[0];
+    const legacy = table.rows([{ particular: 'Old description', qty: '1', rate: '10', cost: '10', remark: 'r' }])[0];
+    return table.columns.join('|') === 'Item ID|Item Name|Qty|Unit cost|Total cost|Remark' &&
+      newer.join('|') === 'VT-001|Vector 001|1|10|10|r' &&
+      legacy.join('|') === '|Old description|1|10|10|r';
+  })());
+
+// ── 5. Export button placement ──────────────────────────────────────────────
+r.head('Download and Download and share sit side by side at content width');
+r.ok('the export row buttons opt out of .btn width:100% and shrink-wrap',
+  /\.sec-export-row \.btn\s*\{[^}]*flex:\s*0 0 auto;[^}]*width:\s*auto;/.test(viewsCss),
+  (viewsCss.match(/\.sec-export-row \.btn\s*\{[^}]*\}/) || ['missing'])[0]);
+r.ok('every section still has one export row with both buttons together',
+  (() => {
+    const rows = html.match(/<div class="sec-export-row">[\s\S]*?<\/div>/g) || [];
+    return rows.length === 7 && rows.every(b =>
+      /id="download-sec-[a-z]+"/.test(b) && /id="share-sec-[a-z]+"/.test(b));
+  })());
+
+r.finish();
+
+// A minimal cost-row stand-in for applyInventoryItemToCostRow / recalcCostRow.
+function fakeCostRow() {
+  const wrap = { id: 'd_repairTable', querySelectorAll: () => [], querySelector: () => null };
+  const row = {
+    fields: {},
+    querySelector(sel) { return this.fields[sel] || null; },
+    closest(sel) {
+      if (sel === '.cost-table-row') return row;
+      if (sel === '.section-content') return null;
+      if (sel === '.cost-table-wrapper') return wrap;
+      return null;
+    },
+  };
+  for (const cls of ['.cost-item-id', '.cost-item-name', '.cost-qty', '.cost-rate', '.cost-cost', '.cost-remark']) {
+    row.fields[cls] = { value: '', dataset: {}, closest: s => row.closest(s) };
+  }
+  return row;
+}

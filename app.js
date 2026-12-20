@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v216';
+const APP_VERSION = 'v217';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -16501,6 +16501,7 @@ const FIELD_SECTION_INDEX = (() => {
 })();
 
 function buildSectionForms(irNumber) {
+  if (typeof hideCostSuggestions === 'function') hideCostSuggestions();
   // Fresh IR, fresh forms: nothing here is unsaved yet. restoreDrafts() runs after
   // this and re-marks the sections it puts text back into — those really ARE
   // unsaved, and the leave guard must treat them that way.
@@ -16847,18 +16848,12 @@ function buildField(field, irNumber, sectionId) {
     `).join('');
     control = `<div>${rows}</div>`;
   } else if (field.type === 'costTable') {
-    // Repair/Replace estimate table mirroring the I-PASSBOOK sheet Section D Part B.
-    // It is now the whole of Section D · Costing (id `sec-cost`):
-    // columns # | Item description | Qty | Unit cost | Total cost (auto = Qty ×
-    // Unit cost) | Remark, with a Total row INSIDE the same grid, under the Total
-    // cost column.
-    //
-    // The words are the owner's: he asked for "a simple table which had item
-    // description-qty-unit cost-total cost columns for each row. At the end total
-    // comes." The old headers said Particulars / Rate / Cost, and the second one
-    // repeated this field's own label verbatim — the field name printed twice, plus
-    // a header row that vanished entirely on a phone, leaving five unlabelled boxes
-    // stacked with nothing saying which was which.
+    // Repair/Replace estimate table for Section D — Costing (id `sec-cost`).
+    // Columns: # | Item ID | Item Name | Qty | Unit cost | Total cost (auto =
+    // Qty x Unit cost) | Remark. The Item ID and Item Name boxes both search the
+    // bundled Inventory item master; choosing a suggestion fills both and
+    // pre-fills Unit cost when the report has a price. A user can still type a
+    // custom item (no match) and enter its cost manually.
     const initialRows = 3;
     let rowsHtml = '';
     for (let i = 1; i <= initialRows; i++) rowsHtml += buildCostRow(i);
@@ -16866,7 +16861,8 @@ function buildField(field, irNumber, sectionId) {
       <div class="cost-table-wrapper" id="${id}">
         <div class="cost-table-header">
           <span class="cost-cell cost-cell-sn">#</span>
-          <span class="cost-cell cost-cell-particular">Item description</span>
+          <span class="cost-cell cost-cell-item-id">Item ID</span>
+          <span class="cost-cell cost-cell-item-name">Item Name</span>
           <span class="cost-cell cost-cell-qty">Qty</span>
           <span class="cost-cell cost-cell-rate">Unit cost</span>
           <span class="cost-cell cost-cell-cost">Total cost</span>
@@ -16875,6 +16871,7 @@ function buildField(field, irNumber, sectionId) {
         </div>
         <div class="cost-table-body" id="${id}-body">${rowsHtml}</div>
         <button type="button" class="btn-add-row" onclick="addCostRow('${escJsAttr(id)}')">+ Add Row</button>
+        <p class="cost-table-hint">Type Item ID or Item Name for Inventory suggestions. Unit cost pre-fills from the report when available; Inventory can edit it. No match means a custom item - enter its cost manually.</p>
         <div class="cost-total">
           <span class="cost-total-label">Total repair cost</span>
           <span class="cost-total-value">&#8377;<span id="${id}-total">0.00</span></span>
@@ -17427,20 +17424,282 @@ function costCell(cls, label, inner) {
          `<span class="cost-cell-label">${label}</span>${inner}</label>`;
 }
 
+// ── Inventory item master for Costing line items ───────────────────────────
+// The report is bundled as inventory-catalog.js (window.INVENTORY_CATALOG), a
+// classic script loaded before app.js and precached in sw.js so suggestions
+// work offline. It is a lookup/prefill aid only: rows remain free text.
+let _inventoryItemsCache = null;
+
+function rawInventoryCatalog() {
+  try {
+    if (typeof INVENTORY_CATALOG !== 'undefined' && Array.isArray(INVENTORY_CATALOG)) return INVENTORY_CATALOG;
+    if (typeof window !== 'undefined' && window && Array.isArray(window.INVENTORY_CATALOG)) return window.INVENTORY_CATALOG;
+  } catch (e) { /* absent in a test/partial load */ }
+  return [];
+}
+
+function inventoryItems() {
+  if (_inventoryItemsCache) return _inventoryItemsCache;
+  const out = [];
+  rawInventoryCatalog().forEach(e => {
+    let id = '', name = '', cost = 0, uom = '';
+    if (Array.isArray(e)) { id = e[0]; name = e[1]; cost = e[2]; uom = e[3]; }
+    else if (e && typeof e === 'object') { id = e.id; name = e.name; cost = e.cost; uom = e.uom; }
+    id = String(id == null ? '' : id).trim();
+    name = String(name == null ? '' : name).trim();
+    if (!id && !name) return;
+    const n = Number(cost);
+    out.push({
+      id, name,
+      cost: Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0,
+      uom: String(uom == null ? '' : uom).trim(),
+      idKey: id.toLowerCase(),
+      nameKey: name.toLowerCase(),
+    });
+  });
+  _inventoryItemsCache = out;
+  return out;
+}
+
+function costInputValue(n) {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  return String(v);
+}
+
+// Suggestions when typing in EITHER Item ID or Item Name. Exact ID/name first,
+// then ID prefix, name prefix, and finally contains - capped for a short list.
+function searchInventoryItems(query, limit) {
+  const q = String(query == null ? '' : query).trim().toLowerCase();
+  if (!q) return [];
+  const max = Math.max(1, Number(limit) || 12);
+  const exact = [], idPrefix = [], namePrefix = [], contains = [];
+  inventoryItems().forEach(it => {
+    if ((it.idKey && it.idKey === q) || (it.nameKey && it.nameKey === q)) exact.push(it);
+    else if (it.idKey.startsWith(q)) idPrefix.push(it);
+    else if (it.nameKey.startsWith(q)) namePrefix.push(it);
+    else if ((it.idKey && it.idKey.includes(q)) || (it.nameKey && it.nameKey.includes(q))) contains.push(it);
+  });
+  return exact.concat(idPrefix, namePrefix, contains).slice(0, max);
+}
+
+function exactInventoryItem(query) {
+  const q = String(query == null ? '' : query).trim().toLowerCase();
+  if (!q) return null;
+  const items = inventoryItems();
+  return items.find(it => it.idKey === q) || items.find(it => it.nameKey === q) || null;
+}
+
+let _costSuggestion = null; // { input, row, items, index }
+
+function costSuggestionListEl() {
+  let el = document.getElementById('cost-suggest-list');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'cost-suggest-list';
+    el.className = 'cost-suggest-list';
+    el.setAttribute('role', 'listbox');
+    el.dataset.open = '0';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+function positionCostSuggestions(input, list) {
+  if (!input || !list || typeof input.getBoundingClientRect !== 'function') return;
+  const rect = input.getBoundingClientRect();
+  const vw = (typeof window !== 'undefined' && window.innerWidth) || 1024;
+  const vh = (typeof window !== 'undefined' && window.innerHeight) || 768;
+  const margin = 8;
+  const width = Math.max(260, Math.min(Math.max(rect.width, 320), vw - margin * 2));
+  const left = Math.max(margin, Math.min(rect.left, vw - margin - width));
+  const h = Math.min(260, Math.max(96, list.offsetHeight || 220));
+  let top = rect.bottom + 4;
+  if (top + h > vh - margin && rect.top - h - 4 >= margin) top = rect.top - h - 4;
+  else if (top + h > vh - margin) top = Math.max(margin, vh - margin - h);
+  list.style.width = width + 'px';
+  list.style.left = left + 'px';
+  list.style.top = Math.max(margin, top) + 'px';
+}
+
+function renderCostSuggestions(input) {
+  const q = String(input && input.value || '').trim();
+  if (!q) { hideCostSuggestions(); return; }
+  const items = searchInventoryItems(q, 12);
+  const row = input.closest('.cost-table-row');
+  const list = costSuggestionListEl();
+  _costSuggestion = { input, row, items, index: -1 };
+  if (!items.length) {
+    list.innerHTML = '<div class="cost-suggest-empty">No Inventory match — you can keep this as a custom item and enter its cost manually.</div>';
+  } else {
+    list.innerHTML = items.map((it, i) => `
+      <div class="cost-suggest-item" role="option" data-index="${i}" onmousedown="event.preventDefault()" onclick="pickCostSuggestion(${i})">
+        <span class="cost-suggest-id">${escHtml(it.id)}</span>
+        <span class="cost-suggest-name">${escHtml(it.name)}</span>
+        <span class="cost-suggest-meta">${it.cost > 0 ? '&#8377;' + escHtml(costInputValue(it.cost)) : 'No price'}${it.uom ? ' &#183; ' + escHtml(it.uom) : ''}</span>
+      </div>`).join('');
+  }
+  list.dataset.open = '1';
+  positionCostSuggestions(input, list);
+}
+
+function paintCostSuggestionActive() {
+  const st = _costSuggestion;
+  if (!st) return;
+  const list = document.getElementById('cost-suggest-list');
+  if (!list) return;
+  const els = list.querySelectorAll ? list.querySelectorAll('.cost-suggest-item') : [];
+  els.forEach((el, i) => {
+    if (el.classList) el.classList.toggle('is-active', i === st.index);
+  });
+  const active = els[st.index];
+  if (active && typeof active.scrollIntoView === 'function') {
+    try { active.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  }
+}
+
+function hideCostSuggestions() {
+  _costSuggestion = null;
+  const list = document.getElementById('cost-suggest-list');
+  if (list) {
+    list.dataset.open = '0';
+    list.innerHTML = '';
+  }
+}
+
+function notifyCostRowEdited(row) {
+  const sec = row && typeof row.closest === 'function' ? row.closest('.section-content') : null;
+  const secId = (sec && sec.id) || 'sec-cost';
+  try { if (typeof markSectionDirty === 'function') markSectionDirty(secId); } catch (e) {}
+  try { if (typeof saveDraft === 'function') saveDraft(secId); } catch (e) {}
+  try { if (typeof refreshInspectorSoon === 'function') refreshInspectorSoon(); } catch (e) {}
+}
+
+// Apply a picked Inventory item to a cost row: both fields, and the unit cost
+// when the report has a prefilled price. A no-price match leaves a manual cost
+// alone; selecting a priced item replaces it with the report price (still editable).
+function applyInventoryItemToCostRow(row, item) {
+  if (!row || !item) return;
+  const idEl = row.querySelector('.cost-item-id');
+  const nameEl = row.querySelector('.cost-item-name');
+  const rateEl = row.querySelector('.cost-rate');
+  if (idEl) idEl.value = item.id || '';
+  if (nameEl) nameEl.value = item.name || '';
+  if (rateEl) {
+    if (item.cost > 0) {
+      rateEl.value = costInputValue(item.cost);
+      if (rateEl.dataset) rateEl.dataset.autofilled = '1';
+    } else if (rateEl.dataset && rateEl.dataset.autofilled === '1') {
+      rateEl.value = '';
+      rateEl.dataset.autofilled = '';
+    }
+  }
+  const qtyEl = row.querySelector('.cost-qty');
+  if (qtyEl) recalcCostRow(qtyEl);
+  else if (rateEl) recalcCostRow(rateEl);
+  notifyCostRowEdited(row);
+}
+
+function pickCostSuggestion(index) {
+  const st = _costSuggestion;
+  if (!st || !st.items || !st.items[index]) return;
+  const item = st.items[index];
+  const row = st.row;
+  hideCostSuggestions();
+  applyInventoryItemToCostRow(row, item);
+}
+
+function onCostItemInput(input) {
+  renderCostSuggestions(input);
+}
+
+function onCostItemFocus(input) {
+  if (input && String(input.value || '').trim()) renderCostSuggestions(input);
+}
+
+function onCostItemBlur() {
+  setTimeout(hideCostSuggestions, 200);
+}
+
+function onCostItemKeydown(e, input) {
+  if (!e || !input) return;
+  const st = _costSuggestion;
+  if (!st || st.input !== input) {
+    if (e.key === 'ArrowDown' && String(input.value || '').trim()) {
+      renderCostSuggestions(input);
+      e.preventDefault();
+    } else if (e.key === 'Enter' && String(input.value || '').trim()) {
+      const exact = exactInventoryItem(input.value);
+      if (exact) {
+        applyInventoryItemToCostRow(input.closest('.cost-table-row'), exact);
+        hideCostSuggestions();
+        e.preventDefault();
+      }
+    }
+    return;
+  }
+  const n = st.items.length;
+  if (e.key === 'ArrowDown' && n) {
+    st.index = (st.index + 1) % n;
+    paintCostSuggestionActive();
+    e.preventDefault();
+  } else if (e.key === 'ArrowUp' && n) {
+    st.index = (st.index - 1 + n) % n;
+    paintCostSuggestionActive();
+    e.preventDefault();
+  } else if (e.key === 'Enter') {
+    if (st.index >= 0 && st.items[st.index]) {
+      pickCostSuggestion(st.index);
+      e.preventDefault();
+    } else {
+      const exact = exactInventoryItem(input.value);
+      if (exact) {
+        applyInventoryItemToCostRow(st.row, exact);
+        hideCostSuggestions();
+        e.preventDefault();
+      }
+    }
+  } else if (e.key === 'Escape') {
+    hideCostSuggestions();
+    e.preventDefault();
+  } else if (e.key === 'Tab') {
+    hideCostSuggestions();
+  }
+}
+
+function onCostRateInput(input) {
+  // A manual cost edit stops the next no-price suggestion pick from clearing it.
+  if (input && input.dataset) input.dataset.autofilled = '';
+  recalcCostRow(input);
+}
+
+function onCostSuggestionViewportChange(e) {
+  if (!_costSuggestion) return;
+  const list = document.getElementById('cost-suggest-list');
+  if (e && e.target && list && (e.target === list || (list.contains && list.contains(e.target)))) return;
+  hideCostSuggestions();
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('resize', hideCostSuggestions);
+  window.addEventListener('scroll', onCostSuggestionViewportChange, true);
+}
+
 function buildCostRow(sn) {
-  const escSn = (sn == null ? '' : sn);
+  const escSn = escHtml(sn == null ? '' : sn);
   return `
     <div class="cost-table-row">
       <label class="cost-cell cost-cell-sn">
         <span class="cost-cell-label">Row</span>
         <input type="number" class="form-input cost-sn" value="${escSn}" readonly aria-label="Row number" />
       </label>
-      ${costCell('cost-cell-particular', 'Item description',
-        '<input type="text" class="form-input cost-particular" placeholder="Item description..." />')}
+      ${costCell('cost-cell-item-id', 'Item ID',
+        '<input type="text" class="form-input cost-item-id" placeholder="Type Item ID / SKU" autocomplete="off" spellcheck="false" oninput="onCostItemInput(this)" onkeydown="onCostItemKeydown(event, this)" onfocus="onCostItemFocus(this)" onblur="onCostItemBlur()" />')}
+      ${costCell('cost-cell-item-name', 'Item Name',
+        '<input type="text" class="form-input cost-item-name" placeholder="Type item name" autocomplete="off" spellcheck="false" oninput="onCostItemInput(this)" onkeydown="onCostItemKeydown(event, this)" onfocus="onCostItemFocus(this)" onblur="onCostItemBlur()" />')}
       ${costCell('cost-cell-qty', 'Qty',
         '<input type="number" class="form-input cost-qty" placeholder="0" min="0" step="any" oninput="recalcCostRow(this)" />')}
       ${costCell('cost-cell-rate', 'Unit cost',
-        '<input type="number" class="form-input cost-rate" placeholder="0.00" min="0" step="any" oninput="recalcCostRow(this)" />')}
+        '<input type="number" class="form-input cost-rate" placeholder="0.00" min="0" step="any" title="Pre-fills from Inventory when available; editable" oninput="onCostRateInput(this)" />')}
       ${costCell('cost-cell-cost', 'Total cost',
         '<input type="text" class="form-input cost-cost" readonly aria-label="Total cost, calculated" />')}
       ${costCell('cost-cell-remark', 'Remark',
@@ -17642,7 +17901,7 @@ function buildInwardRowsHTML() {
 
 // Build the IQC visual-inspection rows from the (admin-customizable) iqcZones.
 function buildIqcRowsHTML() {
-  return iqcZones.map(z => {
+  return iqcZonesList().map(z => {
     if (z.header) {
       return `<div class="iqc-zone-header"><span class="iqc-zone-code">${escHtml(z.code)}</span><span class="iqc-zone-name">${escHtml(z.name)}</span></div>`;
     }
@@ -17707,10 +17966,53 @@ function applyInwardOptions() {
   saveInwardOptions();
 }
 
-// ─── IQC INSPECTION POINTS + RESULT DROPDOWN (admin-customizable) ─────────────
+// ── IQC INSPECTION POINTS + RESULT DROPDOWN (admin-customizable) ─────────────
 // Persisted to GAS under irNumber="__CONFIG__"/sectionId="iqc-config" (shared)
 // and mirrored to localStorage. Falls back to IQC_ZONES_DEFAULTS /
 // IQC_RESULT_OPTIONS_DEFAULTS on load.
+//
+// ? TWO DIFFERENT JOBS SHARE ONE WORD ("config"), and they used to be two
+// declarations with the SAME function name:
+//     applyIqcConfig(saved)  - apply the record read from __CONFIG__ (boot)
+//     applyIqcConfig()       - save the admin modal's rows back into iqcZones
+// Function declarations hoist and the LATER one silently wins in JavaScript. So
+// boot's applyIqcConfig(sections['iqc-config']) was actually running the modal
+// saver with no modal on screen: it read zero rows, set iqcZones = [] and
+// re-rendered the IQC table empty every single load. The modal saver is renamed
+// applyIqcConfigFromModal, and the boot applier refuses an empty/blank zone list
+// (which also repairs a previously-saved empty config) so the checklist cannot
+// disappear again.
+
+function cleanIqcZones(list) {
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  list.forEach(z => {
+    if (!z || typeof z !== 'object') return;
+    const code = String(z.code == null ? '' : z.code).trim();
+    const name = String(z.name == null ? '' : z.name).trim();
+    const checks = String(z.checks == null ? '' : z.checks).trim();
+    const id = String(z.id == null ? '' : z.id).trim();
+    if (!z.header && !z.editable && !code && !name) return;
+    const o = { id: id || ('z' + out.length), code, name, checks };
+    if (z.header) o.header = true;
+    if (z.editable) o.editable = true;
+    out.push(o);
+  });
+  return out.length ? out : null;
+}
+
+function cleanIqcResultOptions(list) {
+  if (!Array.isArray(list)) return null;
+  const out = list.map(x => String(x == null ? '' : x).trim()).filter(Boolean);
+  return out.length ? out : null;
+}
+
+// The live list an IQC renderer uses. Defensive so an old empty cache/DOM state
+// can never draw an empty checklist again.
+function iqcZonesList() {
+  const cleaned = cleanIqcZones(iqcZones);
+  return cleaned || IQC_ZONES_DEFAULTS;
+}
 
 function loadIqcConfig() {
   // Local copy first; the shared one arrives via applyIqcConfig().
@@ -17718,16 +18020,24 @@ function loadIqcConfig() {
     const local = localStorage.getItem('ipb_iqc_config');
     if (local) {
       const cfg = JSON.parse(local);
-      if (Array.isArray(cfg.zones)) iqcZones = cfg.zones;
-      if (Array.isArray(cfg.resultOptions)) iqcResultOptions = cfg.resultOptions;
+      const zones = cleanIqcZones(cfg && cfg.zones);
+      if (zones) iqcZones = zones;
+      const opts = cleanIqcResultOptions(cfg && cfg.resultOptions);
+      if (opts) iqcResultOptions = opts;
     }
   } catch {}
 }
 
 function applyIqcConfig(saved) {
-  if (!saved) return;
-  if (Array.isArray(saved.zones)) iqcZones = saved.zones;
-  if (Array.isArray(saved.resultOptions)) iqcResultOptions = saved.resultOptions;
+  if (!saved || typeof saved !== 'object') return;
+  if (Array.isArray(saved.zones)) {
+    // An empty saved list is not a valid inspection checklist - restore the
+    // shipped defaults rather than wiping the table.
+    iqcZones = cleanIqcZones(saved.zones) || JSON.parse(JSON.stringify(IQC_ZONES_DEFAULTS));
+  }
+  if (Array.isArray(saved.resultOptions)) {
+    iqcResultOptions = cleanIqcResultOptions(saved.resultOptions) || [...IQC_RESULT_OPTIONS_DEFAULTS];
+  }
   try { localStorage.setItem('ipb_iqc_config', JSON.stringify({ zones: iqcZones, resultOptions: iqcResultOptions })); } catch {}
   reRenderIqcTables();
 }
@@ -17772,7 +18082,7 @@ function reRenderIqcTables() {
 function iqcCfgType(z) { return z.header ? 'header' : (z.editable ? 'editable' : 'check'); }
 
 function buildIqcCfgRowsHTML() {
-  return iqcZones.map(z => {
+  return iqcZonesList().map(z => {
     const t = iqcCfgType(z);
     const typeSel = `<select class="form-input iqc-cfg-type">
       <option value="header"${t === 'header' ? ' selected' : ''}>Header (group)</option>
@@ -17813,7 +18123,7 @@ function openIqcConfigModal() {
       <button type="button" class="btn iqc-cfg-add" onclick="addIqcCfgRow()">+ Add row</button>
       <div class="inward-options-foot">
         <button type="button" class="btn" onclick="closeIqcConfigModal()">Cancel</button>
-        <button type="button" class="btn btn-primary" onclick="applyIqcConfig()">Save</button>
+        <button type="button" class="btn btn-primary" onclick="applyIqcConfigFromModal()">Save</button>
       </div>
     </div>`;
   document.body.appendChild(modal);
@@ -17843,10 +18153,11 @@ function addIqcCfgRow() {
   container.appendChild(div);
 }
 
-function applyIqcConfig() {
+// The admin modal's Save. Do NOT name this applyIqcConfig - see the note above.
+function applyIqcConfigFromModal() {
   const resultsText = document.getElementById('iqc-cfg-results')?.value || '';
-  iqcResultOptions = resultsText.split('\n').map(s => s.trim()).filter(Boolean);
-  if (!iqcResultOptions.length) iqcResultOptions = [...IQC_RESULT_OPTIONS_DEFAULTS];
+  const opts = cleanIqcResultOptions(resultsText.split('\n'));
+  iqcResultOptions = opts || [...IQC_RESULT_OPTIONS_DEFAULTS];
   const rows = document.querySelectorAll('#iqc-config-modal .iqc-cfg-row');
   const newZones = [];
   rows.forEach((row, i) => {
@@ -17860,7 +18171,9 @@ function applyIqcConfig() {
     else if (type === 'editable') z.editable = true;
     newZones.push(z);
   });
-  iqcZones = newZones;
+  // Saving an accidentally emptied table must not leave every IR with a blank
+  // checklist: fall back to the shipped defaults instead.
+  iqcZones = cleanIqcZones(newZones) || JSON.parse(JSON.stringify(IQC_ZONES_DEFAULTS));
   closeIqcConfigModal();
   reRenderIqcTables();
   saveIqcConfig();
@@ -18217,10 +18530,15 @@ function populateFieldValue(sectionId, fieldId, value, isDraft = false) {
         body.insertAdjacentHTML('beforeend', buildCostRow(i + 1));
         const lastRow = body.lastElementChild;
         if (lastRow) {
-          lastRow.querySelector('.cost-particular').value = r.particular || '';
-          lastRow.querySelector('.cost-qty').value       = r.qty || '';
-          lastRow.querySelector('.cost-rate').value      = r.rate || '';
-          lastRow.querySelector('.cost-remark').value   = r.remark || '';
+          // itemId/itemName are current; old saved rows only had 'particular'
+          // (item description), which is shown in Item Name so history survives.
+          const idEl   = lastRow.querySelector('.cost-item-id');
+          const nameEl = lastRow.querySelector('.cost-item-name');
+          if (idEl)   idEl.value   = r.itemId || '';
+          if (nameEl) nameEl.value = r.itemName || r.particular || '';
+          lastRow.querySelector('.cost-qty').value    = r.qty || '';
+          lastRow.querySelector('.cost-rate').value   = r.rate || '';
+          lastRow.querySelector('.cost-remark').value = r.remark || '';
           recalcCostRow(lastRow.querySelector('.cost-qty'));   // computes cost + updates total
         }
       });
@@ -18331,14 +18649,15 @@ function collectSectionValues(sectionId) {
       const rows = [];
       if (body) {
         body.querySelectorAll('.cost-table-row').forEach(row => {
-          const particular = row.querySelector('.cost-particular')?.value || '';
+          const itemId   = row.querySelector('.cost-item-id')?.value || '';
+          const itemName = row.querySelector('.cost-item-name')?.value || '';
           const qty   = row.querySelector('.cost-qty')?.value || '';
           const rate  = row.querySelector('.cost-rate')?.value || '';
           const cost  = row.querySelector('.cost-cost')?.value || '';
           const remark = row.querySelector('.cost-remark')?.value || '';
           // Drop completely blank rows so we don't store empty noise.
-          if (particular || qty || rate || remark) {
-            rows.push({ particular, qty, rate, cost, remark });
+          if (itemId || itemName || qty || rate || remark) {
+            rows.push({ itemId, itemName, qty, rate, cost, remark });
           }
         });
       }
@@ -18870,13 +19189,14 @@ function collectCostRowsRaw() {
   const rows = [];
   body.querySelectorAll('.cost-table-row').forEach(row => {
     const r = {
-      particular: row.querySelector('.cost-particular')?.value || '',
-      qty:        row.querySelector('.cost-qty')?.value || '',
-      rate:       row.querySelector('.cost-rate')?.value || '',
-      cost:       row.querySelector('.cost-cost')?.value || '',
-      remark:     row.querySelector('.cost-remark')?.value || '',
+      itemId:   row.querySelector('.cost-item-id')?.value || '',
+      itemName: row.querySelector('.cost-item-name')?.value || '',
+      qty:      row.querySelector('.cost-qty')?.value || '',
+      rate:     row.querySelector('.cost-rate')?.value || '',
+      cost:     row.querySelector('.cost-cost')?.value || '',
+      remark:   row.querySelector('.cost-remark')?.value || '',
     };
-    if (r.particular || r.qty || r.rate || r.cost || r.remark) rows.push(r);
+    if (r.itemId || r.itemName || r.qty || r.rate || r.cost || r.remark) rows.push(r);
   });
   return rows;
 }
@@ -18951,7 +19271,7 @@ function inspectorSectionFindings(sectionId, ir) {
 
   if (sectionId === 'sec-c') {
     const table = fieldValues.c_iqcTable || {};
-    const required = iqcZones.filter(z => !z.header && !z.editable);
+    const required = iqcZonesList().filter(z => !z.header && !z.editable);
     const missing = required.filter(z => !table[z.id] || !String(table[z.id].result || '').trim());
     if (missing.length) {
       add('R-05b', 'block',
@@ -18962,14 +19282,15 @@ function inspectorSectionFindings(sectionId, ir) {
 
   if (sectionId === 'sec-cost') {
     const rows = collectCostRowsRaw();
-    const half = rows.filter(r => !String(r.particular || '').trim() ||
+    const hasItem = r => !!String(r.itemId || '').trim() || !!String(r.itemName || '').trim();
+    const half = rows.filter(r => !hasItem(r) ||
                                   !String(r.qty || '').trim() || !String(r.rate || '').trim());
     if (half.length) {
       add('R-05c', 'block',
-        'Every repair row needs a part, a quantity and a rate. ' + half.length +
+        'Every repair row needs an item (Item ID or Item Name), a quantity and a rate. ' + half.length +
         ' row(s) are incomplete.', 'd_repairTable');
     }
-    const zero = rows.filter(r => String(r.particular || '').trim() &&
+    const zero = rows.filter(r => hasItem(r) &&
       (Number(r.qty) <= 0 || Number(r.rate) <= 0));
     if (zero.length) add('R-104', 'fir', 'A repair row has a zero quantity or rate.', 'd_repairTable');
   }
@@ -20095,8 +20416,15 @@ const EXPORT_TABLES = {
     rows: v => Object.keys(v || {}).map(k => [(v[k] || {}).name || k, (v[k] || {}).result || '', (v[k] || {}).remark || '']),
   },
   costTable: {
-    columns: ['Item description', 'Qty', 'Unit cost', 'Total cost', 'Remark'],
-    rows: v => (Array.isArray(v) ? v : []).map(r => [(r || {}).particular || '', (r || {}).qty || '', (r || {}).rate || '', (r || {}).cost || '', (r || {}).remark || '']),
+    columns: ['Item ID', 'Item Name', 'Qty', 'Unit cost', 'Total cost', 'Remark'],
+    rows: v => (Array.isArray(v) ? v : []).map(r => [
+      (r || {}).itemId || '',
+      (r || {}).itemName || (r || {}).particular || '',
+      (r || {}).qty || '',
+      (r || {}).rate || '',
+      (r || {}).cost || '',
+      (r || {}).remark || '',
+    ]),
   },
   dispatchChecklist: {
     columns: ['Particular', 'Status'],

@@ -1025,8 +1025,8 @@ section as a real PDF file; the second hands it to the device share sheet. See
 `docs/03` → *Per-section export* for what goes into the document.
 
 ```css
-.sec-export-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
-.sec-export-row .btn { flex: 0 1 auto; }
+.sec-export-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: 0.6rem; }
+.sec-export-row .btn { flex: 0 0 auto; width: auto; padding: 0 0.7rem; font-size: var(--text-sm); }
 ```
 
 Both buttons also carry `.sec-export-btn`, which is **not** cosmetic: a view-only

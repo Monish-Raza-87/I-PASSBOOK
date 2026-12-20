@@ -221,16 +221,18 @@ r.ok('an IQC row with no name falls back to its zone id', (() => {
   const t = T.sectionPdfModel('sec-c', { c_iqcTable: { z1: { result: 'Pass' } } }, null).blocks.find(b => b.kind === 'table');
   return !!t && t.rows[0][0] === 'z1' && t.rows[0][1] === 'Pass';
 })(), T.sectionPdfModel('sec-c', { c_iqcTable: { z1: { result: 'Pass' } } }, null).blocks.filter(b => b.kind === 'table'));
-r.ok('the cost table renders its five columns in order', (() => {
-  // ⚠ Costing is its own section since 2026-10-13; `d_repairTable` resolves to
-  // `sec-cost` through the registry, and asking `sec-d` for it now returns no table
-  // at all rather than an empty one.
+r.ok('the cost table renders Item ID and Item Name columns in order', (() => {
+  // Costing is its own section since 2026-10-13; d_repairTable resolves to
+  // sec-cost through the registry. New saved rows carry itemId/itemName.
+  const m = T.sectionPdfModel('sec-cost', { d_repairTable: [{ itemId: 'VT-001', itemName: 'Vector 001', qty: '2', rate: '100', cost: '200', remark: 'r' }] }, null);
+  const t = m.blocks.find(b => b.kind === 'table');
+  return t.columns.join('|') === 'Item ID|Item Name|Qty|Unit cost|Total cost|Remark' &&
+    t.rows[0].join('|') === 'VT-001|Vector 001|2|100|200|r';
+})(), (T.sectionPdfModel('sec-cost', { d_repairTable: [{ itemId: 'VT-001', itemName: 'Vector 001' }] }, null).blocks.find(b => b.kind === 'table') || {}).rows);
+r.ok('a legacy saved row with only particular still renders in Item Name', (() => {
   const m = T.sectionPdfModel('sec-cost', { d_repairTable: [{ particular: 'Motor', qty: '2', rate: '100', cost: '200', remark: 'r' }] }, null);
   const t = m.blocks.find(b => b.kind === 'table');
-  // The headings are the words the owner asked for — "Particular" and "Rate" were
-  // the old table's vocabulary and read as jargon next to a cost and a remark. The
-  // stored KEYS are untouched, so every existing IR's rows still render.
-  return t.columns.join('|') === 'Item description|Qty|Unit cost|Total cost|Remark' && t.rows[0].join('|') === 'Motor|2|100|200|r';
+  return t.rows[0].join('|') === '|Motor|2|100|200|r';
 })(), (T.sectionPdfModel('sec-cost', { d_repairTable: [{ particular: 'Motor' }] }, null).blocks.find(b => b.kind === 'table') || {}).rows);
 r.ok('the dispatch checklist renders particular -> status', (() => {
   const m = T.sectionPdfModel('sec-g', { h_dispatchChecklist: { 'Airframe': 'Packed' } }, null);
@@ -458,7 +460,7 @@ r.head('the awkward content a real section holds does not break the writer');
   r.ok('a long paragraph still produces a PDF', isPdf(outPara), typeof outPara === 'string' ? outPara : outPara && outPara.length);
 
   const nasty = T.sectionPdfModel('sec-cost', {
-    d_repairTable: Array.from({ length: 90 }, (_, i) => ({ particular: 'Item ' + i, qty: '1', rate: '10', cost: '10', remark: 'ok' })),
+    d_repairTable: Array.from({ length: 90 }, (_, i) => ({ itemId: 'SKU-' + i, itemName: 'Item ' + i, qty: '1', rate: '10', cost: '10', remark: 'ok' })),
   }, { irNumber: 'IR409', droneId: 'DRN-7' });
   let out = null;
   try { out = await TL.drawSectionPdf(nasty, { images: new Map(), attachments: [] }, SB); }

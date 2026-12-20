@@ -73,6 +73,7 @@ const SERVED = [
   'faq-content.js',
   'faq.html',
   'i18n.js',
+  'inventory-catalog.js',
   'index.html',
   'industrial.css',
   'inspector.html',

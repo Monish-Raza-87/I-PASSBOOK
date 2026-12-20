@@ -605,7 +605,7 @@ The damage-report sub-section from the sheet is deferred (later development).
 | `d_warrantyQualified` | Is This Repair Qualified For Cover Under Warranty? (Yes/No) | select | Options: _(blank)_, Yes, No. **Moved here from the costing half on 2026-10-13**; label matches the Format worksheet row exactly |
 
 ### Per-section export (Download / Download and share)
-Every section A–G ends with a `.sec-export-row` holding two buttons:
+Every section A–G ends with a `.sec-export-row` holding **two compact buttons side by side** (the `.btn` `width:100%` default is overridden with `width:auto; flex:0 0 auto` so each button is only as wide as its label):
 
 | Button | id | What it does |
 |---|---|---|
@@ -740,20 +740,26 @@ is closed, and **names the reason**. Triage remains the deliberate override.
 > uses a different control, say so and it changes.
 
 ### Cost estimate table (`costTable` type)
-A repeatable repair/replace estimate table mirroring the sheet's Part B layout.
-The **displayed** column names say what the numbers are; the **stored keys are
-unchanged**, so every IR saved before this rename keeps its data and nothing needs
-migrating.
+A repeatable repair/replace line-item table for D. Costing's Production step. The
+Item ID and Item Name boxes are both free text **and** type-ahead fields backed by
+the bundled Inventory item master (`inventory-catalog.js`, generated from the
+Inventory "Product Price and Inventory Report" — 2,410 SKUs, offline-safe because
+it is precached). Typing in either box suggests matching Inventory SKUs; choosing
+one fills both fields and pre-fills Unit cost when the report has a price. Unit
+cost stays editable (Inventory can change it), and a custom item that has no
+Inventory match can simply be typed, with its cost entered manually. Cost is
+therefore pre-filled for the Production line item but never blocks a custom part.
 
 | Column (displayed) | Stored key | Behaviour |
 |---|---|---|
-| `#` | — | Read-only serial number (auto, re-numbered on row delete) |
-| Item description | `particular` | Free text — the part / labour item |
+| `#` | - | Read-only serial number (auto, re-numbered on row delete) |
+| Item ID | `itemId` | Type-ahead / free text — Inventory SKU or custom ID |
+| Item Name | `itemName` | Type-ahead / free text — Inventory item name or custom description |
 | Qty | `qty` | Number (≥0) |
-| Unit cost | `rate` | Number (≥0) — per-unit cost |
+| Unit cost | `rate` | Number (≥0) — pre-filled from Inventory when available; editable |
 | Total cost | `cost` | **Auto** = Qty × Unit cost (read-only, recomputed on input) |
-| Remark | `remark` | Free text — what the earlier sheet called "Rate"/"Cost" is now named in full, and "Remark" is kept |
-| ✕ | — | Remove row |
+| Remark | `remark` | Free text |
+| ✕ | - | Remove row |
 
 A **Total Repair Cost: ₹…** line sums Total cost across all rows live, and is a
 real row **inside** the grid so it aligns under the Total cost column rather than
@@ -765,11 +771,12 @@ read-only with its own label, and Remove row sits at the bottom of the row it
 removes. The desktop header row is hidden below 640px — safe precisely because
 every field then carries its own label, and the total line keeps its wording.
 
-**Saved value** is an array `[{ particular, qty, rate, cost, remark }, ...]`;
-completely blank rows are dropped on save. On load, saved rows are rebuilt (Total
-cost re-computed); an empty saved value re-seeds 3 blank rows so the operator
-always has inputs ready. The PDF/CSV export uses the same displayed names —
-`EXPORT_TABLES.costTable`.
+**Saved value** is an array `[{ itemId, itemName, qty, rate, cost, remark }, ...]`;
+completely blank rows are dropped on save. Old rows that only have `particular`
+(the retired "Item description" field) still render in **Item Name** and export
+under that column, so no saved record needs migrating. On load, saved rows are
+rebuilt (Total cost re-computed); an empty saved value re-seeds 3 blank rows. The
+PDF/CSV export uses the same displayed names — `EXPORT_TABLES.costTable`.
 
 ---
 

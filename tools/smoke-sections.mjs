@@ -65,6 +65,27 @@ r.ok('the short names are the ones the owner reads',
   T.SECTION_SHORT['sec-g'] === 'PDI Report/Dispatch Record',
   [T.SECTION_SHORT['sec-f'], T.SECTION_SHORT['sec-g']]);
 
+// D. Costing carries the chronological Production -> Inventory -> BD handoff
+// INSIDE the same section; no new section id was added.
+r.head('Section D - Costing is arranged chronologically inside the one section');
+{
+  const cf = T.SECTIONS['sec-cost'].fields;
+  const ids = cf.map(f => f.id);
+  r.ok('...Production line items, then Inventory costing PDF, then BD quotation PDF, then go-ahead',
+    ids.join(',') === 'd_step_production,d_repairTable,d_leadTime,d_step_inventory,d_inventoryCosting,d_step_bd,d_bdQuotation,d_goAhead',
+    ids);
+  r.ok('...existing d_ fields keep their ids, so history and comments stay attached',
+    ids.includes('d_repairTable') && ids.includes('d_leadTime') && ids.includes('d_goAhead'));
+  r.ok('...Inventory costing and BD quotation are upload slots accepting PDFs/images',
+    cf.find(f => f.id === 'd_inventoryCosting').type === 'imageEvidence' &&
+    cf.find(f => f.id === 'd_bdQuotation').type === 'imageEvidence');
+  r.ok('...the step headings are dividers (display only, never stored values)',
+    ['d_step_production', 'd_step_inventory', 'd_step_bd']
+      .every(id => cf.find(f => f.id === id).type === 'divider'));
+  r.ok('...no new section was created for the commercial handoff',
+    T.SECTION_IDS.length === 7);
+}
+
 // The titles must keep the `Section X — ` prefix: app.js strips it with
 // title.replace(/^Section [A-Z] — /, '') for the comment modal's label, and a
 // missing prefix silently returns the WHOLE title as the label.

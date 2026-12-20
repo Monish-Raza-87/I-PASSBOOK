@@ -703,8 +703,13 @@ is closed, and **names the reason**. Triage remains the deliberate override.
 
 | Field ID | Label | Type | Notes |
 |---|---|---|---|
+| `d_step_production` | 1. Production - repair / replace line items | divider | Chronological step heading; not stored |
 | `d_repairTable` | Particulars For Repair / Replace | costTable | See the `costTable` type below |
-| `d_leadTime` | Estimated Lead Time | text | e.g. "7–10 working days" |
+| `d_leadTime` | Estimated Lead Time | text | e.g. "7-10 working days" |
+| `d_step_inventory` | 2. Inventory - costing | divider | Chronological step heading; not stored |
+| `d_inventoryCosting` | Inventory costing (upload PDF) | imageEvidence | Multiple PDFs allowed, one per cost sheet / version; captions can name the version |
+| `d_step_bd` | 3. BD - quotation | divider | Chronological step heading; not stored |
+| `d_bdQuotation` | BD quotation (upload PDF) | imageEvidence | Multiple PDFs allowed, one per revision / negotiation round |
 | `d_goAhead` | Received Go Ahead By The Customer? | select | Options: _(blank)_, Yes, No. Customer approval of the estimate (Format tab row 55) |
 
 > **The field ids deliberately keep their `d_` prefix.** A field id is what the stored

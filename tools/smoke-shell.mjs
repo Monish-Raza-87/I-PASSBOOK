@@ -155,6 +155,76 @@ ok('the inside-app hybrid theme is scoped to body.app-mode and toggled by the sh
   /body\.app-mode #sidebar/.test(landingAppCss) &&
   /body\.app-mode #workspace > header/.test(landingAppCss));
 
+
+// The Hybrid theme remaps the workspace to cool neutrals and cool dark. Warning
+// and paused states must follow it: the old warm Frappe amber tokens (#452608
+// background / #f4c25f text in dark) read as brown-with-yellow leftovers. These
+// blocks pin the replacement tokens, their contrast, and the computed aliases
+// (status aliases live on :root, so body.app-mode must restate them to move).
+const appThemeBlock = (selector) => {
+  const i = landingAppCss.indexOf(selector);
+  if (i < 0) return null;
+  const open = landingAppCss.indexOf('{', i);
+  const close = landingAppCss.indexOf('}', open);
+  const out = {};
+  for (const m of landingAppCss.slice(open + 1, close).matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+    out[m[1]] = m[2].trim();
+  }
+  return out;
+};
+const lightApp = appThemeBlock('html:not([data-theme="cream"]):not([data-theme="dark"]) body.app-mode');
+const darkApp  = appThemeBlock('html[data-theme="dark"] body.app-mode');
+const parseHex = (v) => {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((v || '').trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].split('').map(c => c + c).join('') : m[1];
+  return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+};
+const relLum = (rgb) => rgb.map(v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); })
+  .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+const contrastOf = (a, b) => {
+  const [x, y] = [relLum(parseHex(a)), relLum(parseHex(b))].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+ok('the hybrid light workspace restates warning tokens as brand-yellow wash + cool ink',
+  !!lightApp && lightApp['--surface-amber-2'] === '#fff4cc' &&
+  lightApp['--ink-amber-8'] === '#111820' && lightApp['--ink-amber-7'] === '#111820',
+  lightApp && { bg: lightApp['--surface-amber-2'], ink: lightApp['--ink-amber-8'] });
+ok('the hybrid dark workspace restates warning tokens as cool slate + brand yellow, not warm amber',
+  !!darkApp && darkApp['--surface-amber-2'] === '#151d26' && darkApp['--surface-amber-1'] === '#10161d' &&
+  darkApp['--ink-amber-8'] === '#ffd75c' && darkApp['--ink-amber-7'] === '#ffd75c' &&
+  parseHex(darkApp['--surface-amber-2'])[2] > parseHex(darkApp['--surface-amber-2'])[0],
+  darkApp && { bg: darkApp['--surface-amber-2'], ink: darkApp['--ink-amber-8'] });
+ok('warning text clears AA in both hybrids, on the banner, hover and inspector surfaces',
+  !!lightApp && !!darkApp &&
+  contrastOf(lightApp['--ink-amber-8'], lightApp['--surface-amber-2']) >= 7 &&
+  contrastOf(lightApp['--ink-amber-8'], lightApp['--surface-amber-3']) >= 7 &&
+  contrastOf(lightApp['--ink-amber-7'], lightApp['--surface-amber-1']) >= 7 &&
+  contrastOf(darkApp['--ink-amber-8'], darkApp['--surface-amber-2']) >= 7 &&
+  contrastOf(darkApp['--ink-amber-8'], darkApp['--surface-amber-3']) >= 7 &&
+  contrastOf(darkApp['--ink-amber-7'], darkApp['--surface-amber-1']) >= 7,
+  { lightBand: lightApp && contrastOf(lightApp['--ink-amber-8'], lightApp['--surface-amber-2']),
+    darkBand: darkApp && contrastOf(darkApp['--ink-amber-8'], darkApp['--surface-amber-2']) });
+ok('status aliases are restated on body.app-mode so paused/closed pills follow the cool overrides',
+  !!lightApp && !!darkApp &&
+  lightApp['--st-paused-bg'] === 'var(--surface-amber-2)' &&
+  lightApp['--st-paused-fg'] === 'var(--ink-amber-8)' &&
+  lightApp['--st-closed-bg'] === 'var(--surface-gray-2)' &&
+  darkApp['--st-paused-bg'] === 'var(--surface-amber-2)' &&
+  darkApp['--st-paused-fg'] === 'var(--ink-amber-8)' &&
+  darkApp['--st-closed-bg'] === 'var(--surface-gray-2)');
+const yellowLight = appThemeBlock('html[data-palette="yellow"]:not([data-theme="cream"]):not([data-theme="dark"]) body.app-mode');
+const yellowDark  = appThemeBlock('html[data-theme="dark"][data-palette="yellow"] body.app-mode');
+ok('the yellow palette soft wash follows the cool theme instead of the old warm #3a2e00 brown',
+  !!yellowLight && !!yellowDark &&
+  yellowLight['--accent-soft'] === 'rgba(255, 196, 0, .20)' &&
+  yellowDark['--accent-soft'] === 'rgba(233, 237, 242, .06)' &&
+  !/--accent-soft\s*:\s*#3a2e00/i.test(landingAppCss),
+  yellowDark && yellowDark['--accent-soft']);
+ok('the saving button uses brand yellow with dark ink in the cool hybrid',
+  /html:not\(\[data-theme="cream"\]\) body\.app-mode \.btn\.saving\s*\{[^}]*background:\s*#ffc400;[^}]*color:\s*#111111;/.test(landingAppCss) &&
+  contrastOf('#ffc400', '#111111') >= 7);
+
 head('new styles are token-only (no raw hex, no px font sizes)');
 const intakeCss = (viewsCss.match(/\/\* ── Client's original report[\s\S]*?(?=\n\/\* ──|\Z)/) || [''])[0];
 ok('intake styles present', intakeCss.includes('.intake-row'), intakeCss.slice(0, 120));
@@ -686,16 +756,11 @@ ok('dark mode draws EVERY in-app mark as a flat white silhouette',
 // yellow blue, which no contrast measurement can see.
 ok('and NOT a filter that begins with a bare invert(1), which would turn the brand yellow blue',
   !/\[data-theme="dark"\][^{]*\{[^}]*filter:\s*invert\(1\)/.test(baseFlat));
-// ⚠ THIS ASSERTION IS INVERTED, AND IT IS NOT A LOOSENING. The handoff screen used to be
-// the one screen that was dark whatever the theme was, so its mark took the dark-theme
-// silhouette treatment. It now stands on `--ind-ground` — the app's own ground, light in
-// light mode — where `brightness(0) invert(1)` renders the brand mark as a white blob on
-// a white page. So what is asserted is that the filter is GONE. "It is still there" is
-// exactly the failure the old form of this line could no longer see: it pinned the
-// treatment to a screen whose ground had moved out from under it. base.css carries the
-// whole argument above `#sso-wait`.
-ok('the sign-in handoff mark takes the dark-screen silhouette on the new cool dark wait screen',
-  /\.sso-wait-mark\s*\{[^}]*filter:\s*brightness\(0\)\s+invert\(1\)/.test(baseFlat),
+// The handoff screen keeps the cool dark launch ground, and its mark is the
+// silver-yellow brand asset in its own colours - no flat-white silhouette filter.
+ok('the sign-in handoff mark keeps the silver-yellow brand colours on the cool dark wait screen',
+  /<img class="sso-wait-mark" src="assets\/icon-mark-silver\.png"/.test(html) &&
+  !/\.sso-wait-mark\s*\{[^}]*filter:/.test(baseFlat),
   (baseCss.match(/\.sso-wait-mark\s*\{[^}]*\}/) || ['none'])[0]);
 
 const manifest = JSON.parse(read('../manifest.json'));

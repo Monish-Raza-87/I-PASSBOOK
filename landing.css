@@ -1183,6 +1183,39 @@ html:not([data-theme="cream"]):not([data-theme="dark"]) body.app-mode {
   --ind-rule: #d3dce5;
   --ind-muted: #566574;
   --ind-dim: #8a98a7;
+  /* Warning / paused states live on the brand-yellow wash with cool ink.
+     The old Frappe amber ramp resolved as warm cream + brown ink here; this is
+     the same yellow the rest of the cool-light workspace uses, with the wash as
+     a fill and ink as text (yellow is never body text on a light page). */
+  --surface-amber-1: #fffbe6;
+  --surface-amber-2: #fff4cc;
+  --surface-amber-3: #ffe9a6;
+  --surface-amber-7: #ffc400;
+  --ink-amber-7: #111820;
+  --ink-amber-8: #111820;
+  --outline-amber-2: rgba(255, 196, 0, .45);
+  --outline-amber-3: rgba(255, 196, 0, .62);
+  --outline-amber-4: rgba(255, 196, 0, .78);
+  /* Semantic aliases are computed on :root in tokens.css, so they do not follow
+     the body.app-mode token overrides above unless they are restated here. */
+  --st-open-bg: var(--surface-blue-2);
+  --st-open-fg: var(--ink-blue-8);
+  --st-open-bd: var(--outline-blue-1);
+  --st-paused-bg: var(--surface-amber-2);
+  --st-paused-fg: var(--ink-amber-8);
+  --st-paused-bd: var(--outline-amber-2);
+  --st-resolved-bg: var(--surface-green-2);
+  --st-resolved-fg: var(--ink-green-8);
+  --st-resolved-bd: var(--outline-green-2);
+  --st-closed-bg: var(--surface-gray-2);
+  --st-closed-fg: var(--ink-gray-7);
+  --st-closed-bd: var(--outline-gray-2);
+  --st-legacy-bg: var(--surface-violet-2);
+  --st-legacy-fg: var(--ink-violet-7);
+  --st-legacy-bd: var(--outline-violet-1);
+  --st-danger-bg: var(--surface-red-2);
+  --st-danger-fg: var(--ink-red-7);
+  --st-danger-bd: var(--outline-red-1);
   --radius-1: 2px;
   --radius-2: 3px;
   --radius-3: 4px;
@@ -1233,6 +1266,38 @@ html[data-theme="dark"] body.app-mode {
   --ind-rule: #1a2632;
   --ind-muted: #9aabbb;
   --ind-dim: #617386;
+  /* Warning / paused states on cool slate, never the old warm amber brown.
+     The surface is a neutral step of the cool dark workspace and the yellow is
+     carried by the text and hairlines, the same way the launch/update surfaces
+     use their accent: no yellow wash turning brown over a blue-black ground. */
+  --surface-amber-1: #10161d;
+  --surface-amber-2: #151d26;
+  --surface-amber-3: #1c2733;
+  --surface-amber-7: #ffc400;
+  --ink-amber-7: #ffd75c;
+  --ink-amber-8: #ffd75c;
+  --outline-amber-2: rgba(255, 196, 0, .32);
+  --outline-amber-3: rgba(255, 196, 0, .48);
+  --outline-amber-4: rgba(255, 196, 0, .62);
+  /* Restated here for the same computed-alias reason as the light block. */
+  --st-open-bg: var(--surface-blue-2);
+  --st-open-fg: var(--ink-blue-8);
+  --st-open-bd: var(--outline-blue-1);
+  --st-paused-bg: var(--surface-amber-2);
+  --st-paused-fg: var(--ink-amber-8);
+  --st-paused-bd: var(--outline-amber-2);
+  --st-resolved-bg: var(--surface-green-2);
+  --st-resolved-fg: var(--ink-green-8);
+  --st-resolved-bd: var(--outline-green-2);
+  --st-closed-bg: var(--surface-gray-2);
+  --st-closed-fg: var(--ink-gray-7);
+  --st-closed-bd: var(--outline-gray-2);
+  --st-legacy-bg: var(--surface-violet-2);
+  --st-legacy-fg: var(--ink-violet-7);
+  --st-legacy-bd: var(--outline-violet-1);
+  --st-danger-bg: var(--surface-red-2);
+  --st-danger-fg: var(--ink-red-7);
+  --st-danger-bd: var(--outline-red-1);
   --radius-1: 2px;
   --radius-2: 3px;
   --radius-3: 4px;
@@ -1241,6 +1306,35 @@ html[data-theme="dark"] body.app-mode {
   --radius-6: 8px;
   --radius-7: 10px;
   --radius-8: 12px;
+}
+
+/* The brand-yellow palette's soft wash is part of the same surface family. The
+   older #3a2e00 wash was a brown slab on the cool-dark workspace, and its
+   light counterpart a warm cream; both now follow the cool theme:
+     light  - translucent brand yellow on white (pale yellow, never brown);
+     dark   - cool neutral lift, with yellow kept to the rule/border/text role.
+   Scoped to the yellow palette so the other four accents keep their own wash. */
+html[data-palette="yellow"]:not([data-theme="cream"]):not([data-theme="dark"]) body.app-mode,
+html:not([data-palette]):not([data-theme="cream"]):not([data-theme="dark"]) body.app-mode {
+  --accent-soft: rgba(255, 196, 0, .20);
+  --accent-soft-line: rgba(255, 196, 0, .42);
+  --accent-tint: rgba(255, 196, 0, .07);
+  --accent-tint-strong: rgba(255, 196, 0, .13);
+}
+html[data-theme="dark"][data-palette="yellow"] body.app-mode,
+html[data-theme="dark"]:not([data-palette]) body.app-mode {
+  --accent-soft: rgba(233, 237, 242, .06);
+  --accent-soft-line: rgba(255, 196, 0, .30);
+  --accent-tint: rgba(233, 237, 242, .035);
+  --accent-tint-strong: rgba(233, 237, 242, .07);
+}
+
+/* A saving button is a transient busy state, not a warning: give it the brand
+   yellow fill with dark ink in both cool modes, so --surface-amber-7 never has
+   to guess an ink that works on yellow. */
+html:not([data-theme="cream"]) body.app-mode .btn.saving {
+  background: #ffc400;
+  color: #111111;
 }
 
 html:not([data-theme="cream"]) body.app-mode {

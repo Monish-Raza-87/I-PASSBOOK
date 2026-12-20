@@ -1607,31 +1607,21 @@ r.ok('the wait screen is hidden by default and shown by the attribute — the sp
 // correct one with proper background etc, it has unclear things in the logo." Both
 // halves of that were real, and both were caused by this one rule.
 //
-// ⚠ THE ARTWORK UNDER IT CHANGED ON 2026-10-10, and this block was left describing the
-// one it replaced — the 512x384 disc-and-wordmark lockup that was `assets/logo.png`.
-// The owner then asked for "our same logo everywhere, which is Option A", so the mark
-// here is the keyed MONOGRAM (assets/icon-mark.png, 512x563) on both screens. Both
-// halves of the rule survive the swap, but for a different reason each:
-// 1. `width: auto` off a height. The old artwork was landscape and a square box
-//    SQUASHED it sideways; the new one is PORTRAIT (563 wide against 512 tall) and the
-//    same square would stretch it the other way. The rule is a shape contract rather
-//    than a fix for one aspect ratio, which is why it is still asserted.
-// 2. THE INVERT IS GONE, AND IT IS WORTH SAYING WHY RATHER THAN JUST DELETING THE LINE.
-//    The mark was `brightness(0) invert(1)` — a flat white silhouette, correct on
-//    #0b0b0b, where a dark slate disc used to vanish and leave "a logo with holes in
-//    it". The wait screen no longer stands on #0b0b0b: it stands on `--ind-ground`, the
-//    app's own ground, because the sign-in screen it interrupts is now the film's light
-//    field and a black interstitial became the flash it was written to prevent. On a
-//    light ground that same filter is a white mark on a white page — so the filter goes
-//    with the ground it was written for, and what is asserted here is that it is GONE.
-//    (The two in-app marks keep it: see the assertion below.)
+// ? THE ARTWORK UNDER IT IS THE SILVER-YELLOW BRAND MARK (assets/icon-mark-silver.png),
+// shared with the sidebar. The earlier comments in this block described the keyed
+// monogram and the flat-white silhouette it took on the dark wait screen; the owner
+// asked for the silver-yellow mark on the wait screen too, so the filter is GONE.
+// 1. `width: auto` off a height. The artwork is tall, and a square box SQUASHED it;
+//    the rule is a shape contract rather than a fix for one aspect ratio.
+// 2. The mark keeps its own two-tone colours - no brightness(0) invert(1) filter.
 const waitMarkRule = (baseSrc.match(/\.sso-wait-mark \{[\s\S]*?\n\}/) || [''])[0];
-r.ok('the mark is drawn from a height with width:auto — a square box squashes the keyed monogram',
+r.ok('the mark is drawn from a height with width:auto - a square box squashes the artwork',
   /height: \d+px;/.test(waitMarkRule) && /width: auto;/.test(waitMarkRule), waitMarkRule);
 r.ok('...and no width: with a px value, which is the squash itself',
   !/width: \d+px;/.test(waitMarkRule));
-r.ok('...and it takes the flat-white dark-ground silhouette, because the wait screen now wears the cool dark launch theme',
-  /filter: brightness\(0\) invert\(1\);/.test(waitMarkRule), waitMarkRule);
+r.ok('...and it keeps the silver-yellow brand colours, with no flat-white silhouette filter',
+  /src="assets\/icon-mark-silver\.png"/.test(waitMarkup) &&
+  !/filter:/.test(waitMarkRule), waitMarkRule);
 // 3. REWRITTEN 2026-10-11, FROM TWO NAMED MARKS TO THREE. This pinned the literal
 //    two-selector list — `.brand-mark img` and `.landing-mark` — and the day a THIRD
 //    in-app mark arrived (`.ph-mark`, the big faded logo in the empty-detail panel) it

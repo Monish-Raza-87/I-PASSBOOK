@@ -1750,6 +1750,10 @@
        already inside the element, so this file failing to load leaves the app
        reading exactly as it does today rather than showing a screen of keys. -->
   <script src="i18n.js"></script>
+  <!-- Inventory item master for Section D Costing line-item suggestions.
+       A classic script before app.js, generated from the Inventory report; it
+       exposes window.INVENTORY_CATALOG and must be precached for offline use. -->
+  <script src="inventory-catalog.js"></script>
   <!-- The Help & FAQ, and the ONLY copy of it. A plain script for the same reason
        as the three above, and it must come before app.js, which renders #/faq from
        window.FAQ_CONTENT. It is not HTML in here: the same object is also read by

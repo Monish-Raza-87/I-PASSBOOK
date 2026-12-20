@@ -21,7 +21,7 @@
 // name from being filled with bodies the browser's HTTP cache had already gone
 // stale on. That combination — a new name AND fresh bodies inside it — is what
 // makes the app's "update available" check honest.
-const CACHE_NAME = 'ipassbook-v216';
+const CACHE_NAME = 'ipassbook-v217';
 
 // The landing film gets its OWN cache, and that is not tidiness: CACHE_NAME is
 // deleted on every activate, so a 12 MB product film stored in the shell would be
@@ -52,6 +52,7 @@ const SHELL = [
   './photo.js',       // the shared profile-photo editor; staff app and portal
   './chat.js',        // in-app Chat client (staging REST + SSE UI)
   './i18n.js',        // the English language layer; must be in place before app.js
+  './inventory-catalog.js', // inventory item master for Costing line-item suggestions
   './faq-content.js', // the Help & FAQ text; app.js renders #/faq from it on load
   './app.js',
   './manifest.json',

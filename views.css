@@ -903,8 +903,9 @@
 .cost-table-row,
 .cost-total {
   display: grid;
-  grid-template-columns: 40px 1fr 64px 84px 84px 1.1fr 30px;
-  gap: 8px;
+  /* # | Item ID | Item Name | Qty | Unit cost | Total cost | Remark | remove */
+  grid-template-columns: 32px 96px minmax(110px, 1.35fr) 48px 82px 88px minmax(92px, 1.1fr) 26px;
+  gap: 6px;
   align-items: center;
 }
 .cost-table-header,
@@ -986,15 +987,23 @@
   font-weight: var(--weight-semibold);
   color: var(--ink-gray-9);
 }
+.cost-table-row .cost-item-id { font-family: var(--font-mono); }
+.cost-table-hint {
+  margin: 0.45rem 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  color: var(--ink-gray-5);
+  white-space: normal;
+}
 .cost-total-label {
-  grid-column: 1 / 5;
+  grid-column: 1 / 6;
   text-align: right;
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   color: var(--ink-gray-6);
 }
 .cost-total-value {
-  grid-column: 5 / 7;
+  grid-column: 6 / 8;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -1162,10 +1171,19 @@
 .sec-export-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 0.45rem;
   margin-top: 0.6rem;
 }
-.sec-export-row .btn { flex: 0 1 auto; }
+/* Width:auto is load-bearing: .btn is width:100% by default, and with flex-basis
+   auto that made each export button claim a full row - one above the other, far
+   wider than its short label. The pair sits side by side at its content width. */
+.sec-export-row .btn {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0 0.7rem;
+  font-size: var(--text-sm);
+}
 
 /* ── Section close row ─────────────────────────────────────
    The one button left on a section, plus the auto-save indicator beside it. There

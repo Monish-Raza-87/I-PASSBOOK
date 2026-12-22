@@ -173,7 +173,7 @@ r.ok('a customer\'s own profile write takes the company from the session, never 
   /function saveCustomerProfile\(params, authEmail\) \{[\s\S]{0,400}customerCompany\(email\)/.test(code) &&
   !/function saveCustomerProfile[\s\S]{0,900}params\.company/.test(code));
 r.ok('...and it carries the desk\'s fleet across rather than replacing it',
-  /fleet:\s+prev\.fleet instanceof Array \? prev\.fleet : \[\]/.test(code));
+  /var merged = \{\};[\s\S]{0,700}merged\.fleet = prev\.fleet instanceof Array \? prev\.fleet : \[\]/.test(code));
 r.ok('a rating is refused on a ticket that is not Delivered',
   /function rateIR[\s\S]{0,1200}!== 'Delivered'/.test(code));
 r.ok('...and it is scoped to the customer\'s own ticket',
@@ -386,7 +386,7 @@ r.head('the new actions are dispatched');
 // `setCustomerCompany` pushed `deviceRevoke` past the old end), and 4200 → 5200 when
 // the `googleIdExchange` pre-auth entry was added. If a name reports absent again,
 // check this number before you go looking for a missing line.
-const dispatchers = [code.slice(doPostAt, doPostAt + 5200), code.slice(doGetAt, doGetAt + 5200)].join('\n');
+const dispatchers = [code.slice(doPostAt, doPostAt + 9000), code.slice(doGetAt, doGetAt + 9000)].join('\n');
 ['ping', 'sessionCheck', 'login', 'logout',
  'getMyAccess', 'getMyCustomer', 'listUsers', 'listTeam',
  'createUser', 'bulkCreateUsers', 'inviteCustomer', 'setCustomerCompany',
@@ -435,7 +435,7 @@ r.ok('"googleStart" is dispatched, and BEFORE the preAuth map',
   doGetBody.indexOf('googleStart') < doGetBody.indexOf('preAuth'),
   { at: doGetBody.indexOf('googleStart'), preAuth: doGetBody.indexOf('preAuth') });
 r.ok('...and it returns early rather than falling through to buildResponse',
-  /if \(action === 'googleStart'\) return doGoogleStart\(\);/.test(doGetBody),
+  /if \(action === 'googleStart'\) return doGoogleStart\(e\);/.test(doGetBody),
   (doGetBody.match(/[^\n]*googleStart[^\n]*/) || ['absent'])[0]);
 
 r.ok('an unknown action explains itself to a stale client',
@@ -578,13 +578,15 @@ r.ok('a sentinel write cannot carry a file upload into Drive',
 r.ok('the analyser config is on the allowlist at all — without it the admin save is rejected',
   /'__CONFIG__':\s*\[[^\]]*'analyser'/.test(code),
   (code.match(/'__CONFIG__':[^\n]*/) || [''])[0]);
-r.ok('...and it carries its OWN admin gate, rather than inheriting the sentinel openness',
-  /'analyser'[\s\S]{0,220}access\.role\s*!==\s*'admin'[\s\S]{0,80}Forbidden/.test(sv),
-  (sv.match(/[^\n]*analyser[^\n]*/) || [''])[0]);
-r.ok('...and the gate is on the analyser key specifically, not on __CONFIG__ as a whole — '
-  + 'the dropdowns and the team directory must stay writable as they were',
-  /String\(irNumber\)\s*===\s*'__CONFIG__'\s*&&\s*String\(sectionId\)\s*===\s*'analyser'/.test(sv),
-  (sv.match(/String\(sectionId\)[^\n]*/) || [''])[0]);
+const gateAt = sv.indexOf("String(irNumber) === '__CONFIG__' && access.role !== 'admin'");
+const sentinelGate = gateAt >= 0 ? sv.slice(gateAt, gateAt + 260) : '';
+r.ok('...and EVERY __CONFIG__ write carries its OWN admin gate, rather than inheriting the sentinel openness',
+  /access\.role !== 'admin'/.test(sentinelGate) && /Forbidden/.test(sentinelGate),
+  sentinelGate.slice(0, 200));
+r.ok('...on all of __CONFIG__ (analyser, theme, dropdowns and team directory included)',
+  /String\(irNumber\) === '__CONFIG__' && access\.role !== 'admin'/.test(sv) &&
+  !/sectionId[^\n]*analyser/.test(sentinelGate),
+  sentinelGate.slice(0, 260));
 // An IR number becomes a Drive FOLDER and FILE name. Asserted after the ACL and
 // before any folder or file work, so `../../etc` cannot escape its namespace.
 r.ok('a real IR number is shape-checked before it reaches the filesystem',
@@ -713,8 +715,11 @@ r.ok('...and checks BEFORE it sends, not after',
 r.ok('...and tells the sender the notification did not go, instead of failing silently',
   /status:\s*'error'/.test(snd) && /Daily notification limit/.test(snd));
 
-const mq = fnBody('mailQuotaOk');
-r.ok('mailQuotaOk reads MAIL_DAILY_CAP', /MAIL_DAILY_CAP/.test(mq), mq.slice(0, 200));
+const mq = fnBody('mailQuotaOkLocked');
+r.ok('the daily counter runs under a lock (read-check-increment is atomic)',
+  /withRowLock\(/.test(fnBody('mailQuotaOk')) && /mailQuotaOkLocked\(/.test(fnBody('mailQuotaOk')) &&
+  /mailQuotaOkLocked\('nudge'\)/.test(fnBody('sendPostmaster')));
+r.ok('mailQuotaOkLocked reads MAIL_DAILY_CAP', /MAIL_DAILY_CAP/.test(mq), mq.slice(0, 200));
 r.ok('mailQuotaOk counts per day', /Utilities\.formatDate/.test(mq));
 r.ok('the nudge path stops short of the ceiling, so a busy comment day cannot starve resets',
   /MAIL_AUTH_RESERVE/.test(mq), (mq.match(/var ceiling[^\n]*/) || [''])[0]);
@@ -860,11 +865,14 @@ r.ok('...and verifyAuthCode is the ONLY caller, from inside its own lock',
   (code.match(/redeemCodeIn\(/g) || []).length === 2 &&
   /redeemCodeIn\(entries, email, purpose, code, consume\)/.test(fnBody('verifyAuthCode')));
 r.ok('it caps guessing', /CODE_MAX_ATTEMPTS/.test(rci), (rci.match(/[^\n]*CODE_MAX_ATTEMPTS[^\n]*/) || [''])[0]);
-r.ok('it burns the code on the last wrong guess',
-  /found\.used = true[\s\S]{0,400}Too many wrong codes/.test(rci),
-  (rci.match(/[^\n]*Too many wrong codes[^\n]*/) || [''])[0]);
-r.ok('it rejects an expired code', /found\.used = true[\s\S]{0,200}That code expired/.test(rci));
-r.ok('it says how many attempts are left', /attempt\(s\) left/.test(rci));
+r.ok('it cools a live code down after the last wrong guess instead of permanently burning it',
+  /CODE_MAX_ATTEMPTS[\s\S]{0,260}locked\.lockedUntil|CODE_MAX_ATTEMPTS[\s\S]{0,260}lockedUntil/.test(rci) &&
+  !/Too many wrong codes/.test(rci),
+  (rci.match(/[^\n]*lockedUntil[^\n]*/) || [''])[0]);
+r.ok('it refuses an expired code and marks it used',
+  /found\.used = true[\s\S]{0,220}not valid or has expired/.test(rci) || /if \(!expires \|\| expires\.getTime\(\) < now\) \{\s*found\.used = true;/.test(rci));
+r.ok('it gives one uniform refusal instead of leaking how many attempts are left',
+  /not valid or has expired/.test(rci) && !/attempt\(s\) left/.test(rci));
 // THE feature: a sign-in code survives its own use so one code covers the day.
 r.ok('consume is the caller\'s choice — a sign-in code is NOT spent by signing in',
   /if \(consume\) found\.used = true/.test(rci) &&
@@ -1253,7 +1261,8 @@ r.ok('setByIdFolder exists and is NOT routed',
   (code.match(/[^\n]*setByIdFolder[^\n]*/g) || []).slice(0, 3));
 r.ok('it stores the folder id in a Script Property, never in the source',
   /setProperty\(BY_ID_FOLDER_PROPERTY/.test(fnBody('setByIdFolder')) &&
-  !/1yN_2TIv2mRozgbvzLh2ziRK7KsElOBTC/.test(code),
+  !/getFolderById\(\s*['"][A-Za-z0-9_-]{20,}['"]/.test(fnBody('byIdFolderId')) &&
+  !/setProperty\(BY_ID_FOLDER_PROPERTY\s*,\s*['"][A-Za-z0-9_-]{20,}['"]/.test(code),
   (code.match(/[^\n]*BY_ID_FOLDER_PROPERTY[^\n]*/g) || []).slice(0, 3));
 r.ok('getPassbook carries folderUrl for staff and strips it for a customer',
   /folderUrl/.test(fnBody('getPassbook')) &&
@@ -1885,7 +1894,8 @@ r.ok('the seed derives its names from the live sheet, and hard-codes none',
 // a later refactor is the failure this test exists to catch, and an aggregate check
 // would still pass with one missing.
 const NO_ACL = ['saveSection', 'sendNudgeEmail', 'getAuditLog', 'listLegacyIRs', 'getLegacyIR',
-                'listIREvidenceFiles', 'listIRFoldersWithLogs', 'getIREvidenceFile', 'getIREvidenceChunk'];
+                'listIREvidenceFiles', 'listIRFoldersWithLogs', 'getIREvidenceFile', 'getIREvidenceChunk',
+                'reportInspectorAlert'];
 NO_ACL.forEach(fn => {
   r.ok(fn + ' refuses a customer outright',
     /refuseCustomer\(/.test(fnBody(fn)),
@@ -1900,7 +1910,7 @@ r.ok('the refusal is by role, and it throws rather than returning a soft envelop
 // The list above has to stay exhaustive. If a new no-ACL endpoint appears and is not
 // named here, nothing fails — so the count of call sites is pinned and a sixth one
 // forces this test to be looked at rather than silently skipped.
-r.ok('every refuseCustomer call site is one of the nine named above, and there are exactly nine',
+r.ok('every refuseCustomer call site is one of the named staff-only endpoints, and the count matches',
   (code.match(/refuseCustomer\(/g) || []).length === NO_ACL.length + 1,
   'call sites (incl. the definition): ' + (code.match(/refuseCustomer\(/g) || []).length);
 
@@ -2115,7 +2125,8 @@ r.head('the audit subject is the TICKET, not the store name');
 // sheet version it was written all along, merely unreachable, because the reader
 // matched rows by one column and a workflow row carried `__IRS__` in it.
 const asf = fnBody('auditSubjectFor');
-r.ok('a __IRS__ subject resolves to the real IR', /'__IRS__'\) return String\(sectionId\)/.test(asf),
+r.ok('a __IRS__ subject resolves to the real IR, and only an IR-number shape',
+  /'__IRS__'\) \{[\s\S]{0,180}?return irKey/.test(asf) && /IR\\d\{1,6\}/.test(asf),
   (asf.match(/[^\n]*__IRS__[^\n]*/) || [''])[0]);
 r.ok('another sentinel goes to a file named for the store, with __ stripped',
   /replace\(\/__\/g, ''\)/.test(asf), (asf.match(/[^\n]*replace[^\n]*/) || [''])[0]);
@@ -2551,8 +2562,8 @@ const mintDeviceAt = duBody.indexOf('mintSession(');
 r.ok('deviceUnlock verifies the token INSIDE one lock — check, stamp, write together',
   duBody.indexOf('withRowLockOrThrow') < duBody.indexOf('lastUnlockAt'),
   duBody.slice(duBody.indexOf('withRowLockOrThrow'), duBody.indexOf('withRowLockOrThrow') + 200));
-r.ok('a failed unlock counts against the limiter', /recordFailedLogin\(email\)/.test(duBody));
-r.ok('the limiter check comes before the token read', duBody.indexOf('lockoutRemaining') < duBody.indexOf('withRowLockOrThrow'));
+r.ok('a failed unlock does NOT charge the email limiter (a 128-bit token needs no lockout, and charging it let anyone lock a victim out)',
+  !/recordFailedLogin|lockoutRemaining/.test(duBody));
 r.ok('unlock refuses a token that belongs to another email or is revoked',
   /rec\.revokedAt \|\| usersKey\(rec\.email\) !== email/.test(duBody),
   (duBody.match(/[^\n]*rec\.revokedAt[^\n]*/) || ['absent'])[0]);
@@ -2592,19 +2603,21 @@ r.ok('...but a browser sign-in leaves an installed-app token alive',
 r.ok('...and a persistent app token stores its 100-year lifetime',
   /persistent: persistent/.test(msBody) && /SESSION_HOURS_MOBILE/.test(msBody));
 
-// Every door forwards the flag, so the code sign-in, a phone quick-unlock and
-// the Google doors all mint the same long-lived app session.
-r.head('every door forwards the mobile-persistent flag');
-r.ok('the code sign-in forwards it into passwordlessLogin',
-  /passwordlessLogin\([^)]*params\.persistent\)/.test(fnBody('doLoginPassword')));
-r.ok('device unlock forwards it',
+// Only the enrolled-device quick unlock (a server-verified device token) may mint
+// the long-lived app session; the browser code/Google doors ignore the client flag.
+// (The sign-in audit line is ~100 lines further down.)
+r.head('the mobile-persistent flag is honoured only by the verified device unlock');
+r.ok('device unlock forwards it (its device token is the server-side enrolment)',
   /mintSession\(email, params\.persistent\)/.test(fnBody('doDeviceUnlock')));
-r.ok('passwordlessLogin takes and forwards it',
+r.ok('passwordlessLogin ignores any client persistent flag and mints a normal session',
   /function passwordlessLogin\(email, suppliedCode, device, version, wantResend, persistent\)/.test(src) &&
-  /mintSession\(email, persistent\)/.test(fnBody('passwordlessLogin')));
-r.ok('the Google exchange forwards it into mintGoogleSession',
-  /function mintGoogleSession\(email, device, version, persistent\)/.test(src) &&
-  /mintGoogleSession\(res\.email, params\.device, params\.version, params\.persistent\)/.test(fnBody('doGoogleExchange')));
+  /mintSession\(email, false\)/.test(fnBody('passwordlessLogin')) &&
+  !/mintSession\(email, persistent\)/.test(fnBody('passwordlessLogin')));
+r.ok('the Google minters ignore any client persistent flag too',
+  /function mintGoogleSession\(email, device, version\)/.test(src) &&
+  /mintSession\(email, false\)/.test(fnBody('mintGoogleSession')) &&
+  /mintGoogleSession\(res\.email, params\.device, params\.version\)/.test(fnBody('doGoogleExchange')) &&
+  /mintGoogleSession\(c\.email, params\.device, params\.version\)/.test(fnBody('doGoogleIdExchange')));
 r.ok('prune drops a revoked token after the 7-day tombstone window',
   /revoked && revoked\.getTime\(\) < cutoff/.test(fnBody('pruneSessionsIn')));
 r.ok('and there is still no lastSeenAt — the expiry stays absolute',
@@ -3104,12 +3117,12 @@ const gstart = fnBody('doGoogleStart');
 r.ok('it mints no session and writes no audit line of its own',
   !/\bmintSession\(/.test(gstart) && !/appendAuditLinesLocked/.test(gstart));
 r.ok('...and issuing the handoff is the only thing it does with an admitted address',
-  /issueHandoff\(c\.email\)/.test(gstart),
+  /issueHandoff\(c\.email, state\)/.test(gstart),
   (gstart.match(/[^\n]*issueHandoff[^\n]*/) || [''])[0]);
 r.ok('a refusal is reported as a refusal, never swallowed into a code',
   /if \(c\.error\) return handoffPage\(null, '', c\.error\.message\)/.test(gstart));
 r.ok('...and the admitted address is named ON THE PAGE, so the user sees which account before signing',
-  /handoffPage\(code, c\.email, ''\)/.test(gstart),
+  /handoffPage\(code, c\.email, '', state\)/.test(gstart),
   (gstart.match(/[^\n]*handoffPage\(code[^\n]*/) || [''])[0]);
 
 r.head('the handoff code is a 122-bit secret, and it travels in the URL FRAGMENT');
@@ -3246,12 +3259,12 @@ const gmint = fnBody('mintGoogleSession');
 // one mint — the same last-login stamp, the same `google sso · <device>` line, the
 // same payload — and half two calls it rather than repeating it.
 r.ok('the exchange mints through mintGoogleSession, not by hand',
-  /mintGoogleSession\(res\.email, params\.device, params\.version, params\.persistent\)/.test(gexch) && !/\bmintSession\(/.test(gexch),
+  /mintGoogleSession\(res\.email, params\.device, params\.version\)/.test(gexch) && !/\bmintSession\(/.test(gexch),
   (gexch.match(/[^\n]*mintGoogleSession[^\n]*/) || [''])[0]);
 r.ok('a bad code returns the refusal as-is, with no email attached to it',
   /if \(res\.error\) return res\.error;/.test(gexch) && /res\.email/.test(gexch));
 r.ok('the mint returns the same payload shape as the password door',
-  /\bmintSession\(email,\s*persistent\)/.test(gmint) &&
+  /\bmintSession\(email,\s*false\)/.test(gmint) &&
   /sessionToken: token/.test(gmint) && /access: getMyAccess\(email\)/.test(gmint),
   (gmint.match(/[^\n]*sessionToken[^\n]*/) || [''])[0]);
 // The stamp is now a shared helper rather than a copied block, which is a STRONGER
@@ -3281,8 +3294,8 @@ r.ok('...checking aud, issuer, verified email and expiry itself',
 r.ok('...then the SAME account ladder as the other Google door',
   /googleAccountFor\(v\.email\)/.test(gib) &&
   /return googleAccountFor\(googleCallerEmail\(\)\);/.test(fnBody('googleDoorCheck')));
-r.ok('...and the SAME mint, carrying the persistent app flag',
-  /mintGoogleSession\(c\.email, params\.device, params\.version, params\.persistent\)/.test(gib));
+r.ok('...and the SAME mint, without carrying any client persistent flag',
+  /mintGoogleSession\(c\.email, params\.device, params\.version\)/.test(gib));
 r.ok('the client ID is a CONFIG value, so verification can check the audience',
   /GOOGLE_CLIENT_ID:\s*'[^']*'/.test(src) &&
   /String\(info\.aud\) !== CONFIG\.GOOGLE_CLIENT_ID/.test(git));

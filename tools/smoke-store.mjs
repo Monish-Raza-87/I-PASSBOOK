@@ -720,7 +720,7 @@ r.ok('an older client that sends no kind gets the comment wording, not a crash',
 
 // ── 4c. Pre-release acknowledgements stay inside the three test mailboxes ─────
 // The owner is walking the live flow as a customer before release. Every
-// acknowledgement must stay between monishamarpatan@gmail.com (the customer To)
+// acknowledgement must stay between pre-release-customer@example.com (the customer To)
 // and whichever internal account is not sending. Flipping the switch must restore
 // the real CC map unchanged, so the test drives both states.
 r.head('pre-release acknowledgements stay inside the test mailboxes, and say so');
@@ -739,10 +739,10 @@ r.ok('an employee report is not widened to the team list in pre-release',
   ctx.irAcknowledgementCc(true, 'R&D Team'));
 
 mails.length = 0;
-ctx.sendIrAcknowledgement('monishamarpatan@gmail.com', {}, 'IR999', false, false, preCc);
+ctx.sendIrAcknowledgement('pre-release-customer@example.com', {}, 'IR999', false, false, preCc);
 const preMail = mails[0];
 r.ok('the customer is the To and the internal account is the only CC',
-  !!preMail && preMail.to === 'monishamarpatan@gmail.com' &&
+  !!preMail && preMail.to === 'pre-release-customer@example.com' &&
   preMail.options && preMail.options.cc === 'customer.relations@indrones.com', preMail);
 r.ok('the subject says PRE-RELEASE TEST',
   !!preMail && /PRE-RELEASE TEST EMAIL/.test(preMail.subject), preMail && preMail.subject);
@@ -758,7 +758,7 @@ ctx.PRE_RELEASE_ACK = false;
 const realCustomer = ctx.irAcknowledgementCc(false, '');
 const realRnd = ctx.irAcknowledgementCc(true, 'R&D Team');
 mails.length = 0;
-ctx.sendIrAcknowledgement('monishamarpatan@gmail.com', {}, 'IR999', false, false, realCustomer);
+ctx.sendIrAcknowledgement('pre-release-customer@example.com', {}, 'IR999', false, false, realCustomer);
 const realMail = mails[0];
 ctx.PRE_RELEASE_ACK = true;
 r.ok('flipping the switch restores the full base list and its team extra',
@@ -1244,6 +1244,7 @@ r.ok('a stale expect count refuses the delete rather than applying it',
 r.head('a store error must not look like a dead token — sessionCheck fails open');
 
 // A REAL, valid token first, so the only thing wrong when the probe runs is the store.
+ctx.createUserRow('angad.kumbhar@indrones.com', 'Angad', ADMIN);
 ctx._storeMemo = {};
 const liveToken = ctx.mintSession('angad.kumbhar@indrones.com');
 r.ok('the fresh token is valid while the store is healthy',
@@ -1337,7 +1338,7 @@ r.ok('nothing was written: the throw happens before the locked store write',
 let sentinelUpload = null;
 try {
   ctx.saveSection('__CONFIG__', 'iqc-config', { zones: [] },
-    [{ fieldId: 'x', name: 'a.txt', mimeType: 'text/plain', base64: 'AA' }], 'angad.kumbhar@indrones.com');
+    [{ fieldId: 'x', name: 'a.txt', mimeType: 'text/plain', base64: 'AA' }], ADMIN);
 } catch (e) { sentinelUpload = e.message; }
 r.ok('an app store carrying a file upload is refused', !!sentinelUpload && /cannot carry file uploads/.test(sentinelUpload),
   sentinelUpload);
@@ -1390,7 +1391,7 @@ reexec();
 const wrong = ctx.doLoginPassword({ email: OTPUSER, code: '000000' });
 r.ok('a wrong code is refused and mints no session',
   wrong.status === 'error' && !wrong.sessionToken, wrong);
-r.ok('and it counts the tries down', /attempt\(s\) left/.test(wrong.message), wrong.message);
+r.ok('and a wrong code gets the same uniform refusal (no attempt-count oracle)', /not valid or has expired/.test(wrong.message), wrong.message);
 
 // The right code mints a session — and survives its own use.
 reexec();
@@ -1438,15 +1439,20 @@ const step3 = ctx.doLoginPassword({ email: OTPUSER });
 r.ok('an expired code is not reused — a fresh one is issued and mailed',
   step3.otpRequired === true && step3.codeSent === true && mails.length === 1, step3.message);
 
-// Five wrong guesses burn it, shared across the day because the entry is.
+// Five wrong guesses cool the live code down for 15 minutes instead of burning it,
+// so an attacker cannot permanently kill a code the victim has received.
 reexec();
 let burn = null;
 for (let i = 0; i < 5; i++) burn = ctx.doLoginPassword({ email: OTPUSER, code: '000000' });
-r.ok('five wrong guesses burn the code', /Too many wrong codes/.test(burn.message), burn.message);
+r.ok('five wrong guesses get the uniform refusal and lock the code for a cooldown',
+  burn.status === 'error' && /not valid or has expired/.test(burn.message), burn.message);
+const cooled = liveLoginCode(OTPUSER);
+r.ok('the live code is kept for after the cooldown, not marked used',
+  !!cooled && cooled.used !== true && Number(cooled.lockedUntil) > Date.now(), cooled);
 reexec();
 const afterBurn = ctx.doLoginPassword({ email: OTPUSER, code: '000000' });
-r.ok('and afterwards there is no active code to guess at',
-  afterBurn.status === 'error' && /No sign-in code is active/.test(afterBurn.message), afterBurn.message);
+r.ok('further guesses during the cooldown get the same refusal',
+  afterBurn.status === 'error' && /not valid or has expired/.test(afterBurn.message), afterBurn.message);
 
 // A password field from an older client is ignored - there is no password login.
 reexec(); mails.length = 0;
@@ -2623,24 +2629,23 @@ const wrongTok = ctx.doDeviceUnlock({ deviceToken: 'eeeeeeeeeeeeeeeeeeeeeeeeeeee
                                       email: DEV, method: 'pattern' });
 r.ok('a WRONG token is refused uniformly — it cannot even be told apart from a wrong email',
   wrongTok.status === 'error' &&
-  /Unlock failed — sign in with your email and code\./.test(wrongTok.message), wrongTok.message);
+  /Unlock failed - sign in with your email and code\./.test(wrongTok.message), wrongTok.message);
 
-r.ok('each failure counts against the email limiter — five end in a lockout',
-  (function () { let locked = false;
-    for (let i = 0; i < 6 && !locked; i++) {
-      const res = ctx.doDeviceUnlock({ deviceToken: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', email: DEV, method: 'pattern' });
-      locked = /Too many wrong attempts/.test(res.message || '');
+// A failed device-token guess must not charge the shared email lockout: doing so
+// let anyone who knew an email lock that account out of every sign-in door.
+r.ok('repeated wrong tokens never lock the email out (no account-wide lockout abuse)',
+  (function () {
+    for (let i = 0; i < 6; i++) {
+      ctx.doDeviceUnlock({ deviceToken: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', email: DEV, method: 'pattern' });
     }
-    return locked || !!ctx.lockoutRemaining(DEV); })(),
-  ctx.lockoutRemaining(DEV));
-
-// The limiter's lockout then refuses the door outright, before the token is even read.
-r.ok('the lockout now refuses the unlock door outright',
-  /Too many wrong attempts/.test(ctx.doDeviceUnlock({ deviceToken: reg2nd.deviceToken, email: DEV, method: 'pattern' }).message || ''),
-  ctx.doDeviceUnlock({ deviceToken: reg2nd.deviceToken, email: DEV, method: 'pattern' }).message || '');
-
-// The limiter's lockout belongs to THIS next test, not to DEV's permanent state.
-ctx.clearFailedLogin(DEV);
+    return !ctx.lockoutRemaining(DEV);
+  })(), ctx.lockoutRemaining(DEV));
+r.ok('...and the legitimate enrolled device still unlocks after those failures',
+  (function () {
+    reexec();
+    const res = ctx.doDeviceUnlock({ deviceToken: reg2nd.deviceToken, email: DEV, method: 'pattern' });
+    return res.status === 'ok' && !!res.sessionToken;
+  })(), ctx.doDeviceUnlock({ deviceToken: reg2nd.deviceToken, email: DEV, method: 'pattern' }));
 reexec();
 
 r.ok('the correct token but a DISABLED account is refused — with a specific message, since the token verified',
@@ -2797,8 +2802,8 @@ const bRoot = ROOT.getFoldersByName(ctx.CONFIG.BACKUP_FOLDER_NAME).next();
 r.ok('a backup folder exists, BESIDE _store/ — not inside the folder it copies',
   !!bRoot && bRoot.parent === ROOT && bRoot.getName() !== ctx.CONFIG.STORE_FOLDER_NAME,
   bRoot && bRoot.getName());
-r.ok('...and it is the one folder that IS shared, so the owner can open it',
-  /LINK/.test(bRoot.sharing || ''), bRoot.sharing);
+r.ok('...and the backup folder stays PRIVATE, never link-shared to the domain',
+  /PRIVATE/.test(bRoot.sharing || '') && !/LINK|DOMAIN/.test(bRoot.sharing || ''), bRoot.sharing);
 
 const stamp = ctx.Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
 const day = bRoot.getFoldersByName(stamp).next();
@@ -2851,6 +2856,15 @@ r.ok('...and its counts add up to every store file that was copied',
     storeFiles: manifest.storeFiles });
 r.ok('the old backups/ snapshots are NOT copied into a backup of a backup',
   !raw.getFilesByName('backups.json').hasNext() && manifest.manifest.single.every(e => e.path.indexOf('backups/') !== 0));
+
+r.ok('...and authentication stores are excluded from the backup', (() => {
+  const all = drain(raw.getFiles()).map(f => f.getName());
+  const bundled = [].concat(...Object.values(manifest.manifest.bundled).map(b => b.paths));
+  const single = manifest.manifest.single.map(e => e.path);
+  const allPaths = all.concat(bundled, single);
+  return ['sessions.json', 'devices.json', 'codes.json', 'attempts.json']
+    .every(n => !allPaths.some(p => p === n || p.indexOf('stores/' + n) > -1 || p.endsWith('/' + n)));
+})(), { manifest: manifest.manifest });
 
 // The log line has to carry the number the bundling is ABOUT. It printed only the
 // store-file count, which grows with the company by design — so a working export and

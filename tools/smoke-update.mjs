@@ -508,7 +508,9 @@ r.head('the reported version rides the sign-in that is already happening');
 r.ok('the login payload carries the running build',
   /fd\.append\('version', APP_VERSION\)/.test(APP), (APP.match(/[^\n]*append\('version'[^\n]*/) || [''])[0]);
 r.ok('...and so do the Google door and the device unlock',
-  /postAuth\('googleExchange', \{ code, device: deviceLabel\(\), version: APP_VERSION \}\)/.test(APP) &&
+  /postAuth\('googleExchange', extra\)/.test(APP) &&
+  /extra\.state = state/.test(APP) &&
+  /const extra = \{ code, device: deviceLabel\(\), version: APP_VERSION \}/.test(APP) &&
   /postAuth\('deviceUnlock', \{[^}]*version: APP_VERSION \}\)/.test(APP));
 // deviceLabel()'s contract is "no version, no raw UA" and smoke-session pins it —
 // putting the version inside it would quietly widen what that log line means.

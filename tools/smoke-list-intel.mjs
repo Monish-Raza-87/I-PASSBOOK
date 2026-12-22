@@ -499,7 +499,9 @@ const FRESH_GRID = [
   ['Timestamp', 'IR Number', 'Mention the Drone Serial No (S250XX)', "Who's Reporting? (Name & Contact)"],
   ['2026-08-01', 'IR900', 'S25P901', 'Fresh Customer 9000000001'],
 ];
-const liveFetch = url => String(url).indexOf('action=listIRs') >= 0
+const liveFetch = (url, init) => (String(url).indexOf('action=listIRs') >= 0 ||
+  (init && init.body && typeof init.body.entries === 'function' &&
+   [...init.body.entries()].some(e => e[0] === 'action' && e[1] === 'listIRs')))
   ? Promise.resolve({
       ok: true,
       json: () => Promise.resolve({ status: 'ok', grid: FRESH_GRID }),
@@ -526,7 +528,9 @@ r.head('an EMPTY repository is a real answer, not an outage');
 // The old read only accepted a non-empty list, so a repository with no rows fell
 // through to the sample cards — five invented tickets shown to somebody whose
 // repository is genuinely empty, with the word "demo" too small to notice.
-const E = loadList(url => String(url).indexOf('action=listIRs') >= 0
+const E = loadList((url, init) => (/action=listIRs/.test(String(url)) ||
+  (init && init.body && typeof init.body.entries === 'function' &&
+   [...init.body.entries()].some(e => e[0] === 'action' && e[1] === 'listIRs')))
   ? Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', grid: [] }), text: () => Promise.resolve('') })
   : Promise.reject(new Error('backend not needed')));
 await E.T.fetchIRs();
@@ -540,7 +544,9 @@ r.head('the migration window: this frontend, the OLD backend, still shows a list
 // screen — which is why the old `records` shape is accepted too, and why that
 // tolerance needs its own test rather than being assumed from the happy path.
 const OLD_RECORDS = [{ irNumber: 'IR500', status: 'Open', customerName: 'Old Shape', issueDesc: 'legacy record' }];
-const F = loadList(url => String(url).indexOf('action=listIRs') >= 0
+const F = loadList((url, init) => (/action=listIRs/.test(String(url)) ||
+  (init && init.body && typeof init.body.entries === 'function' &&
+   [...init.body.entries()].some(e => e[0] === 'action' && e[1] === 'listIRs')))
   ? Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', records: OLD_RECORDS }), text: () => Promise.resolve('') })
   : Promise.reject(new Error('backend not needed')));
 await F.T.fetchIRs();

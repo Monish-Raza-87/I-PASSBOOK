@@ -1168,7 +1168,8 @@ r.ok('the frame is a fold, so it is created only when somebody asks for it',
   /class="evidence-pdf-frame"/.test(appSrc) &&
   /class="evidence-pdf-frame"[\s\S]{0,220}?loading="lazy"/.test(appSrc));
 r.ok('a not-yet-uploaded PDF uses its own blob URL instead of a Drive id',
-  /function evidencePdfPreviewUrl\(e\) \{[\s\S]{0,220}?if \(e\.url\) return e\.url;/.test(appSrc));
+  /function evidencePdfPreviewUrl\(e\) \{[\s\S]{0,320}?if \(e\.url\) return safeEvidenceUrl\(e\.url\);/.test(appSrc) &&
+  /function safeEvidenceUrl\(u\) \{[\s\S]{0,240}?return \/\^blob:\/i\.test\(s\) \? s : safeUrl\(s\);/.test(appSrc));
 r.ok('the frame has a bounded height, so one PDF cannot take the whole phone',
   /\.evidence-pdf-frame \{[^}]*height: 420px[^}]*max-height: 70vh/.test(viewsCode));
 
@@ -1410,13 +1411,20 @@ await G.T.submitGoogleSignIn();
 // that, so the choice has to be made before we leave. The door is what Google comes
 // back to, so the account picked is the one the door then names.
 r.ok('the click opens Google\'s account picker, carrying the door as the address to return to',
-  G.T.locationHref === 'https://accounts.google.com/AccountChooser?continue=' +
-    encodeURIComponent('https://sso.example.invalid/exec?action=googleStart'),
-  G.T.locationHref);
-r.ok('...and the door it returns to is the START action, so the round trip restarts rather than resuming',
   (() => {
-    const m = G.T.locationHref.match(/continue=([^&]*)/);
-    return !!m && decodeURIComponent(m[1]) === 'https://sso.example.invalid/exec?action=googleStart';
+    const u = new URL(G.T.locationHref);
+    if (u.origin + u.pathname !== 'https://accounts.google.com/AccountChooser') return false;
+    const door = u.searchParams.get('continue') || '';
+    const d = new URL(door);
+    return d.origin + d.pathname === 'https://sso.example.invalid/exec' &&
+           d.searchParams.get('action') === 'googleStart' &&
+           /^[0-9a-f]{32,}$/.test(d.searchParams.get('state') || '');
+  })(), G.T.locationHref);
+r.ok('...and the door it returns to is the START action, carrying a random state',
+  (() => {
+    const u = new URL(G.T.locationHref);
+    const m = (u.searchParams.get('continue') || '').match(/\?action=googleStart&state=([0-9a-f]{32,})$/);
+    return !!m;
   })(), G.T.locationHref);
 // This assertion used to be "reaches the network ZERO times", and the wake-up makes
 // that no longer the honest form of the claim. What it is really protecting is that
@@ -1432,8 +1440,8 @@ r.ok('...the single request it does make is the wake-up, and it carries no crede
   gPosts.map(p => ({ url: p.url, body: !!p.body })));
 // The return address is a server-side constant. A `?next=` here would make the app
 // hand an attacker the choice of where Google sends the browser back to.
-r.ok('the URL carries no return address — every part of it is built from SSO_URL alone',
-  /function googleStartUrl\(\) \{[\s\S]{0,400}?CONFIG\.SSO_URL \+ '\?action=googleStart'/.test(appCode) &&
+r.ok('the URL carries no return address - every part of it is built from SSO_URL alone (plus the random state)',
+  /function googleStartUrl\(\) \{[\s\S]{0,1400}?CONFIG\.SSO_URL \+ '\?action=googleStart&state=' \+ encodeURIComponent\(state\)/.test(appCode) &&
   !/location\.search|location\.hash/.test(
     (appCode.match(/function googleStartUrl\(\) \{[\s\S]*?\n\}/) || [''])[0]),
   (appCode.match(/function googleStartUrl\(\) \{[\s\S]*?\n\}/) || [''])[0].slice(0, 120));
@@ -1457,6 +1465,7 @@ r.head('a return from the door is exchanged once, at parse time, on the MAIN bac
 // itself is pinned by source further down; what this drives is the exchange.
 gPosts.length = 0;
 gReply = SESSION_REPLY;
+const RETURN_STATE = '00112233445566778899aabbccddeeff';
 const G2 = loadApp(`
   CONFIG, isHandoffReturn, finishHandoff, checkHandoff, ${NAV},
   armSsoSlowNote, endSsoWait, SSO_SLOW_MS,
@@ -1464,7 +1473,8 @@ const G2 = loadApp(`
   get _ssoSlowTimer() { return _ssoSlowTimer; },
   get currentUser() { return currentUser; },
 `, { capture: true, fetch: gFetch,
-     globals: { location: Object.assign({}, HASH_BASE, { hash: '#sso=' + HANDOFF_CODE }) } });
+     preload: `localStorage.setItem('pending_sso_state', ${JSON.stringify(RETURN_STATE)});`,
+     globals: { location: Object.assign({}, HASH_BASE, { hash: '#sso=' + HANDOFF_CODE + '&state=' + RETURN_STATE }) } });
 r.ok('the fragment is recognised as a handoff return',
   G2.T.isHandoffReturn() === true, G2.T.isHandoffReturn());
 // checkHandoff() reads the fragment and REPLACES the address bar in the same
@@ -1517,7 +1527,7 @@ r.ok('the spent fragment is wiped with replaceState, not by assigning the hash',
   /history\.replaceState\(/.test(handoffSeg) && !/location\.hash\s*=/.test(handoffSeg),
   handoffSeg.slice(0, 160));
 r.ok('...after the code has been read, so the wipe cannot race the read',
-  handoffSeg.indexOf('decodeURIComponent(h.slice(5))') < handoffSeg.indexOf('history.replaceState'));
+  handoffSeg.indexOf("h.slice(5)") < handoffSeg.indexOf('history.replaceState'));
 r.ok('the fragment is a transient namespace, not a route — it is consumed before routing',
   /if \(h\.indexOf\('#sso='\) === 0\)/.test(appCode) && /#ssoerr=/.test(appCode));
 
@@ -1690,12 +1700,14 @@ r.head('the handoff return is pinned to the pre-paint gate that raises the wait 
 // left for a pre-paint attribute to do. It is asserted ABSENT rather than merely
 // un-asserted, so it is not quietly reintroduced by someone copying the gate below.
 const gate = re => (indexSrc.match(re) || [''])[0];
-const waitGate = gate(/if \(\(location\.hash \|\| ''\)\.indexOf\('#sso='\) === 0\) \{\s*document\.documentElement\.setAttribute\('data-sso', 'wait'\)/);
+const waitGate = gate(/if \(\(location\.hash \|\| ''\)\.indexOf\('#sso='\) === 0\) \{[\s\S]{0,1400}?document\.documentElement\.setAttribute\('data-sso', 'wait'\)/);
 r.ok('index.html raises the wait screen on a code return, before paint',
-  /\(\s*location\.hash \|\| ''\)\.indexOf\('#sso='\)/.test(waitGate), waitGate);
-r.ok('...and only on a CODE return — a refusal has nothing to wait for',
+  /\(\s*location\.hash \|\| ''\)\.indexOf\('#sso='\)/.test(waitGate) &&
+  /state === expected/.test(waitGate), waitGate);
+r.ok('...and only on a CODE return whose state matches this browser - a refusal has nothing to wait for',
   waitGate !== '' &&
-  (indexSrc.match(/setAttribute\('data-sso', 'wait'\)/g) || []).length === 1);
+  (indexSrc.match(/setAttribute\('data-sso', 'wait'\)/g) || []).length === 1 &&
+  !/#ssoerr=/.test(waitGate));
 r.ok('...and no splash skip is left beside it, broad prefix and all',
   !/setAttribute\('data-splash'/.test(indexSrc) && !/html\[data-splash/.test(indexSrc));
 r.ok('app.js takes the same road at boot, for the loads pre-paint cannot cover',
@@ -1764,8 +1776,9 @@ r.ok('showApp does not — there is nothing pre-auth left to wait for once insid
 r.ok('the Google tap starts one BEFORE it navigates, which is the only call that can be cancelled',
   appCode.indexOf('warmBackend({ keepalive: true });') > appCode.indexOf('function submitGoogleSignIn()') &&
   appCode.indexOf('warmBackend({ keepalive: true });') < appCode.indexOf('location.href = googleStartUrl();'));
-r.ok('...and only that one asks to outlive the page',
-  (appCode.match(/keepalive: true/g) || []).length === 1 &&
+r.ok('...and that keepalive covers the sign-out logout too, so the reload cannot cancel revocation',
+  (appCode.match(/keepalive: true/g) || []).length === 2 &&
+  /_origFetch\(CONFIG\.GAS_URL, \{ method: 'POST', body: fd, keepalive: true \}\)/.test(fnBody('signOut')) &&
   /if \(opts && opts\.keepalive\) init\.keepalive = true;/.test(fnBody('warmBackend')));
 
 // The behaviour itself, not the source: run the real function against a transport
@@ -1998,8 +2011,8 @@ r.head('the Report tab can open the IR evidence folder');
 r.ok('the frontend keeps the staff-only URL from getPassbook',
   /currentIR\.folderUrl = data\.folderUrl/.test(appCode));
 r.ok('the Report head renders it as a link, not as a bare URL',
-  /const folderLink = folder/.test(appCode) &&
-  /Open IR folder/.test(appCode) && /href="\$\{escHtml\(folder\)\}"/.test(appCode));
+  /const folderUrl = safeUrl/.test(appCode) && /const folderLink = folderUrl/.test(appCode) &&
+  /Open IR folder/.test(appCode) && /href="\$\{escHtml\(folderUrl\)\}"/.test(appCode));
 r.ok('the grid blank area carries the faded brand mark',
   /grid-watermark/.test(appCode) &&
   /\.grid-watermark img/.test(viewsCode) &&

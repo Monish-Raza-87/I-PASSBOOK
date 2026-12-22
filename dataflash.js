@@ -309,6 +309,7 @@ globalThis.DataFlash = (function () {
   function createParser(sink) {
     /** @type {Map<number, {name:string, fields:Array, columns:Array, len:number, bad:string|null}>} */
     const fmts = new Map();
+    const fmtRevisions = new Map();
     const counts = new Map();
     const unknownTypes = new Set();
     let carry = new Uint8Array(0);
@@ -328,6 +329,12 @@ globalThis.DataFlash = (function () {
       const msgLen = bytes[p + 1];
       const name = readString(bytes, p + 2, 4);
       const format = readString(bytes, p + 6, 16);
+      // Redefinition is honoured (a log can restart / be concatenated), but only
+      // a bounded number of times per message type; accumulated state below is
+      // capped as well, so repeated FMT frames cannot grow memory without bound.
+      const revs = fmtRevisions.get(type) || 0;
+      if (revs >= 32) return true;
+      fmtRevisions.set(type, revs + 1);
       const columns = readString(bytes, p + 22, 64).split(',').map(s => s.trim()).filter(Boolean);
       const fields = parseFormat(format);
       let bad = null;
@@ -337,6 +344,15 @@ globalThis.DataFlash = (function () {
         if (unknown.length) bad = `unknown type character(s) ${unknown.join(' ')}`;
         else if (fieldCount(fields) !== columns.length) {
           bad = `declares ${fieldCount(fields)} fields but ${columns.length} column names`;
+        } else {
+          // Total field bytes must fit inside the declared frame payload (after
+          // the 3-byte header). A layout larger than its message would read past
+          // the frame into following messages.
+          const fieldBytes = fields.reduce((n, f) => n + sizeOf(f.ch) * f.n, 0);
+          if (msgLen < 3 || fieldBytes > msgLen - 3) bad = 'field widths exceed declared frame length';
+          else if (columns.some(c => c === '_t' || c === '_name' || c === '__proto__' || c === 'constructor' || c === 'prototype')) {
+            bad = 'reserved column name';
+          }
         }
       }
       fmts.set(type, { name, fields, columns, len: msgLen, bad });
@@ -387,7 +403,8 @@ globalThis.DataFlash = (function () {
             }
             default: v = null;
           }
-          if (col) out[col] = v;
+          if (col && col !== '_t' && col !== '_name' && col !== '__proto__' &&
+              col !== 'constructor' && col !== 'prototype') out[col] = v;
           off += size;
         }
       }
@@ -409,6 +426,7 @@ globalThis.DataFlash = (function () {
 
       let pos = 0;
       let view = null;
+      let partial = false;
       while (pos + 3 <= bytes.length) {
         // Find the sync pair at or after pos. indexOf runs in native code, so a
         // large chunk does not spend whole seconds in a per-byte JS loop.
@@ -440,20 +458,24 @@ globalThis.DataFlash = (function () {
         if (i + len > bytes.length) {
           // The frame runs past what we have. Keep it for the next chunk.
           partialFrame = true;
+          partial = true;
           pos = i;
           break;
         }
 
         if (type === FMT_TYPE) handleFmt(bytes, i, len);
         else if (known) {
-          counts.set(known.name, (counts.get(known.name) || 0) + 1);
+          if (counts.has(known.name) || counts.size < 512)
+            counts.set(known.name, (counts.get(known.name) || 0) + 1);
           if (WATCHED.indexOf(known.name) !== -1 && !known.bad) {
             if (!view) view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
             const msg = decode(bytes, i, known, view);
             if (msg.TimeUS !== undefined) msg._t = msg.TimeUS / 1e6;
             sink(msg);
           } else if (known.bad) {
-            counts.set(known.name + ' (unreadable)', (counts.get(known.name + ' (unreadable)') || 0) + 1);
+            const badName = known.name + ' (unreadable)';
+            if (counts.has(badName) || counts.size < 512)
+              counts.set(badName, (counts.get(badName) || 0) + 1);
           }
         }
         frames++;
@@ -461,11 +483,20 @@ globalThis.DataFlash = (function () {
         pos = i + len;
       }
 
-      // Keep the tail: an incomplete frame, or a trailing 0xA3 that may be the
-      // first half of a sync pair whose partner is in the next chunk.
+      // Keep the tail: an incomplete known frame, or a trailing sync start that may
+      // be completed in the next chunk. Never retain the whole unconsumed tail just
+      // because its first byte happens to be SYNC0: a file of orphan 0xA3 bytes
+      // made carry grow and copy quadratically. Without a partial frame, only the
+      // last two bytes (SYNC0 or SYNC0+SYNC1) can begin a sync pair.
       if (pos < bytes.length) {
         const tail = bytes.slice(pos);
-        carry = tail.length > 1 && tail[0] !== SYNC0 ? tail.slice(tail.length - 1) : tail;
+        if (partial) {
+          carry = tail;                       // bounded by the frame's declared len
+        } else {
+          const suffix = tail.length > 2 ? tail.slice(tail.length - 2) : tail;
+          const idx = suffix.indexOf(SYNC0);
+          carry = idx >= 0 ? suffix.slice(idx) : new Uint8Array(0);
+        }
       } else {
         carry = new Uint8Array(0);
       }
@@ -568,6 +599,7 @@ globalThis.DataFlash = (function () {
       add(id, label, unit, group, t, v) {
         let ch = channels.get(id);
         if (!ch) {
+          if (channels.size >= 512) return;   // bounded chart channels
           ch = { id, label, unit: unit || '', group: group || '', series: new SeriesTrack(SERIES_CAP) };
           channels.set(id, ch);
         }
@@ -658,7 +690,10 @@ globalThis.DataFlash = (function () {
     st.note = (name, col, v, t) => {
       const key = name + '.' + col;
       let s = st.params.get(key);
-      if (!s) { s = new Stats(); st.params.set(key, s); }
+      if (!s) {
+        if (st.params.size >= 2048) return;   // bounded parameter/channel keys
+        s = new Stats(); st.params.set(key, s);
+      }
       s.push(v, t);
     };
     return st;
@@ -1139,7 +1174,13 @@ globalThis.DataFlash = (function () {
     let vMin = state.vMin, vMinAt = state.vMinAt;
     let curPeak = state.curPeak, curPeakAt = state.curPeakAt, curSustained = state.curSustained, curSustainedAt = state.curSustainedAt;
     let mahUsed = state.mahUsed, curPrevT = state.curPrevT, curPrevV = state.curPrevV;
-    const wrap180 = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+    const wrap180 = d => {
+      if (typeof d !== 'number' || !isFinite(d)) return 0;
+      d %= 360;
+      if (d > 180) d -= 360;
+      else if (d < -180) d += 360;
+      return d;
+    };
     const t = msg._t;
 
       if (msg._name === 'VIBE') {

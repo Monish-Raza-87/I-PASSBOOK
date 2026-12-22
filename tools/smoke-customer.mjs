@@ -570,8 +570,9 @@ r.ok('...with no word of a temporary password',
 
 const firstCode = (trap.mails[1].body.match(/\b\d{6}\b/) || [])[0];
 const wrongInviteCode = JSON.parse(trap.call("JSON.stringify(passwordlessLogin('new@acme.example', '000000', '', ''))"));
-r.ok('...and a wrong code is answered as a wrong code, not as a password problem',
-  wrongInviteCode.status === 'error' && /Wrong code/.test(wrongInviteCode.message),
+r.ok('...and a wrong code is answered as a generic code refusal, not as a password problem',
+  wrongInviteCode.status === 'error' && /not valid or has expired/.test(wrongInviteCode.message) &&
+  !/password/i.test(wrongInviteCode.message),
   JSON.stringify(wrongInviteCode));
 
 // Resend — the same digits, not a new code. The backend's 60-second gap is real, so

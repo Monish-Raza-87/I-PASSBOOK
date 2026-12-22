@@ -64,6 +64,9 @@ const SHELL = [
   // first visit and read by almost nobody.
   './faq.html',
   './pwa.js',
+  './assets/fonts/inter.css', // self-hosted Inter (no third-party font request)
+  './assets/fonts/inter-latin.woff2',
+  './assets/fonts/inter-latin-ext.woff2',
   './assets/icon-192.png',
   './assets/icon-mark.png',   // the borderless mark the app itself shows
   './assets/icon-mark-silver.png', // the silver-yellow mark the sidebar and wait screen show

@@ -294,21 +294,19 @@ ok('...and no javascript: link', !/javascript:/i.test(faqCode), 'js href scan');
 // taps it, and on this page it is the point — a person who landed on the FAQ and
 // nothing else still needs a way to report a fault. What must not appear is
 // anything the page FETCHES by itself: a script, a stylesheet, an image, a frame.
-// The theme font is the one deliberate exception — the page must wear the app's
-// face — and the stack still falls back to the system font if it cannot load.
-const isFontHost = a => /fonts\.(?:googleapis|gstatic)\.com/i.test(a);
+// Self-hosted font: no Google Fonts / gstatic request at all.
+const isExternal = a => /=\s*"https?:\/\//i.test(a);
 const fetched = (faqCode.match(/<(script|link|img|iframe|source|video|audio)\b[^>]*/gi) || [])
   .flatMap(tag => (tag.match(/(?:src|href)\s*=\s*"([^"]*)"/gi) || []))
-  .filter(a => /=\s*"https?:\/\//i.test(a) && !isFontHost(a));
-ok('...and it FETCHES nothing from any third party except the theme font',
-  fetched.length === 0, fetched);
-ok('...and it does load the theme font, so it is not the one page in another face',
-  /fonts\.googleapis\.com\/css2\?family=Inter/.test(faqHtml) &&
+  .filter(isExternal);
+ok('...and it FETCHES nothing from any third party', fetched.length === 0, fetched);
+ok('...and it loads the self-hosted theme font, so it is not the one page in another face',
+  /<link rel="stylesheet" href="assets\/fonts\/inter\.css">/.test(faqHtml) &&
+  !/fonts\.(?:googleapis|gstatic)\.com/.test(faqHtml) &&
   /--font-sans:\s*'Inter Variable', 'Inter'/.test(faqHtml), 'theme font');
 ok('...and the only outside link on it is the form itself, as a plain navigation',
   (() => {
-    const ext = (faqCode.match(/href="(https?:\/\/[^"]+)"/g) || []).map(s => s.slice(6, -1))
-      .filter(u => !isFontHost(u));
+    const ext = (faqCode.match(/href="(https?:\/\/[^"]+)"/g) || []).map(s => s.slice(6, -1));
     return urlConst === '' ? ext.length === 0 : (ext.length === 1 && ext[0] === urlConst);
   })(), (faqCode.match(/href="(https?:\/\/[^"]+)"/g) || []));
 ok('...and that link opens in a new tab, so the FAQ is never navigated away from',

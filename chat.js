@@ -161,6 +161,7 @@
 
     let base = baseUrl(opts);
     let token = '';
+    let identity = {};
     let me = null;
     let conversations = [];
     let directory = { employees: [], customers: [], companies: [] };
@@ -171,7 +172,8 @@
     let filter = 'all';
     let search = '';
     let conn = 'connecting';
-    let es = null;
+    let esCtrl = null;
+    let reconnectTimer = null;
     let currentTitle = '';
     let typingUsers = {};
     let typingTimers = {};
@@ -205,16 +207,28 @@
     }
 
     async function ensureAuth() {
-      if (token && api) return;
-      let identity = typeof opts.getIdentity === 'function' ? await opts.getIdentity() : (opts.identity || {});
-      identity = Object.assign({ email: '', name: '', company: '', role: 'employee' }, identity || {});
+      let identityNext = typeof opts.getIdentity === 'function' ? await opts.getIdentity() : (opts.identity || {});
+      identityNext = Object.assign({ email: '', name: '', company: '', role: 'employee' }, identityNext || {});
       if (isLocal()) {
         const as = new URLSearchParams(location.search).get('chatAs');
         if (as) {
-          if (as.indexOf('customer:') === 0) identity = { email: as.slice(9), name: identity.name || 'Customer', company: identity.company || 'Customer Company', role: 'customer' };
-          else identity = { email: as.replace(/^employee:/, ''), name: identity.name || '', company: '', role: 'employee' };
+          if (as.indexOf('customer:') === 0) identityNext = { email: as.slice(9), name: identityNext.name || 'Customer', company: identityNext.company || 'Customer Company', role: 'customer' };
+          else identityNext = { email: as.replace(/^employee:/, ''), name: identityNext.name || '', company: '', role: 'employee' };
         }
       }
+      const nextKey = String(identityNext.email || '').toLowerCase();
+      const curKey = String((me && me.email) || '').toLowerCase();
+      if (token && api) {
+        if (!nextKey || !curKey || nextKey === curKey) return;
+        // Account changed in this tab: drop the previous account's token, UI
+        // state and stream so nothing from the old session can be reused.
+        unsubscribe();
+        token = ''; api = null; me = null; conversations = [];
+        directory = { employees: [], customers: [], companies: [] };
+        supportPool = []; activeId = ''; messages = {}; staged = [];
+        filter = 'all'; search = ''; typingUsers = {}; typingTimers = {}; sending = {}; currentTitle = '';
+      }
+      identity = identityNext;
       if (opts.getToken) token = await opts.getToken();
       if (!token) {
         if (!isLocal() && !opts.devAuth) throw new Error('Chat sign-in is not configured.');
@@ -273,18 +287,15 @@
       if (nb) nb.hidden = !me;
     }
 
-    function subscribe() {
-      if (es) { try { es.close(); } catch (_) {} es = null; }
-      es = new EventSource(base + '/api/chat/events?token=' + encodeURIComponent(token));
-      es.addEventListener('hello', () => setConn('online', 'Connected'));
-      es.onopen = () => setConn('online', 'Connected');
-      es.onerror = () => setConn('reconnecting', 'Reconnecting...');
-      es.addEventListener('conversation', e => {
-        try { const s = JSON.parse(e.data); replaceConv(s); paintList(); if (s.id === activeId) paintHead(); } catch (_) {}
-      });
-      es.addEventListener('message', e => {
-        try {
-          const ev = JSON.parse(e.data);
+    function handleStreamEvent(name, data) {
+      try {
+        if (name === 'hello') { setConn('online', 'Connected'); return; }
+        if (name === 'conversation') {
+          const s = JSON.parse(data); replaceConv(s); paintList(); if (s.id === activeId) paintHead();
+          return;
+        }
+        if (name === 'message') {
+          const ev = JSON.parse(data);
           const cid = ev.conversationId;
           if (!messages[cid]) messages[cid] = [];
           upsertMessage(cid, ev.message);
@@ -295,19 +306,112 @@
             const c = conversations.find(x => x.id === cid);
             if (c) { c.unread = (c.unread || 0) + 1; paintList(); }
           }
-        } catch (_) {}
-      });
-      es.addEventListener('typing', e => {
-        try {
-          const ev = JSON.parse(e.data);
-          if (!ev || ev.user.email === me.email) return;
+          return;
+        }
+        if (name === 'typing') {
+          const ev = JSON.parse(data);
+          if (!ev || !ev.user || ev.user.email === me.email) return;
           typingUsers[ev.conversationId] = ev.user.name || ev.user.email;
           clearTimeout(typingTimers[ev.conversationId]);
           typingTimers[ev.conversationId] = setTimeout(() => { delete typingUsers[ev.conversationId]; if (activeId === ev.conversationId) paintHead(); }, 3200);
           if (activeId === ev.conversationId) paintHead();
-        } catch (_) {}
-      });
+        }
+      } catch (_) {}
     }
+    function unsubscribe() {
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      if (esCtrl) { try { esCtrl.abort(); } catch (_) {} esCtrl = null; }
+    }
+    function subscribe() {
+      unsubscribe();
+      let attempt = 0;
+      const connect = async () => {
+        if (closed) return;
+        const ctrl = new AbortController();
+        esCtrl = ctrl;
+        try {
+          // fetch streaming instead of EventSource so the bearer token travels in
+          // an Authorization header, never in the event-stream URL.
+          const res = await fetch(base + '/api/chat/events', {
+            headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
+            cache: 'no-store', signal: ctrl.signal,
+          });
+          if (!res.ok || !res.body) throw new Error('stream failed');
+          setConn('online', 'Connected');
+          attempt = 0;
+          const reader = res.body.getReader();
+          const dec = new TextDecoder();
+          let buf = '';
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let cut;
+            while ((cut = buf.indexOf('\n\n')) >= 0) {
+              const block = buf.slice(0, cut); buf = buf.slice(cut + 2);
+              let evName = 'message', data = '';
+              block.split(/\r?\n/).forEach(line => {
+                if (line.indexOf('event:') === 0) evName = line.slice(6).trim();
+                else if (line.indexOf('data:') === 0) data += line.slice(5).trim();
+              });
+              if (data) handleStreamEvent(evName, data);
+            }
+          }
+        } catch (_) { /* aborted or connection dropped */ }
+        if (!closed && esCtrl === ctrl) {
+          setConn('reconnecting', 'Reconnecting...');
+          attempt++;
+          reconnectTimer = setTimeout(connect, Math.min(1000 * Math.pow(2, attempt - 1), 15000));
+        }
+      };
+      connect();
+    }
+    const ATT_IMAGE_MIME = /^image\/(png|jpe?g|webp|gif)$/i;
+    const attCache = new Map();
+    function attachmentBlob(att) {
+      if (!att || !att.id) return Promise.reject(new Error('Missing attachment'));
+      if (attCache.has(att.id)) return attCache.get(att.id);
+      const p = fetch(base + '/api/chat/attachments/' + encodeURIComponent(att.id), {
+        headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
+      }).then(async res => {
+        if (!res.ok) throw new Error('Could not open attachment');
+        const blob = await res.blob();
+        const type = ATT_IMAGE_MIME.test(att.mime || '') ? (att.mime || blob.type) : (blob.type || att.mime || '');
+        const safeBlob = (type && type !== blob.type) ? new Blob([blob], { type }) : blob;
+        return { url: URL.createObjectURL(safeBlob), name: att.name || 'attachment', mime: type };
+      }).catch(err => { attCache.delete(att.id); throw err; });
+      attCache.set(att.id, p);
+      return p;
+    }
+    async function hydrateAttachments(root) {
+      if (!root || !root.querySelectorAll) return;
+      const nodes = root.querySelectorAll('[data-att-id]');
+      for (const el of nodes) {
+        const id = el.getAttribute('data-att-id');
+        const att = {
+          id,
+          name: el.getAttribute('data-att-name') || 'attachment',
+          mime: el.getAttribute('data-att-mime') || '',
+        };
+        try {
+          const rec = await attachmentBlob(att);
+          if (!el.isConnected) continue;
+          if (el.tagName === 'IMG') el.src = rec.url;
+          else {
+            el.href = rec.url;
+            if (el.hasAttribute('data-download')) el.setAttribute('download', rec.name);
+          }
+        } catch (_) { /* leave the placeholder inert */ }
+      }
+    }
+    function attachmentAnchor(a, extraClass) {
+      const attrs = `data-att-id="${esc(a.id)}" data-att-name="${esc(a.name || 'attachment')}" data-att-mime="${esc(a.mime || '')}"`;
+      if (ATT_IMAGE_MIME.test(a.mime || '')) {
+        return `<a class="${extraClass}" href="#" ${attrs} target="_blank" rel="noopener"><img ${attrs} alt="${esc(a.name || '')}" loading="lazy" /></a>`;
+      }
+      return `<a class="${extraClass}" href="#" ${attrs} data-download="1">${esc(a.name || 'attachment')}</a>`;
+    }
+    function attachmentBlobForTest() { return null; }
 
     function paintTabs() {
       const tabs = me && me.role === 'customer'
@@ -347,12 +451,13 @@
       }
       box.innerHTML = list.map(c => {
         const last = c.lastMessage ? c.lastMessage.text : '';
+        const unread = Number.isFinite(Number(c.unread)) ? Math.max(0, Number(c.unread)) : 0;
         const irs = (c.irNumbers || []).slice(0, 2).map(ir => `<span class="ipc-mini-ir">${esc(ir)}</span>`).join('');
-        return `<button type="button" class="ipc-conv${c.id === activeId ? ' is-active' : ''}${c.unread ? ' has-unread' : ''}" data-conv="${esc(c.id)}">
+        return `<button type="button" class="ipc-conv${c.id === activeId ? ' is-active' : ''}${unread > 0 ? ' has-unread' : ''}" data-conv="${esc(c.id)}">
           <span class="ipc-avatar">${esc(initials(c.displayTitle, c.customerEmail))}</span>
           <span class="ipc-conv-body">
             <span class="ipc-conv-top"><span class="ipc-conv-name">${esc(c.displayTitle)}</span><span class="ipc-conv-time">${esc(shortTime(c.updatedAt))}</span></span>
-            <span class="ipc-conv-sub"><span class="ipc-conv-prev">${esc(last || typeLabel(c))}</span>${irs}${c.unread ? `<span class="ipc-unread">${c.unread}</span>` : ''}</span>
+            <span class="ipc-conv-sub"><span class="ipc-conv-prev">${esc(last || typeLabel(c))}</span>${irs}${unread > 0 ? `<span class="ipc-unread">${esc(unread)}</span>` : ''}</span>
           </span>
         </button>`;
       }).join('');
@@ -400,7 +505,7 @@
     }
 
     function attachmentUrl(att) {
-      return base + '/api/chat/attachments/' + encodeURIComponent(att.id) + '?token=' + encodeURIComponent(token);
+      return base + '/api/chat/attachments/' + encodeURIComponent(att.id);
     }
     function messageHtml(m, c) {
       const mine = m.sender && me && m.sender.email === me.email;
@@ -408,11 +513,9 @@
       const role = m.sender && m.sender.role === 'employee' && c.type !== 'internal' ? 'Support' : (m.sender && m.sender.role === 'customer' ? 'Customer' : '');
       const atts = (m.attachments || []).map((a, idx) => {
         if (m._pending && a._local) return `<span class="ipc-att-chip">${esc(a.name)} · ${fileSize(a.size)}</span>`;
-        const url = attachmentUrl(a);
-        if (/^image\//.test(a.mime || '')) {
-          return `<a class="ipc-att-img" href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="${esc(a.name)}" loading="lazy" /></a>`;
-        }
-        return `<a class="ipc-att-chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(a.name)} · ${fileSize(a.size)}</a>`;
+        if (ATT_IMAGE_MIME.test(a.mime || '')) return attachmentAnchor(a, 'ipc-att-img');
+        const attrs = `data-att-id="${esc(a.id)}" data-att-name="${esc(a.name || 'attachment')}" data-att-mime="${esc(a.mime || '')}"`;
+        return `<a class="ipc-att-chip" href="#" ${attrs} data-download="1">${esc(a.name)} · ${fileSize(a.size)}</a>`;
       }).join('');
       const status = m._pending ? '<span class="ipc-msg-state">Sending...</span>'
         : m._failed ? `<span class="ipc-msg-state is-failed">Failed <button type="button" class="ipc-retry" data-retry="${esc(m.clientId || m.id)}">Retry</button></span>` : '';
@@ -447,6 +550,7 @@
       }).join('');
       const nearBottom = !wrap || (wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 180);
       box.innerHTML = html;
+      hydrateAttachments(box);
       if (scrollBottom || nearBottom) {
         requestAnimationFrame(() => { if (wrap) wrap.scrollTop = wrap.scrollHeight; });
       }
@@ -773,9 +877,11 @@
       const cards = list.map(c => {
         const msgs = (c.messages || []).map(m => {
           const atts = (m.attachments || []).map(a => {
-            const url = base + '/api/chat/attachments/' + encodeURIComponent(a.id) + '?token=' + encodeURIComponent(token);
-            if (/^image\//.test(a.mime || '')) return `<a class="ipc-ir-att" href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="${esc(a.name)}" loading="lazy" /></a>`;
-            return `<a class="ipc-ir-att" href="${esc(url)}" target="_blank" rel="noopener">${esc(a.name)} (${fileSize(a.size)})</a>`;
+            if (ATT_IMAGE_MIME.test(a.mime || '')) {
+              return attachmentAnchor(a, 'ipc-ir-att');
+            }
+            const attrs = `data-att-id="${esc(a.id)}" data-att-name="${esc(a.name || 'attachment')}" data-att-mime="${esc(a.mime || '')}"`;
+            return `<a class="ipc-ir-att" href="#" ${attrs} data-download="1">${esc(a.name)} (${fileSize(a.size)})</a>`;
           }).join('');
           return `<div class="ipc-ir-msg">
             <div class="ipc-ir-msg-meta"><b>${esc((m.sender && (m.sender.name || m.sender.email)) || 'Unknown')}</b><time>${esc(new Date(m.createdAt).toLocaleString())}</time></div>
@@ -791,6 +897,7 @@
         </details>`;
       }).join('');
       root.innerHTML = `<div class="ipc-ir-context"><div class="ipc-ir-ctx-head">Chats tagged ${esc(ir)} <span>${list.length}</span></div>${cards}</div>`;
+      hydrateAttachments(root);
       if (root.querySelectorAll) root.querySelectorAll('[data-open-live-chat]').forEach(b => b.addEventListener('click', () => {
         open().then(() => openConversation(b.dataset.openLiveChat));
       }));
@@ -809,7 +916,7 @@
       closed = true;
       overlay.hidden = true;
       document.body.classList.remove('ipc-open');
-      if (es) { try { es.close(); } catch (_) {} es = null; }
+      unsubscribe();
       if (typeof opts.onClose === 'function') opts.onClose();
     }
     function destroy() {

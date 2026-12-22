@@ -1489,7 +1489,11 @@ function auditFileName(irNumber) { return irNumber + '.jsonl'; }
 // names: `__IRS__`/IR409 is IR409's history, `__CONFIG__`/iqc-config has no ticket
 // and goes to a file named for the store.
 function auditSubjectFor(irNumber, sectionId) {
-  if (String(irNumber) === '__IRS__') return String(sectionId);
+  if (String(irNumber) === '__IRS__') {
+    var irKey = String(sectionId);
+    if (!/^IR\d{1,6}$/.test(irKey)) throw new Error('Invalid IR key for audit: ' + irKey);
+    return irKey;
+  }
   if (String(irNumber).indexOf('__') === 0) return String(irNumber).replace(/__/g, '');
   return String(irNumber);
 }
@@ -1524,6 +1528,19 @@ function readAuditLines(subject) {
 // otherwise drop one of the lines.
 function appendAuditLinesLocked(subject, lines) {
   if (!lines || !lines.length) return 0;
+  // Portal audit entries carry `at`; retention pruning filters on `t`. Mirror the
+  // timestamp once here so PORTAL.jsonl ages out like every other audit file.
+  if (String(subject) === 'PORTAL') {
+    lines = lines.map(function (l) {
+      if (l && typeof l === 'object' && !l.t && l.at) {
+        var copy = {};
+        Object.keys(l).forEach(function (k) { copy[k] = l[k]; });
+        copy.t = l.at;
+        return copy;
+      }
+      return l;
+    });
+  }
   var file = findOrCreateStoreFile(STORE_AUDIT_DIR + '/' + auditFileName(subject));
   var existing = file.getBlob().getDataAsString();
   if (existing && existing.charAt(existing.length - 1) !== '\n') existing += '\n';
@@ -1724,17 +1741,29 @@ function writeBackupHealth(obj) {
 // should say.
 function getBackupRootFolder(create) {
   var it = getRootFolder().getFoldersByName(CONFIG.BACKUP_FOLDER_NAME);
-  if (it.hasNext()) return it.next();
+  if (it.hasNext()) {
+    var existing = it.next();
+    // Re-assert private on an EXISTING root too: a folder created by an older
+    // build may still carry the old DOMAIN_WITH_LINK/VIEW grant.
+    try { existing.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); }
+    catch (e) { /* owner may need to fix by hand */ }
+    return existing;
+  }
   if (!create) return null;
   var folder = getRootFolder().createFolder(CONFIG.BACKUP_FOLDER_NAME);
-  // Link-shared on purpose, and only this one: the owner has to be able to open it
-  // from their own phone, and their servers have to be able to fetch it. It holds a
-  // copy of everything, so the address matters — but it is a read-only snapshot
-  // nobody is handed, and `_store/` (which holds the credentials) stays private.
-  try { folder.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); }
-  catch (e) { /* sharing is best-effort; the owner can set it by hand */ }
+  // Backups hold customer records and internal stores, so the folder stays PRIVATE
+  // to the deployment owner. The old DOMAIN_WITH_LINK/VIEW let any domain account
+  // with the link read the export; no link is needed for the owner or the trigger.
+  try { folder.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); }
+  catch (e) { /* sharing is best-effort; a folder created under the private root inherits that */ }
   return folder;
 }
+
+// Credential stores are live secrets, not recoverable business data: a restore
+// must never resurrect session tokens, device tokens or one-time codes. They are
+// excluded from every backup snapshot, so a shared backup folder can never leak
+// them. (BACKUP_EXCLUDED_FILES)
+var BACKUP_EXCLUDED_FILES = ['sessions.json', 'devices.json', 'codes.json', 'attempts.json'];
 
 // Every file that belongs in a backup, as { path, name, text }.
 //
@@ -1749,6 +1778,7 @@ function collectStoreForBackup() {
     var files = folder.getFiles();
     while (files.hasNext()) {
       var f = files.next();
+      if (prefix === '' && BACKUP_EXCLUDED_FILES.indexOf(f.getName()) > -1) continue;
       out.push({ path: prefix + f.getName(), name: f.getName(), text: f.getBlob().getDataAsString() });
     }
     var subs = folder.getFolders();
@@ -1769,8 +1799,21 @@ function collectStoreForBackup() {
 // One cell, quoted only when it has to be. Excel and Sheets both read this, and
 // both are perfectly happy with an unquoted cell that needs no quoting — so
 // quoting everything would make the file correct and unreadable at the same time.
-function csvCell(v) {
+// A spreadsheet cell value that must be stored as TEXT: values beginning with
+// =, +, - or @ (after any leading whitespace/control characters) are formulas in
+// Excel and Sheets. Plain negative numbers are kept numeric; everything else that
+// could be a formula gets a leading apostrophe.
+function csvFormulaSafe(v) {
   var s = (v === null || v === undefined) ? '' : String(v);
+  var lead = s.replace(/^[\s\u0000-\u001F]+/, '');
+  if (!/^[=+\-@]/.test(lead)) return s;
+  if (/^-?\d+(?:\.\d+)?$/.test(s.trim())) return s;
+  return "'" + s;
+}
+
+// One CSV cell: neutralise formula lead-ins, then quote when needed.
+function csvCell(v) {
+  var s = csvFormulaSafe(v);
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
@@ -2024,12 +2067,17 @@ function exportStoreToFolder(root, stamp) {
     // Sheets wants a rectangular range; rows of unequal length would throw. Pad
     // each row out to the widest one.
     var width = rows.reduce(function (w, r) { return Math.max(w, r.length); }, 0);
+    // A sheet cell beginning with =, +, - or @ is a formula when passed to
+    // setValues. Neutralise every cell and format the range as plain text so the
+    // backup can never execute a stored customer value as a formula.
     var padded = rows.map(function (r) {
       var copy = r.slice();
       while (copy.length < width) copy.push('');
-      return copy;
+      return copy.map(csvFormulaSafe);
     });
-    sheet.getRange(1, 1, padded.length, width).setValues(padded);
+    var range = sheet.getRange(1, 1, padded.length, width);
+    if (range && typeof range.setNumberFormat === 'function') range.setNumberFormat('@');
+    range.setValues(padded);
     sheet.setFrozenRows(1);
   });
   var ssFile = DriveApp.getFileById(ss.getId());
@@ -3036,9 +3084,18 @@ function revokeSessionsForIn(store, email) {
 function mintSession(email, persistent) {
   persistent = (persistent === true || String(persistent).toLowerCase() === 'true');
   return withRowLockOrThrow(function () {
+    var caller = usersKey(email);
+    // The account must still exist and be active INSIDE the mint lock. Disable
+    // and purge revoke sessions under this same lock; re-checking here makes
+    // session mint atomic with account lifecycle, so an in-flight sign-in racing
+    // a disable/purge can never leave a fresh unrevoked token behind.
+    var users = readJsonLocked('users.json') || {};
+    var account = users[caller];
+    if (!caller || !account || userField(account, 'status').toLowerCase() === 'disabled') {
+      throw new Error('This account is disabled or no longer exists.');
+    }
     var store = readJsonLocked('sessions.json');
     if (!store || !store.tokens) store = { tokens: {} };
-    var caller = usersKey(email);
     var token  = Utilities.getUuid();
     var now    = Date.now();
     var hours  = persistent ? CONFIG.SESSION_HOURS_MOBILE : CONFIG.SESSION_HOURS;
@@ -3279,24 +3336,27 @@ function doDeviceUnlock(params) {
   var method = (params.method === 'pattern') ? 'pattern' : 'fingerprint';
   if (!email || !token) return { status: 'error', message: 'Unlock failed — sign in with your email and code.' };
 
-  var locked = lockoutRemaining(email);
-  if (locked) return locked;
-
-  // Validate the token inside ONE lock: read, check, stamp, write — one key
-  // touch, never a whole-file rewrite of someone else's record.
+  // The token is a 128-bit random secret, so guessing it is infeasible without
+  // a lockout; charging a failed guess to the claimed email let anyone lock a
+  // victim out of every sign-in door by posting five made-up device tokens.
+  // Validate it inside ONE lock: read, check, stamp, write.
   var verified = withRowLockOrThrow(function () {
     var store = readJsonLocked('devices.json');
     if (!store || typeof store.devices !== 'object') store = { devices: {} };
+    // Prune BEFORE stamping this unlock: a token dormant for more than 90 days
+    // must not be revived by the very call that should have refused it.
+    var pruned = pruneDevicesIn(store);
     var rec = store.devices[token];
-    if (!rec || rec.revokedAt || usersKey(rec.email) !== email) return false;
+    if (!rec || rec.revokedAt || usersKey(rec.email) !== email) {
+      if (pruned) writeJsonLocked('devices.json', store);
+      return false;
+    }
     store.devices[token].lastUnlockAt = Date.now();
-    pruneDevicesIn(store);
     writeJsonLocked('devices.json', store);
     return true;
   });
   if (!verified) {
-    recordFailedLogin(email);
-    return { status: 'error', message: 'Unlock failed — sign in with your email and code.' };
+    return { status: 'error', message: 'Unlock failed - sign in with your email and code.' };
   }
 
   // The account gates, in mintGoogleSession's order (exists → enabled).
@@ -3358,23 +3418,28 @@ function doDeviceRevoke(params, email) {
 // Adds ONE key to users.json. The alternative — writing a fresh object holding
 // just this account — would delete every other account in the company, which is
 // the single most dangerous mis-reading of a keyed store.
-function createUserRow(email, name, createdBy) {
+function newUserRecord(name, createdBy, phone, now) {
+  var rec = {
+    createdAt:         now || Date.now(),
+    createdBy:         createdBy || '',
+    status:            'active',
+    name:              name || '',
+    lastLoginAt:       null,
+    // The app version this account last signed in with, as `v<digits>` - or ''
+    // for an account that has not signed in the field existed. Read-only in the
+    // admin UI; nothing but a sign-in writes it (stampSignin).
+    appVersion:        ''
+  };
+  if (phone) rec.phone = String(phone).trim().slice(0, 40);
+  return rec;
+}
+function createUserRow(email, name, createdBy, phone) {
   var k    = usersKey(email);
   if (!k) throw new Error('An account needs an email address.');
   var now  = Date.now();
   return withRowLockOrThrow(function () {
     var store = readJsonLocked('users.json') || {};
-    store[k] = {
-      createdAt:         now,
-      createdBy:         createdBy || '',
-      status:            'active',
-      name:              name || '',
-      lastLoginAt:       null,
-      // The app version this account last signed in with, as `v<digits>` — or ''
-      // for an account that has not signed in the field existed. Read-only in the
-      // admin UI; nothing but a sign-in writes it (stampSignin).
-      appVersion:        ''
-    };
+    store[k] = newUserRecord(name, createdBy, phone, now);
     writeJsonLocked('users.json', store);
     return k;
   });
@@ -3459,9 +3524,19 @@ function pruneCodesIn(entries) {
   });
 }
 
-// 6-digit numeric code (100000–999999). GAS server runtime: Math.random is fine.
+// 6-digit numeric code (100000-999999) from a cryptographically secure source.
+// Utilities.getUuid() is a random (v4) UUID in Apps Script; rejection sampling
+// removes modulo bias from the 32-bit draw.
 function makeResetCode() {
-  return String(Math.floor(Math.random() * 900000) + 100000);
+  var span  = 900000;
+  var limit = Math.floor(4294967296 / span) * span;
+  for (var i = 0; i < 8; i++) {
+    var hex = String(Utilities.getUuid() || '').replace(/-/g, '').slice(0, 8);
+    var n = parseInt(hex, 16);
+    if (isFinite(n) && n >= 0 && n < limit) return String(100000 + (n % span));
+  }
+  var fallback = parseInt(String(Utilities.getUuid() || '').replace(/-/g, '').slice(0, 8), 16);
+  return String(100000 + ((isFinite(fallback) && fallback >= 0 ? fallback : 0) % span));
 }
 
 // ── ONE ISSUE PATH FOR EVERY EMAILED CODE ────────────────────────────────────
@@ -3617,35 +3692,35 @@ function resendLoginCode(email) {
 // the attempt counter, which is shared across the day for the same reason.
 function redeemCodeIn(entries, email, purpose, code, consume) {
   var isLogin = (purpose === 'login');
-  var again   = isLogin ? ' sign in again to get a new one.' : ' request a new one.';
+  // One uniform refusal for missing, expired, locked and wrong codes: otherwise
+  // the wording is an oracle for "does this address have a live code?".
+  var refused = { status: 'error', message: isLogin
+    ? 'That sign-in code is not valid or has expired - request a new code.'
+    : 'That reset code is not valid or has expired - request a new one.' };
 
   var found = findCodeEntry(entries, email, purpose);
-  if (!found) {
-    // Reached when no code was ever issued AND when the live one was used up —
-    // burned by five wrong guesses, or expired. The wording has to fit both, so it
-    // says there is no ACTIVE code rather than that none was sent.
-    return { status: 'error', message: isLogin
-      ? 'No sign-in code is active for this address —' + again
-      : 'No reset code is outstanding for this email —' + again };
-  }
+  if (!found) return refused;
 
+  var now = Date.now();
   var expires = asDate(found.expiresAt);
-  if (expires && expires.getTime() < Date.now()) {
+  if (!expires || expires.getTime() < now) {
     found.used = true;
-    return { status: 'error', message: 'That code expired —' + again };
+    return refused;
   }
+  var lockedUntil = asDate(found.lockedUntil);
+  if (lockedUntil && lockedUntil.getTime() > now) return refused;
   if (String(found.code).trim() !== String(code)) {
     var tries = (Number(found.attempts) || 0) + 1;
     if (tries >= CODE_MAX_ATTEMPTS) {
-      found.used = true;                     // burn it — a 6-digit code gets 5 guesses
+      // Cool down instead of burning a live code: five wrong guesses lock this
+      // code for 15 minutes, then the person who received it can still use it.
+      // (A later successful issue retires it through issueAuthCode as before.)
+      found.lockedUntil = now + 15 * 60 * 1000;
+      found.attempts = 0;
+    } else {
       found.attempts = tries;
-      return { status: 'error', message: 'Too many wrong codes —' + again };
     }
-    found.attempts = tries;
-    // The count is deliberately per CODE, not per IP: GAS web apps expose no
-    // reliable client address, and the entry is the only thing that can be
-    // counted honestly.
-    return { status: 'error', message: 'Wrong code. ' + (CODE_MAX_ATTEMPTS - tries) + ' attempt(s) left.' };
+    return refused;
   }
 
   if (consume) found.used = true;
@@ -3693,16 +3768,44 @@ function verifyAuthCode(email, purpose, code, consume) {
 // place that can promise it.
 var MAIL_AUTH_RESERVE = 40;
 
-function mailQuotaOk(kind) {
+// The ceiling increment, run ONLY by a caller that already holds the script lock
+// (or by the locking wrapper below). A plain read-increment-write outside a lock
+// let concurrent requests all read the same count and overshoot the ceiling.
+function mailQuotaOkLocked(kind) {
   var props = PropertiesService.getScriptProperties();
   var today = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
   var key   = 'mailcount:' + today;
   var n = Number(props.getProperty(key) || 0);
-  var reserved = (kind === 'nudge' || kind === 'notice');
+  var reserved = (kind === 'nudge' || kind === 'notice' || kind === 'ack' || kind === 'feedback');
   var ceiling = reserved ? Math.max(0, MAIL_DAILY_CAP - MAIL_AUTH_RESERVE) : MAIL_DAILY_CAP;
   if (n >= ceiling) return false;
   props.setProperty(key, String(n + 1));
   return true;
+}
+
+function mailQuotaOk(kind) {
+  var out = withRowLock(function () { return { ok: mailQuotaOkLocked(kind) }; });
+  return !!(out && out.ok === true);
+}
+
+// Per-account hourly throttle for user-paced, mail-triggering actions (sample
+// reports, feedback, inspector alerts). Keeps one customer from spending the
+// reserved mail classes or flooding the admin. Script Properties are shared, so
+// the bucket survives the stateless Apps Script execution; the update is under
+// the same lock as the daily counter so parallel requests cannot bypass it.
+function perUserHourQuota(email, name, max) {
+  try {
+    var out = withRowLock(function () {
+      var props = PropertiesService.getScriptProperties();
+      var bucket = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyyMMdd-HH');
+      var key = 'userquota:' + name + ':' + bucket + ':' + usersKey(email);
+      var n = Number(props.getProperty(key) || 0);
+      if (n >= max) return { ok: false };
+      props.setProperty(key, String(n + 1));
+      return { ok: true };
+    });
+    return !!(out && out.ok === true);
+  } catch (e) { return true; }
 }
 
 // Send one auth email. Returns true on success; never throws (a mail failure must
@@ -3810,7 +3913,7 @@ function irAcknowledgementHtml(fields, ir, sample) {
 }
 
 // PRE-RELEASE TEST MODE (2026-11-21). While the owner walks the live flow as the
-// customer (monishamarpatan@gmail.com), every acknowledgement is kept inside the
+// customer, every acknowledgement is kept inside the
 // three test mailboxes: whichever of the two internal accounts RUNS the script is
 // the sender, and the other is the only CC. Flip PRE_RELEASE_ACK to false to
 // restore the owner's real CC map below; nothing else has to change.
@@ -3858,8 +3961,8 @@ function irAcknowledgementCc(isEmployee, reporterTeam) {
 
 function sendIrAcknowledgement(to, fields, ir, sample, debug, cc) {
   if (!to) { if (debug) Logger.log('No recipient.'); return false; }
-  if (!mailQuotaOk('auth')) {
-    if (debug) Logger.log('Daily mail quota reached; the acknowledgement was not sent.');
+  if (!mailQuotaOk('ack')) {
+    if (debug) Logger.log('Daily acknowledgement mail quota reached; the acknowledgement was not sent.');
     return false;
   }
   var prefix = PRE_RELEASE_ACK ? '[' + PRE_RELEASE_SUBJECT_TAG + '] ' : '';
@@ -4081,6 +4184,11 @@ function sendAdminNotice(subject, body, replyTo) {
 function reportInspectorAlert(params, authEmail) {
   var email = usersKey(authEmail);
   if (!email || !findUser(email)) throw new Error('Forbidden: sign in again.');
+  // Customers have no Inspector; the alert path writes to the admin's mailbox
+  // and spends the reserved notice quota, so it is staff-only and throttled.
+  refuseCustomer(getEffectiveAccess(email), 'inspector alerts');
+  if (!perUserHourQuota(email, 'inspector', 20))
+    return { status: 'error', message: 'Too many inspector alerts this hour - try again later.' };
   var kind     = String(params.kind || 'alert').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'alert';
   var irNumber = String(params.irNumber || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
   var sectionId= String(params.sectionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
@@ -4239,9 +4347,11 @@ function passwordlessLogin(email, suppliedCode, device, version, wantResend, per
   // STAGE 2 - email + code. The code IS the credential. A wrong / expired / burned
   // code is answered by verifyAuthCode (inside loginOtpStep) - uniform for both a
   // real and an unknown email, since neither can hold a live code.
-  if (userField(u || {}, 'status').toLowerCase() === 'disabled') {
-    recordFailedLogin(email);
-    return { status: 'error', message: 'This account has been disabled. Ask an admin to re-enable it.' };
+  // Disabled, missing and wrong-code all get the same refusal as redeemCodeIn:
+  // stage 2 must not distinguish a disabled or purged account (or mint a session
+  // for one) from "no live code".
+  if (!u || userField(u, 'status').toLowerCase() === 'disabled') {
+    return { status: 'error', message: 'That sign-in code is not valid or has expired - request a new code.' };
   }
   var otpInfo = {};
   var otpStep = loginOtpStep(email, suppliedCode, userField(u, 'Name'), otpInfo);
@@ -4265,7 +4375,7 @@ function passwordlessLogin(email, suppliedCode, device, version, wantResend, per
     });
   } catch (e) { /* non-fatal */ }
 
-  var token = mintSession(email, persistent);
+  var token = mintSession(email, false);
   return { status: 'ok', sessionToken: token, email: email, access: getMyAccess(email) };
 }
 
@@ -4381,7 +4491,7 @@ function findHandoffIn(entries, code) {
 
 // Issue one, retiring any earlier live handoff for the same address — so asking
 // twice in two minutes cannot leave two working codes in the wild.
-function issueHandoff(email) {
+function issueHandoff(email, state) {
   return withRowLockOrThrow(function () {
     var raw = readJsonLocked('codes.json');
     var entries = pruneCodesIn((raw && raw.entries instanceof Array) ? raw.entries : []);
@@ -4392,7 +4502,8 @@ function issueHandoff(email) {
     });
     var code = Utilities.getUuid().replace(/-/g, '');
     entries.push({ email: k, code: code, purpose: 'google', createdAt: now,
-                   expiresAt: now + HANDOFF_TTL_MIN * 60 * 1000, attempts: 0, used: false });
+                   expiresAt: now + HANDOFF_TTL_MIN * 60 * 1000, attempts: 0, used: false,
+                   state: String(state || '') });
     writeJsonLocked('codes.json', { entries: entries });
     return code;
   });
@@ -4411,8 +4522,8 @@ function issueHandoff(email) {
 // unauthenticated — distinguishing them would turn this action into an oracle for
 // "is this a real handoff code", which is the one thing a 122-bit secret must not
 // be asked.
-function redeemHandoff(code) {
-  var refused = { error: { status: 'error', message: 'That Google sign-in link is no longer valid — click Sign in with Google again.' } };
+function redeemHandoff(code, state) {
+  var refused = { error: { status: 'error', message: 'That Google sign-in link is no longer valid - click Sign in with Google again.' } };
   return withRowLockOrThrow(function () {
     var raw = readJsonLocked('codes.json');
     var entries = (raw && raw.entries instanceof Array) ? raw.entries : [];
@@ -4425,6 +4536,10 @@ function redeemHandoff(code) {
     // would be the one way to make a 2-minute window unbounded.
     var exp = asDate(found.expiresAt);
     if (!exp || exp.getTime() < Date.now()) return refused;
+    // Browser binding: the state the app generated before leaving for Google must
+    // match the state stored with this code. A code minted for another browser
+    // (login CSRF) carries a different state and is refused.
+    if (found.state && String(found.state) !== String(state || '')) return refused;
     return { email: usersKey(found.email) };
   });
 }
@@ -4441,7 +4556,12 @@ function redeemHandoff(code) {
 // throttle. And not clearFailedLogin either — someone fumbling their PASSWORD must
 // not be able to wash that counter away by clicking this button. The counter
 // belongs to the password door, and only the password door moves it.
-function mintGoogleSession(email, device, version, persistent) {
+function mintGoogleSession(email, device, version) {
+  // Re-check the account ladder inside the mint too: a handoff code can be alive
+  // while the account is disabled or purged, and a session must never be minted
+  // for an account that no longer exists or is disabled.
+  var gate = googleAccountFor(email);
+  if (gate.error) return gate.error;
   // Last-login stamp, best-effort, exactly as the password door records it:
   // failing to record it must never fail a sign-in that is already authenticated.
   try {
@@ -4466,7 +4586,7 @@ function mintGoogleSession(email, device, version, persistent) {
     });
   } catch (e) { /* non-fatal */ }
 
-  var token = mintSession(email, persistent);
+  var token = mintSession(email, false);
   return { status: 'ok', sessionToken: token, email: email, access: getMyAccess(email) };
 }
 
@@ -4536,11 +4656,11 @@ function googleSwitchUrl() {
 // parameter. That is the open-redirect defence, and it is structural rather than a
 // check: there is no client-supplied URL to validate, so there is nothing an
 // attacker can point at their own site.
-function handoffPage(code, email, message) {
+function handoffPage(code, email, message, state) {
   var base = String(CONFIG.APP_URL || '');
   var href, body;
   if (code) {
-    href = base + '#sso=' + code;
+    href = base + '#sso=' + code + (state ? '&state=' + encodeURIComponent(state) : '');
     body = '<p class="who">Signed in as <strong>' + htmlEscape(email) + '</strong></p>'
          + '<a class="go" target="_top" href="' + htmlEscape(href) + '">Continue to I-PASSBOOK</a>';
   } else {
@@ -4731,12 +4851,14 @@ function handoffPage(code, email, message) {
 // happens, so the attacker neither learns the code nor moves the victim. Issuing a
 // code also grants no access on its own — it must still be redeemed, from the app,
 // by whoever holds it.
-function doGoogleStart() {
+function doGoogleStart(e) {
+  var state = (e && e.parameter) ? String(e.parameter.state || '').trim() : '';
+  if (state && !/^[A-Za-z0-9_-]{16,128}$/.test(state)) state = '';
   var c = googleDoorCheck();
   if (c.error) return handoffPage(null, '', c.error.message);
-  var code = issueHandoff(c.email);
-  if (!code) return handoffPage(null, '', 'Could not start Google sign-in just now — try again.');
-  return handoffPage(code, c.email, '');
+  var code = issueHandoff(c.email, state);
+  if (!code) return handoffPage(null, '', 'Could not start Google sign-in just now - try again.');
+  return handoffPage(code, c.email, '', state);
 }
 
 // POST googleExchange — half two, on the deployment that is "Anyone".
@@ -4747,9 +4869,9 @@ function doGoogleStart() {
 // the credential is the handoff code, minted a moment ago by the deployment that
 // COULD read it.
 function doGoogleExchange(params) {
-  var res = redeemHandoff(params.code);
+  var res = redeemHandoff(params.code, params.state);
   if (res.error) return res.error;
-  return mintGoogleSession(res.email, params.device, params.version, params.persistent);
+  return mintGoogleSession(res.email, params.device, params.version);
 }
 
 // ── THE GOOGLE ID-TOKEN DOOR (Google Identity Services) ─────────────────────
@@ -4802,7 +4924,7 @@ function doGoogleIdExchange(params) {
   if (v.error) return v.error;
   var c = googleAccountFor(v.email);
   if (c.error) return c.error;
-  return mintGoogleSession(c.email, params.device, params.version, params.persistent);
+  return mintGoogleSession(c.email, params.device, params.version);
 }
 
 // EDITOR-RUN, once after pasting this file. It sends a junk token on purpose: reaching
@@ -4971,7 +5093,7 @@ function doGet(e) {
     // The Google door's first half — a NAVIGATION, so it is GET, and it answers
     // with an HtmlOutput page rather than JSON. It is checked before the preAuth map
     // because it must return that HtmlOutput and never go through buildResponse.
-    if (action === 'googleStart') return doGoogleStart();
+    if (action === 'googleStart') return doGoogleStart(e);
 
     var preAuth = {
       ping:         function () { return ping(); },
@@ -5141,6 +5263,28 @@ function doPost(e) {
       deleteDepartment:  function () { return deleteDepartment(params, email); },
       setUserDepartments: function () { return setUserDepartments(params, email); },
       purgeUsers:        function () { return purgeUsers(params, email); },
+
+      // Authenticated READS exposed over POST too, so the session token stays in
+      // the request body instead of a query string that Apps Script writes to
+      // its execution log. Same functions and ACLs as the GET map above.
+      getMyAccess:    function () { return getMyAccess(email); },
+      getProfilePhoto:function () { return getProfilePhoto(params.forEmail || email, email); },
+      getMyCustomer:  function () { return getMyCustomer(email); },
+      getCustomerPortal: function () { return getCustomerPortal(email, params.company); },
+      portalUsers:    function () { return portalUsersList(email); },
+      getPortalActivity: function () { return getPortalActivity(email); },
+      listIRs:        function () { return listIRs(email); },
+      getPassbook:    function () { return getPassbook(params.irNumber, email); },
+      listIREvidence: function () { return listIREvidenceFiles(params.irNumber, email); },
+      listIRLogFolders: function () { return listIRFoldersWithLogs(email, params.refresh === '1', params.irs || ''); },
+      getIREvidenceFile: function () { return getIREvidenceFile(params.fileId, params.irNumber, email); },
+      getIREvidenceChunk: function () { return getIREvidenceChunk(params.fileId, params.irNumber, params.offset, params.length, email); },
+      getAuditLog:    function () { return getAuditLog(params.irNumber, params.limit, params.fieldId, email); },
+      listIRThreads:  function () { return listIRThreads(params.irNumber, email); },
+      listLegacyIRs:  function () { return listLegacyIRs(email); },
+      getLegacyIR:    function () { return getLegacyIR(params.irNumber, email); },
+      listTeam:       function () { return listTeam(); },
+      getBackupHealth:function () { return getBackupHealth(email); },
 
       // Quick-unlock enrollment. Authed: the token minted here never leaves the
       // device, and the email comes from the verified session, never the body.
@@ -6027,9 +6171,21 @@ function portalRead() {
 }
 
 function portalProfileFor(company) {
-  var k = sameCompanyKey(company);
   var all = portalRead().companies;
+  var k = sameCompanyKey(company);
   var p = (k && all && all[k]) ? all[k] : {};
+  if (!p || !Object.keys(p).length) {
+    // A renamed company keeps its old name as an alias, and older portal.json
+    // records can still sit under that old spelling. Resolve through the
+    // register's canonical names/aliases so those records never look orphaned.
+    try {
+      var names = companySheetNames(company);
+      for (var i = 0; i < names.length; i++) {
+        var kk = sameCompanyKey(names[i]);
+        if (kk && all && all[kk]) { p = all[kk]; break; }
+      }
+    } catch (e) { /* register unavailable: keep the direct lookup */ }
+  }
   var d = (p.details && typeof p.details === 'object') ? p.details : {};
   var acks = (p.acknowledgements instanceof Array ? p.acknowledgements : []).map(function (a) {
     return { id: String(a.id || ''), title: String(a.title || 'Acknowledgement'),
@@ -6150,34 +6306,53 @@ function savePortalUser(params, authEmail) {
   if (action === 'add') {
     if (!validEmail(target)) return { status: 'error', message: 'Enter a valid email address.' };
     if (findUser(target)) return { status: 'error', message: 'An account already exists for ' + target + '.' };
-    withRowLockOrThrow(function () {
-      var acc = readJsonLocked('access.json') || {};
-      if (!acc.customers || typeof acc.customers !== 'object') acc.customers = {};
-      acc.customers[target] = company;
-      writeJsonLocked('access.json', acc);
-    });
     try {
-      createUserRow(target, name, authEmail);
+      // Account row and customer scope are written under the SAME lock. A failure
+      // can therefore never leave an unscoped user row behind, which the access
+      // resolver would otherwise treat as a staff-level account.
       withRowLockOrThrow(function () {
         var users = readJsonLocked('users.json') || {};
-        if (users[target]) { users[target].phone = phone; writeJsonLocked('users.json', users); }
+        if (users[target]) throw new Error('An account already exists for ' + target + '.');
+        var acc = readJsonLocked('access.json') || {};
+        if (!acc.customers || typeof acc.customers !== 'object') acc.customers = {};
+        var hadScope = Object.prototype.hasOwnProperty.call(acc.customers, target);
+        var prevScope = acc.customers[target];
+        acc.customers[target] = company;
+        writeJsonLocked('access.json', acc);
+        try {
+          users[target] = newUserRecord(name, authEmail, phone, Date.now());
+          writeJsonLocked('users.json', users);
+          appendAuditLinesLocked('PORTAL', [{
+            at: Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss'),
+            by: usersKey(authEmail), action: 'user-access', company: company,
+            email: target, status: 'added'
+          }]);
+        } catch (e) {
+          if (hadScope) acc.customers[target] = prevScope;
+          else delete acc.customers[target];
+          try { writeJsonLocked('access.json', acc); } catch (e2) { /* best effort */ }
+          throw e;
+        }
       });
       try {
         sendAuthMail(target, 'Your Indrones Customer Space account',
-          'Your I-PASSBOOK access has been created.\\n\\nOpen ' + (customerPortalUrl() || 'the customer portal') +
+          'Your I-PASSBOOK access has been created.\n\nOpen ' + (customerPortalUrl() || 'the customer portal') +
           ' and sign in with this email address. We will mail you a 6-digit code; there is no password.');
       } catch (e) { /* the account exists even if the invitation cannot be sent */ }
     } catch (e) {
-      withRowLockOrThrow(function () {
-        var acc = readJsonLocked('access.json') || {};
-        if (acc.customers) { delete acc.customers[target]; writeJsonLocked('access.json', acc); }
-      });
       return { status: 'error', message: 'Could not create the user: ' + ((e && e.message) || 'unknown error') };
     }
     notice = 'added user ' + target + (name ? ' (' + name + ')' : '');
   } else {
     if (!target || !findUser(target)) return { status: 'error', message: 'No user found for ' + target + '.' };
-    if (target === official && String(params.status || '') === 'inactive')
+    // A customer may manage only accounts scoped to the same company. Staff,
+    // admins and other companies' users have no matching customer scope and are
+    // refused before any write.
+    if (!sameCompany(customerCompany(target), company)) {
+      return { status: 'error', message: 'Forbidden: that account does not belong to your company.' };
+    }
+    var statusRaw = String(params.status || '').trim().toLowerCase();
+    if (target === official && statusRaw === 'inactive')
       return { status: 'error', message: 'The official contact account cannot be deactivated.' };
     notice = 'updated user ' + target + (name ? ' (' + name + ')' : '');
     withRowLockOrThrow(function () {
@@ -6186,10 +6361,20 @@ function savePortalUser(params, authEmail) {
       if (!u) return;
       if (name) u.name = name;
       if (phone) u.phone = phone;
-      if (target !== official && params.status) {
-        u.status = String(params.status).toLowerCase() === 'inactive' ? 'disabled' : 'active';
+      var disabledNow = false;
+      if (target !== official && statusRaw) {
+        u.status = statusRaw === 'inactive' ? 'disabled' : 'active';
+        disabledNow = u.status === 'disabled';
       }
       writeJsonLocked('users.json', users);
+      if (disabledNow) {
+        // Disabling must end existing access immediately, including persistent
+        // mobile sessions and registered quick-unlock devices.
+        var sess = readJsonLocked('sessions.json');
+        if (sess && sess.tokens && revokeSessionsForIn(sess, target)) writeJsonLocked('sessions.json', sess);
+        var devs = readJsonLocked('devices.json');
+        if (devs && devs.devices && revokeDevicesForIn(devs, target)) writeJsonLocked('devices.json', devs);
+      }
       appendAuditLinesLocked('PORTAL', [{
         at: Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss'),
         by: usersKey(authEmail), action: 'user-access', company: company,
@@ -6286,7 +6471,8 @@ function uploadPortalDocument(params, authEmail) {
     uploadedBy: usersKey(authEmail)
   };
   var emailed = 0;
-  return withRowLockOrThrow(function () {
+  var bulletinTo = [];
+  var saved = withRowLockOrThrow(function () {
     var st = readJsonLocked(PORTAL_STORE_FILE);
     if (!st || typeof st !== 'object') st = {};
     if (!(st.library instanceof Array)) st.library = [];
@@ -6336,16 +6522,23 @@ function uploadPortalDocument(params, authEmail) {
         Object.keys(acc).forEach(function (email) {
           if (seen[email] || !sameCompany(acc[email], coName)) return;
           seen[email] = true;
-          try {
-            if (sendAuthMail(email, '[I-PASSBOOK] Service Bulletin — ' + item.label,
-              'A service bulletin has been published for ' + item.sku + '.\\n\\n' + item.label +
-              '\\n\\nOpen the customer portal → Mandates → Service bulletins to read it.\\n' + item.url)) emailed++;
-          } catch (e) { /* one mailbox must not stop the rest */ }
+          bulletinTo.push(email);
         });
       });
     }
     return { status: 'ok', item: item, emailed: emailed, library: portalLibraryArray(), apiVersion: CONFIG.API_VERSION };
   });
+  if (bulletinTo.length) {
+    bulletinTo.forEach(function (email) {
+      try {
+        if (sendAuthMail(email, '[I-PASSBOOK] Service Bulletin - ' + item.label,
+          'A service bulletin has been published for ' + item.sku + ': ' + item.label +
+          '. Open the customer portal to read it: ' + item.url)) emailed++;
+      } catch (e) { /* one mailbox must not stop the rest */ }
+    });
+    saved.emailed = emailed;
+  }
+  return saved;
 }
 // GET getCustomerPortal — everything a signed-in customer's landing page needs, in ONE
 // round trip: their profile, the library, and the CR contact. A staff account gets an
@@ -6415,14 +6608,18 @@ function saveCustomerProfile(params, authEmail) {
     if (!st.companies || typeof st.companies !== 'object') st.companies = {};
     var prev = (st.companies[key] && typeof st.companies[key] === 'object') ? st.companies[key] : {};
     // The fleet is the desk's, so it is carried across untouched.
-    st.companies[key] = {
-      details:   cleanDetails,
-      addresses: cleanAddr,
-      contacts:  cleanCont,
-      fleet:     prev.fleet instanceof Array ? prev.fleet : [],
-      updatedAt: new Date().toISOString(),
-      updatedBy: usersKey(authEmail)
-    };
+    // Merge rather than replace: details/addresses/contacts/fleet are this form's
+    // fields, while acknowledgements and any other portal siblings written by
+    // other flows must survive a profile save untouched.
+    var merged = {};
+    Object.keys(prev).forEach(function (k) { merged[k] = prev[k]; });
+    merged.details = cleanDetails;
+    merged.addresses = cleanAddr;
+    merged.contacts = cleanCont;
+    merged.fleet = prev.fleet instanceof Array ? prev.fleet : [];
+    merged.updatedAt = new Date().toISOString();
+    merged.updatedBy = usersKey(authEmail);
+    st.companies[key] = merged;
     writeJson(PORTAL_STORE_FILE, st);
     appendAuditLinesLocked('PORTAL', [{
       at: Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss'),
@@ -6526,7 +6723,7 @@ function submitCustomerFeedback(params, authEmail) {
   var supportReason = String(
     params.supportReason || (supportRating <= 3 ? (params.message || '') : '') || ''
   ).trim().slice(0, 2000);
-  var testimonial = String(params.testimonial || '').trim();
+  var testimonial = String(params.testimonial || '').trim().slice(0, 2000);
 
   if (droneActive !== 'Yes' && droneActive !== 'No')
     throw new Error('Tell us whether your drone is active and operational.');
@@ -6577,6 +6774,9 @@ function submitCustomerFeedback(params, authEmail) {
     return k && k !== String(email).toLowerCase() && k !== sender;
   });
 
+  if (!perUserHourQuota(email, 'feedback', 3))
+    throw new Error('Too many feedback emails this hour - try again later.');
+
   var sent = false;
   if (mailQuotaOk('feedback')) {
     try {
@@ -6595,19 +6795,23 @@ function submitCustomerFeedback(params, authEmail) {
   if (!sent) throw new Error('Could not send the feedback just now. Try again in a moment.');
 
 
-  // Keep a copy for the desk. The email is the record; this append is best-effort.
+  // Keep a copy for the desk. The email is the record; this append is best-effort,
+  // but it runs under the row lock like every other portal.json writer so a
+  // concurrent profile/acknowledgement save cannot be clobbered.
   try {
-    var st = readJsonLocked(PORTAL_STORE_FILE);
-    if (!st || typeof st !== 'object') st = {};
-    if (!(st.feedback instanceof Array)) st.feedback = [];
-    st.feedback.push({
-      company: company, email: email, droneActive: droneActive, fluency: fluency,
-      challenges: challenges, droneRating: droneRating, supportRating: supportRating,
-      droneReason: droneReason, supportReason: supportReason, testimonial: testimonial,
-      at: new Date().toISOString()
+    withRowLockOrThrow(function () {
+      var st = readJsonLocked(PORTAL_STORE_FILE);
+      if (!st || typeof st !== 'object') st = {};
+      if (!(st.feedback instanceof Array)) st.feedback = [];
+      st.feedback.push({
+        company: company, email: email, droneActive: droneActive, fluency: fluency,
+        challenges: challenges, droneRating: droneRating, supportRating: supportRating,
+        droneReason: droneReason, supportReason: supportReason, testimonial: testimonial,
+        at: new Date().toISOString()
+      });
+      st.feedback = st.feedback.slice(-200);
+      writeJsonLocked(PORTAL_STORE_FILE, st);
     });
-    st.feedback = st.feedback.slice(-200);
-    writeJson(PORTAL_STORE_FILE, st);
   } catch (e) { /* the email already carried it */ }
 
   return { status: 'ok', message: 'Thank you. Your feedback has reached Customer Relations.',
@@ -6626,17 +6830,18 @@ function submitCustomerFeedback(params, authEmail) {
 // worked on this ticket", and companyActivity() reads them as work done — this is not.
 function rateIR(params, authEmail) {
   var email   = usersKey(authEmail);
-  var company = customerCompany(email);
-  if (!company) throw new Error('Forbidden: this account has no customer scope.');
-
   var ir = String(params.irNumber || '').trim();
   var stars = Math.round(Number(params.stars));
   if (!ir) return { status: 'error', message: 'Which IR is this rating for?' };
   if (!(stars >= 1 && stars <= 5)) return { status: 'error', message: 'A rating is 1 to 5.' };
-  if (!customerOwnsIR(company, ir)) throw new Error('Forbidden: ' + ir + ' is not one of your tickets.');
-
   var key = irKey(ir);
   return withRowLockOrThrow(function () {
+    // Re-resolve the caller's company scope INSIDE the lock, so a scope change
+    // between request start and commit cannot let a stale company rate a ticket.
+    var acc = readJsonLocked('access.json') || {};
+    var company = String((acc.customers && acc.customers[email]) || '').trim();
+    if (!company) throw new Error('Forbidden: this account has no customer scope.');
+    if (!customerOwnsIR(company, ir)) throw new Error('Forbidden: ' + ir + ' is not one of your tickets.');
     var store = readJsonLocked('irs.json') || {};
     var rec = store[key];
     if (!rec || typeof rec !== 'object') rec = {};
@@ -6680,14 +6885,17 @@ function savePortalConfig(params, authEmail) {
       if (!st || typeof st !== 'object') st = {};
       if (!st.companies || typeof st.companies !== 'object') st.companies = {};
       var prev = (st.companies[key] && typeof st.companies[key] === 'object') ? st.companies[key] : {};
-      st.companies[key] = {
-        addresses: prev.addresses instanceof Array ? prev.addresses : [],
-        contacts:  prev.contacts  instanceof Array ? prev.contacts  : [],
-        fleet:     cleanFleet,
-        updatedAt: new Date().toISOString(),
-        updatedBy: usersKey(authEmail)
-      };
-      writeJson(PORTAL_STORE_FILE, st);
+      // Merge rather than replace: details, acknowledgements and any other
+      // company siblings belong to other writers and must survive a fleet save.
+      var merged = {};
+      Object.keys(prev).forEach(function (k) { merged[k] = prev[k]; });
+      merged.addresses = prev.addresses instanceof Array ? prev.addresses : [];
+      merged.contacts  = prev.contacts  instanceof Array ? prev.contacts  : [];
+      merged.fleet     = cleanFleet;
+      merged.updatedAt = new Date().toISOString();
+      merged.updatedBy = usersKey(authEmail);
+      st.companies[key] = merged;
+      writeJsonLocked(PORTAL_STORE_FILE, st);
       return { status: 'ok', fleet: portalProfileFor(company).fleet, apiVersion: CONFIG.API_VERSION };
     });
   }
@@ -6954,6 +7162,28 @@ function saveCompany(params, authEmail) {
       if (moved) writeJsonLocked('access.json', acc);
     }
 
+    // Keep the portal record under the canonical key too, so a rename does not
+    // orphan the company's details, fleet and signed acknowledgements.
+    try {
+      var oldPKey = prev.name ? sameCompanyKey(prev.name) : '';
+      var newPKey = sameCompanyKey(name);
+      if (oldPKey && newPKey && oldPKey !== newPKey) {
+        var pst = readJsonLocked(PORTAL_STORE_FILE);
+        if (pst && pst.companies && pst.companies[oldPKey]) {
+          var oldRec = pst.companies[oldPKey];
+          if (!pst.companies[newPKey]) {
+            pst.companies[newPKey] = oldRec;
+          } else {
+            Object.keys(oldRec).forEach(function (pk) {
+              if (pst.companies[newPKey][pk] === undefined) pst.companies[newPKey][pk] = oldRec[pk];
+            });
+          }
+          delete pst.companies[oldPKey];
+          writeJsonLocked(PORTAL_STORE_FILE, pst);
+        }
+      }
+    } catch (e) { /* portal store absent/blocked: profile alias lookup still covers it */ }
+
     return { status: 'ok', key: key, name: name, moved: moved,
              message: (prev.name ? 'Saved ' : 'Added ') + name + '.' +
                       (sheets.length ? ' It also answers to ' + sheets.length + ' other spelling(s) on the tickets.' : '') +
@@ -7027,9 +7257,18 @@ function publicCorrections() {
   return { items: correctionsStore().items };
 }
 
+// A department switched off with active:'no' grants nothing on either axis.
+// Membership in it still exists for history, but every authority check must
+// resolve the department record through this active test.
+function isDepartmentActive(key) {
+  var d = accessStore().departments[key];
+  if (!d) return false;
+  return String(d.active === undefined ? 'yes' : d.active).trim().toLowerCase() !== 'no';
+}
+
 function canDecideCorrection(authEmail) {
   if (isAdminEmail(authEmail)) return true;
-  return getUserDepartments(authEmail).indexOf('cr') > -1;
+  return getUserDepartments(authEmail).indexOf('cr') > -1 && isDepartmentActive('cr');
 }
 
 function requireCorrectionRights(authEmail) {
@@ -7179,7 +7418,7 @@ function postmasterRecipients() {
   Object.keys(memberships).forEach(function (email) {
     var deps = memberships[email] instanceof Array ? memberships[email] : [];
     var isCr = deps.some(function (d) { return String(d || '').toLowerCase() === 'cr'; });
-    if (isCr) add(email);
+    if (isCr && isDepartmentActive('cr')) add(email);
   });
   (CONFIG.ADMIN_EMAILS || []).forEach(add);
   return out;
@@ -7198,14 +7437,18 @@ function sendPostmaster(params, authEmail) {
   // small enough that this path can never become a way to send a large document.
   if (body.length > 12000) body = body.slice(0, 12000) + '\n…';
 
-  var to = postmasterRecipients();
-  if (!to.length) {
-    return { status: 'error', message: 'No CR recipient is available to receive the digest.' };
-  }
-
-  // ONE lock around read-number → send → write-number. Without it two taps at the
+  // ONE lock around read-number -> send -> write-number. Without it two taps at the
   // same moment could both pass the two-hour gap and both take the same number.
   return withRowLock(function () {
+    // Re-resolve the CR recipient list INSIDE the lock, from fresh access state:
+    // a member removed or department deactivated while the request waited must
+    // not receive this digest, and the caller must still hold CR authority.
+    try { readJsonLocked('access.json'); } catch (e) { /* fresh read best-effort */ }
+    requireCorrectionRights(authEmail);
+    var to = postmasterRecipients();
+    if (!to.length) {
+      return { status: 'error', message: 'No CR recipient is available to receive the digest.' };
+    }
     var props = PropertiesService.getScriptProperties();
     var now = Date.now();
     var last = Number(props.getProperty(POSTMASTER_LAST_KEY) || 0);
@@ -7218,7 +7461,7 @@ function sendPostmaster(params, authEmail) {
       };
     }
 
-    if (!mailQuotaOk('nudge')) {
+    if (!mailQuotaOkLocked('nudge')) {
       return { status: 'error', message: 'The daily mail ceiling is reached. Nothing was sent.' };
     }
 
@@ -7324,6 +7567,8 @@ function setUserStatus(params, authEmail) {
     if (status === 'disabled') {
       var sess = readJsonLocked('sessions.json');
       if (sess && sess.tokens && revokeSessionsForIn(sess, email)) writeJsonLocked('sessions.json', sess);
+      var devs = readJsonLocked('devices.json');
+      if (devs && devs.devices && revokeDevicesForIn(devs, email)) writeJsonLocked('devices.json', devs);
     }
     // `status` is the success/failure word every caller tests — so the account's
     // new state travels as `userStatus`, NOT as a second `status` key. A duplicate
@@ -7522,7 +7767,27 @@ function purgeUsers(params, authEmail) {
       delete memberships[e];
     });
     access.memberships = memberships;
+    // The customer scope is a grant like any membership: a purged account must
+    // not leave a stale company scope that a later account on the same address
+    // would inherit. Purge removes every non-admin account, so every non-admin
+    // customer scope goes with them.
+    if (access.customers && typeof access.customers === 'object') {
+      Object.keys(access.customers).forEach(function (e) {
+        if (!e.trim() || isAdminEmail(e)) return;
+        delete access.customers[e];
+      });
+    }
     writeJsonLocked('access.json', access);
+
+    // And every outstanding code, so an unexpired 8-hour sign-in code cannot
+    // mint a staff session for a removed address (or a re-created one).
+    var codeRaw = readJsonLocked('codes.json');
+    if (codeRaw && codeRaw.entries instanceof Array) {
+      var keptCodes = codeRaw.entries.filter(function (e) { return e && isAdminEmail(e.email); });
+      if (keptCodes.length !== codeRaw.entries.length) {
+        writeJsonLocked('codes.json', { entries: keptCodes });
+      }
+    }
 
     // And every session, so a still-open tab can't keep working on a dead account.
     // Admins are spared here for the same reason their accounts are: revoking the
@@ -7537,6 +7802,20 @@ function purgeUsers(params, authEmail) {
         s.revokedAt = now;
       });
       writeJsonLocked('sessions.json', sess);
+    }
+
+    // Quick-unlock device tokens die with the accounts too: a later account that
+    // reuses the same mailbox must not inherit an old device's permanent bypass.
+    var devs = readJsonLocked('devices.json');
+    if (devs && devs.devices) {
+      var devChanged = false;
+      Object.keys(devs.devices).forEach(function (t) {
+        var d = devs.devices[t];
+        if (!d || isAdminEmail(d.email)) return;
+        delete devs.devices[t];
+        devChanged = true;
+      });
+      if (devChanged) writeJsonLocked('devices.json', devs);
     }
 
     return { status: 'ok', removed: plan, count: plan.length, backup: backup,
@@ -7708,7 +7987,15 @@ function createIRFromApp(params, authEmail) {
   }
   var issueDesc = String(params.issueDesc || '').trim();
   if (!issueDesc) throw new Error('Describe the problem before submitting.');
-  var contactEmail = String(params.contactEmail || '').trim() || usersKey(authEmail);
+  var ownEmail = usersKey(authEmail);
+  var contactEmail = String(params.contactEmail || '').trim() || ownEmail;
+  // Acknowledgements are outbound mail from Indrones. A customer may use their
+  // own account address or an approved internal/existing address, never an
+  // arbitrary external mailbox (which would turn createIR into a mail relay).
+  if (!validEmail(contactEmail)) throw new Error('Enter a valid contact email address.');
+  if (contactEmail !== ownEmail && !isMailRecipientAllowed(contactEmail)) {
+    throw new Error('Acknowledgements can only be sent to your own account email or an approved Indrones address.');
+  }
   var customerName = isCustomer
     ? String((findUser(usersKey(authEmail)) && userField(findUser(usersKey(authEmail)), 'name')) || authEmail).trim()
     : String(params.customerName || '').trim();
@@ -7721,6 +8008,8 @@ function createIRFromApp(params, authEmail) {
   // is one email to the reporter (the session's own address), from the deployment
   // account, with no CC - exactly the rule given on 2026-11-08.
   if (String(params.sample || '') === '1') {
+    if (!perUserHourQuota(authEmail, 'sample', 5))
+      return { status: 'error', message: 'Too many sample reports this hour - try again later.' };
     var sampleRef = 'SAMPLE-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyyMMdd-HHmmss');
     var sampleFiles = params.files instanceof Array ? params.files : [];
     var sampleFields = {
@@ -7751,31 +8040,6 @@ function createIRFromApp(params, authEmail) {
                : 'Sample checked, but the email could not be sent.' };
   }
 
-  var current = currentIRRegistry();
-  var ir = appNextIRNumber(current);
-  var now = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss');
-  var fields = {
-    irNumber: ir,
-    dateRaised: now,
-    incidentDate: String(params.incidentDate || '').trim(),
-    incidentTime: String(params.incidentTime || '').trim(),
-    droneId: serial,
-    droneModel: displayModel,
-    accessoryName: isAccessory ? accessoryName : '',
-    companyName: company,
-    customerName: customerName,
-    contactPhone: String(params.contactPhone || '').trim(),
-    contactEmail: contactEmail,
-    spoc: String(params.spoc || '').trim(),
-    courierTracking: String(params.courierTracking || '').trim(),
-    issueType: String(params.issueType || '').trim(),
-    issueDesc: issueDesc,
-    incidentLocationWeather: String(params.incidentLocationWeather || '').trim(),
-    evidenceFormN: '',
-    evidenceFormQ: '',
-    summaryLink: ''
-  };
-
   var files = params.files instanceof Array ? params.files : [];
   files.forEach(function (f) {
     if (!f || !f.name || !f.base64) return;
@@ -7786,7 +8050,37 @@ function createIRFromApp(params, authEmail) {
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error('The service desk is busy. Try again in a moment.');
+  var result = null;
+  var ack = null;
   try {
+    // The IR number is chosen INSIDE the script lock. Computing it before the
+    // lock let two concurrent submissions pick the same number and overwrite
+    // one ticket; re-reading the registry here makes the reservation atomic.
+    var current = currentIRRegistry();
+    var ir = appNextIRNumber(current);
+    var now = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss');
+    var fields = {
+      irNumber: ir,
+      dateRaised: now,
+      incidentDate: String(params.incidentDate || '').trim(),
+      incidentTime: String(params.incidentTime || '').trim(),
+      droneId: serial,
+      droneModel: displayModel,
+      accessoryName: isAccessory ? accessoryName : '',
+      companyName: company,
+      customerName: customerName,
+      contactPhone: String(params.contactPhone || '').trim(),
+      contactEmail: contactEmail,
+      spoc: String(params.spoc || '').trim(),
+      courierTracking: String(params.courierTracking || '').trim(),
+      issueType: String(params.issueType || '').trim(),
+      issueDesc: issueDesc,
+      incidentLocationWeather: String(params.incidentLocationWeather || '').trim(),
+      evidenceFormN: '',
+      evidenceFormQ: '',
+      summaryLink: ''
+    };
+
     var root = null;
     try {
       root = DriveApp.getFolderById(byIdFolderId());
@@ -7860,18 +8154,20 @@ function createIRFromApp(params, authEmail) {
     var covFile = emailCoverageFile(root, true);
     if (covFile) covFile.setContent(JSON.stringify(cov, null, 2));
 
-    try {
-      if (contactEmail) {
-        sendIrAcknowledgement(contactEmail, fields, ir, false, false,
-                              irAcknowledgementCc(reporterIsEmployee, reporterTeam));
-      }
-    } catch (e) { /* the IR exists even if the acknowledgement cannot be sent */ }
-
-    return { status: 'ok', irNumber: ir, summaryUrl: isCustomer ? '' : summary.getUrl(),
-             message: 'IR ' + ir + ' raised.' };
+    result = { status: 'ok', irNumber: ir, summaryUrl: isCustomer ? '' : summary.getUrl(),
+               message: 'IR ' + ir + ' raised.' };
+    ack = { to: contactEmail, fields: fields, ir: ir,
+            cc: irAcknowledgementCc(reporterIsEmployee, reporterTeam) };
   } finally {
     lock.releaseLock();
   }
+  // The acknowledgement mail is sent AFTER the lock is released: MailApp is slow
+  // and mailQuotaOk takes its own lock for the daily counter.
+  if (ack && ack.to) {
+    try { sendIrAcknowledgement(ack.to, ack.fields, ack.ir, false, false, ack.cc); }
+    catch (e) { /* the IR exists even if the acknowledgement cannot be sent */ }
+  }
+  return result;
 }
 function listIRs(authEmail) {
   var grid = intakeGrid();
@@ -8288,6 +8584,10 @@ function assertSentinelWritable(irNumber, sectionId) {
     // A real-world id, and nothing else: no whitespace, quotes or slashes, so a
     // key cannot escape its namespace or become a path segment in Drive.
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(key)) throw new Error('Invalid key for ' + irNumber + ': ' + key);
+    // __IRS__ keys are real IR numbers (they become audit subjects and ticket
+    // state keys); a reserved name like 'signins' or 'PORTAL' must never be a
+    // sectionId there.
+    if (irNumber === '__IRS__' && !/^IR\d{1,6}$/.test(key)) throw new Error('Invalid IR key for __IRS__: ' + key);
     return;
   }
   if (allowed.indexOf(key) < 0) throw new Error('Unknown key for ' + irNumber + ': ' + key);
@@ -8499,9 +8799,8 @@ function saveSection(irNumber, sectionId, fields, files, savedBy, mode) {
     // INSIDE the sentinel arm, not beside it: a top-level `if` here would let a
     // sentinel write fall through into the canEdit check below, which is written for
     // real sections and rejects every sentinel key.
-    if (String(irNumber) === '__CONFIG__' && String(sectionId) === 'analyser' &&
-        access.role !== 'admin')
-      throw new Error('Forbidden: only an admin may change the flight-log limits.');
+    if (String(irNumber) === '__CONFIG__' && access.role !== 'admin')
+      throw new Error('Forbidden: only an admin may change the shared app configuration.');
   }
   else if (RETIRED_SECTION_IDS.indexOf(String(sectionId)) > -1)
     // sec-g/sec-h/sec-i were merged into sec-f/sec-g. A client on a stale service
@@ -8594,6 +8893,20 @@ function saveSection(irNumber, sectionId, fields, files, savedBy, mode) {
   var reopenIR = '';
   var result = withRowLockOrThrow(function () {
     var lines;
+    // Re-check authority INSIDE the lock against a fresh access.json: a revoke or
+    // disable that landed while this save waited must not let a stale permission
+    // snapshot commit. readJsonLocked refreshes the memo getEffectiveAccess reads.
+    var freshAccess;
+    try { readJsonLocked('access.json'); freshAccess = getEffectiveAccess(savedBy); }
+    catch (e) { throw e; }
+    if (freshAccess && freshAccess.role === 'customer')
+      throw new Error('Forbidden: your account does not have access to saving records.');
+    if (isSentinel) {
+      if (String(irNumber) === '__CONFIG__' && freshAccess.role !== 'admin')
+        throw new Error('Forbidden: only an admin may change the shared app configuration.');
+    } else if (freshAccess.role !== 'admin' && !canEdit(freshAccess.permissions, sectionId)) {
+      throw new Error('Forbidden: you do not have edit access to ' + sectionId + '.');
+    }
     if (isSentinel) {
       var storeFile = sentinelStoreFile(irNumber);
       if (!storeFile) throw new Error('Unknown app store: ' + irNumber);
@@ -8749,6 +9062,14 @@ function restoreField(irNumber, sectionId, fieldId, value, expectCurrent, by, la
   if (String(irNumber).indexOf('__') === 0)
     throw new Error('An app store cannot be restored through this action.');
   assertRealIR(irNumber);
+  if (!/^[a-z]_[A-Za-z0-9_]{1,80}$/.test(String(fieldId)))
+    throw new Error('Invalid field name for restore.');
+  // The Overview's customer-intake fields are app-owned and read-only; the same
+  // strip saveSection applies must also cover the restore path.
+  if (String(sectionId) === OVERVIEW_KEY &&
+      ['a_irNumber','a_droneId','a_dateRaised','a_issueType','a_issueDesc','a_customerName',
+       'a_contactEmail','a_incidentLocationWeather','a_evidence','a_companyName'].indexOf(String(fieldId)) > -1)
+    throw new Error('Forbidden: that intake field is read-only and cannot be restored here.');
 
   var access = getEffectiveAccess(by);
   if (RETIRED_SECTION_IDS.indexOf(String(sectionId)) > -1)
@@ -8963,9 +9284,11 @@ function isMailRecipientAllowed(to) {
 }
 
 function sendNudgeEmail(params, authEmail) {
-  var to       = (params.to || '').trim();
-  var fromName = (params.fromName || authEmail || 'Someone');
-  var irNumber = params.irNumber || '';
+  var to       = String(params.to || '').replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim();
+  var fromName = String(params.fromName || authEmail || 'Someone').replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').slice(0, 120);
+  // irNumber rides in the Subject header. Strip line breaks and control
+  // characters so a crafted value cannot inject extra mail headers (Bcc etc.).
+  var irNumber = String(params.irNumber || '').replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 60);
   var message  = params.message || '';
   var context  = params.context || '';
   // WHY A KIND AT ALL. An assignment already rides the comment machinery - the bell,

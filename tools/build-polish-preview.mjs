@@ -532,7 +532,7 @@ const TRIO = ['subtle', 'moderate', 'noticeable'].map(l => `
   </div>`).join('');
 
 const html = `<title>I-PASSBOOK Polish Review</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&display=swap">
+<link rel="stylesheet" href="../assets/fonts/inter.css">
 <style>
 ${themed(tokensCss)}
 ${paletteCss}

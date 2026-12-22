@@ -442,6 +442,6 @@ r.ok('a failed auto-save tells the user AND reports to the admin',
   /contact the admin immediately/.test(appJs));
 r.ok('the backend has one capped admin notice endpoint for that report',
   fs.readFileSync(new URL('../backend.gs', import.meta.url), 'utf8')
-    .match(/function reportInspectorAlert[\s\S]{0,1600}sendAdminNotice/));
+    .match(/function reportInspectorAlert[\s\S]{0,2600}sendAdminNotice/));
 
 r.finish();

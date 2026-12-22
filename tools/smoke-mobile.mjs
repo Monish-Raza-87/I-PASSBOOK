@@ -110,7 +110,7 @@ r.ok('the report form keeps a draft, restores it, and clears it on a successful 
   /readReportDraft/.test(portalJs) &&
   /writeReportDraft/.test(portalJs) &&
   /restoreReportDraft/.test(portalJs) &&
-  /localStorage\.removeItem\(DRAFT_KEY\)/.test(portalJs) &&
+  /localStorage\.removeItem\(reportDraftKey\(\)\)/.test(portalJs) &&
   /Re-attach any evidence files/.test(portalJs));
 
 r.ok('...and an app shortcut can name a customer route without a hash',

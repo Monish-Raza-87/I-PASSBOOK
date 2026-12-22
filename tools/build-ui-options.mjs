@@ -2097,20 +2097,37 @@ const ILLUSTRATIONS = {
 // The vendored files themselves are left exactly as downloaded, metadata and all
 // — provenance belongs on disk, not in the page.
 let illInstance = 0;
+// Strip active content from a vendored illustration before inlining it: the
+// preview pages are served from the app's own origin, so a tampered SVG must not
+// bring scripts, event handlers, foreignObject, animation or non-local links.
+function sanitizeVendoredSvg(svg) {
+  let s = String(svg || '');
+  s = s.replace(/<\s*(script|foreignObject|iframe|object|embed|animate\w*|set)\b[\s\S]*?<\/\s*\1\s*>/gi, '');
+  s = s.replace(/<\s*(script|foreignObject|iframe|object|embed|animate\w*|set)\b[^>]*\/?\s*>/gi, '');
+  s = s.replace(/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  s = s.replace(/\s+(?:href|xlink:href|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (full, val) => {
+    const raw = String(val).replace(/^['"]|['"]$/g, '').trim();
+    return raw.startsWith('#') ? full : '';
+  });
+  s = s.replace(/\s+style\s*=\s*("[^"]*"|'[^']*')/gi, (full, val) => (
+    /url\s*\(|expression\s*\(|javascript:/i.test(val) ? '' : full
+  ));
+  return s;
+}
 const inlineSvg = (slug, cls) => {
   // One number for the whole call, taken once. Advancing it per id would give
   // each id a different prefix and leave every href pointing at the last one
-  // seen — a set of refs that resolve to the wrong element or to nothing.
+  // seen - a set of refs that resolve to the wrong element or to nothing.
   const n = ++illInstance;
   // Ids inside one file are not unique either, and that is the vendored files'
   // own doing, not a mistake here: they are Sketch exports, and Sketch emits one
-  // id per SHAPE — unboxing.svg carries id="ink-shape" SEVENTEEN times. Those
+  // id per SHAPE - unboxing.svg carries id="ink-shape" SEVENTEEN times. Those
   // duplicates are unreferenced labels, so the file renders fine on its own, but
   // pasting it into a page inherits seventeen collisions. So the first occurrence
   // keeps the plain name and the rest are numbered, which also matches how a
   // browser resolves a repeated id: the first one, in document order.
   const seen = new Map();
-  return read(ILLUSTRATIONS[slug])
+  return sanitizeVendoredSvg(read(ILLUSTRATIONS[slug]))
     .replace(/<\?xml[\s\S]*?\?>/g, '')
     .replace(/<!DOCTYPE[^>]*>/gi, '')
     .replace(/<!--[\s\S]*?-->/g, '')
@@ -3012,8 +3029,12 @@ const written = Object.keys(FILES);
 written.filter(f => f.endsWith('.html')).forEach(f => {
   const html = FILES[f];
   if (!html.includes(`preview.css?v=${cssHash}`)) problems.push(`${f} does not link the hashed stylesheet`);
-  if (/<script/i.test(html)) problems.push(`${f} carries a script — these pages must stay inert`);
+  if (/<script/i.test(html)) problems.push(`${f} carries a script - these pages must stay inert`);
   if (/https?:\/\//.test(html.replace(/https?:\/\/www\.w3\.org/g, ''))) problems.push(`${f} reaches out to a third party`);
+  if (/\son[a-z]+\s*=/i.test(html)) problems.push(`${f} carries an inline event handler`);
+  if (/javascript:|data:text\/html|<foreignObject|<iframe|<object|<embed/i.test(html)) {
+    problems.push(`${f} carries active content from an inlined asset`);
+  }
 });
 // A skin that leaked into another option would make two of the three look alike
 // and the review worthless. So: walk each skin at brace depth 0 and require every

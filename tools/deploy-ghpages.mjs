@@ -146,6 +146,10 @@ const SERVED = [
   'preview/customer-portal/landing-3-index-rail.html',
   'preview/customer-portal/landing-4-staggered-ledger.html',
   'preview/customer-portal/portal-landing-variants.css',
+  // Self-hosted Inter (no third-party font requests).
+  'assets/fonts/inter.css',
+  'assets/fonts/inter-latin.woff2',
+  'assets/fonts/inter-latin-ext.woff2',
   'assets/apple-touch-icon.png',
   // The brand panel's two grounds. BOTH ARE DEPLOYED, because the choice between them is
   // still open — `data-ground` on the panel is one word, and the loser's PNG goes from

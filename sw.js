@@ -21,7 +21,7 @@
 // name from being filled with bodies the browser's HTTP cache had already gone
 // stale on. That combination — a new name AND fresh bodies inside it — is what
 // makes the app's "update available" check honest.
-const CACHE_NAME = 'ipassbook-v219';
+const CACHE_NAME = 'ipassbook-v220';
 
 // The landing film gets its OWN cache, and that is not tidiness: CACHE_NAME is
 // deleted on every activate, so a 12 MB product film stored in the shell would be
@@ -64,6 +64,9 @@ const SHELL = [
   // first visit and read by almost nobody.
   './faq.html',
   './pwa.js',
+  './assets/fonts/inter.css', // self-hosted Inter (no third-party font request)
+  './assets/fonts/inter-latin.woff2',
+  './assets/fonts/inter-latin-ext.woff2',
   './assets/icon-192.png',
   './assets/icon-mark.png',   // the borderless mark the app itself shows
   './assets/icon-mark-silver.png', // the silver-yellow mark the sidebar and wait screen show

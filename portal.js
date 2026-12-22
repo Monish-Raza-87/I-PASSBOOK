@@ -1059,6 +1059,14 @@
     // a File object is not serialisable, and silently keeping 50 MB in localStorage
     // would be worse than asking the customer to attach it again. The note says so.
     const DRAFT_KEY = 'ipbc_report_draft_v1';
+    // Scope drafts to the signed-in account so the next customer/staff user on
+    // the same device never restores somebody else's unsent report.
+    const reportScope = () => {
+      const prof = storedMe();
+      const em = (ME && ME.email) || (prof && prof.email) || '';
+      return String(em).toLowerCase().trim();
+    };
+    const reportDraftKey = () => DRAFT_KEY + '::' + (reportScope() || 'anon');
     const draftNote = document.getElementById('rep-draft-note');
     const draftClear = document.getElementById('rep-draft-clear');
     const draftField = id => document.getElementById(id);
@@ -1068,7 +1076,7 @@
       if (el && v != null) el.value = String(v);
     };
     const readReportDraft = () => {
-      try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); }
+      try { return JSON.parse(localStorage.getItem(reportDraftKey()) || 'null'); }
       catch (e) { return null; }
     };
     const writeReportDraft = () => {
@@ -1094,8 +1102,8 @@
       const meaningful = ['model', 'suffix', 'full', 'fleet', 'team', 'desc', 'loc',
         'phone', 'spoc', 'courier', 'accessory', 'company'].some(k => String(data[k] || '').trim());
       try {
-        if (meaningful) localStorage.setItem(DRAFT_KEY, JSON.stringify(data));
-        else localStorage.removeItem(DRAFT_KEY);
+        if (meaningful) localStorage.setItem(reportDraftKey(), JSON.stringify(data));
+        else localStorage.removeItem(reportDraftKey());
       } catch (e) { /* storage blocked: the form still works, it just cannot resume */ }
     };
     let draftTimer = null;
@@ -1143,7 +1151,7 @@
     form.addEventListener('change', queueReportDraft);
     if (draftClear) {
       draftClear.addEventListener('click', () => {
-        try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
+        try { localStorage.removeItem(reportDraftKey()); } catch (e) { /* ignore */ }
         if (draftNote) draftNote.hidden = true;
       });
     }
@@ -1247,7 +1255,7 @@
           if (isUnauthorized(res)) { close(); forget(); location.replace(appLoginUrl()); return; }
           throw new Error(msgOf(res));
         }
-        try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* already gone / blocked */ }
+        try { localStorage.removeItem(reportDraftKey()); } catch (e) { /* already gone / blocked */ }
         if (draftNote) draftNote.hidden = true;
         const okTitle = SAMPLE
           ? 'Sample report received.'
@@ -1490,9 +1498,13 @@
   // returns an HTML error page — fails the parse and is reported as unreachable, which is
   // what it is.
   function apiGet(action, params) {
-    const q = new URLSearchParams(Object.assign({ action: action }, params || {}));
-    if (token()) q.set('sessionToken', token());
-    return fetch(PORTAL.GAS_URL + '?' + q.toString(), { cache: 'no-store' })
+    // Read actions POST their fields too: the session token never belongs in a
+    // query string that Apps Script writes to its execution log.
+    const fd = new FormData();
+    fd.append('action', action);
+    Object.keys(params || {}).forEach(k => fd.append(k, params[k]));
+    if (token()) fd.append('sessionToken', token());
+    return fetch(PORTAL.GAS_URL, { method: 'POST', body: fd, cache: 'no-store' })
       .then(r => r.json())
       .catch(() => ({ status: 'error', message: REACH }));
   }
@@ -2725,6 +2737,7 @@
   };
 
   const INTAKE_KEY = 'ipbc_iira_intake_v1';
+  const intakeDraftKey = () => INTAKE_KEY + '::' + (((ME && ME.email) || (storedMe() && storedMe().email) || '').toLowerCase().trim() || 'anon');
   const INTAKE_LANG_KEY = 'ipbc_iira_lang';
   const INTAKE_SPEAK_KEY = 'ipbc_iira_speak';
   const INTAKE_VOICE_ACK = 'ipbc_iira_voice_ack';
@@ -3251,8 +3264,8 @@
       const a = IIRA.draft || {};
       const meaningful = a.model || a.desc || a.type || a.fleetIndex !== null ||
         a.serialSuffix || a.serialFull || a.accessory;
-      if (!meaningful) { localStorage.removeItem(INTAKE_KEY); return; }
-      localStorage.setItem(INTAKE_KEY, JSON.stringify({
+      if (!meaningful) { localStorage.removeItem(intakeDraftKey()); return; }
+      localStorage.setItem(intakeDraftKey(), JSON.stringify({
         savedAt: Date.now(),
         lang: IIRA.lang,
         stepId: IIRA.stepId,
@@ -3264,7 +3277,7 @@
 
   function iiraRead() {
     try {
-      const d = JSON.parse(localStorage.getItem(INTAKE_KEY) || 'null');
+      const d = JSON.parse(localStorage.getItem(intakeDraftKey()) || 'null');
       if (!d || !d.draft) return null;
       return d;
     } catch (e) { return null; }
@@ -3278,7 +3291,7 @@
   }
 
   function iiraClearDraft() {
-    try { localStorage.removeItem(INTAKE_KEY); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem(intakeDraftKey()); } catch (e) { /* ignore */ }
   }
 
   function iiraProgress(step, steps) {
@@ -4354,6 +4367,15 @@
   }
   function signOut() {
     const t = token();
+    // Explicit sign-out clears this account's saved report / guided-intake drafts
+    // (both scoped and the legacy unscoped keys) so nothing is left on a shared device.
+    try {
+      const em = ((ME && ME.email) || (storedMe() && storedMe().email) || '').toLowerCase().trim() || 'anon';
+      localStorage.removeItem('ipbc_report_draft_v1::' + em);
+      localStorage.removeItem('ipbc_iira_intake_v1::' + em);
+      localStorage.removeItem('ipbc_report_draft_v1');
+      localStorage.removeItem('ipbc_iira_intake_v1');
+    } catch (e) { /* storage blocked */ }
     forget();
     // Revoke with keepalive: the redirect below must not cancel the one request that
     // makes the token dead outside this browser.

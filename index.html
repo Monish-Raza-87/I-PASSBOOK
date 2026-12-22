@@ -5,11 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>I-PASSBOOK | Indrones After-Sales</title>
   <meta name="description" content="Indrones Product After Sales Service Book — track, manage, and resolve customer IRs end-to-end." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <!-- Inter Variable: the app relies on optical sizing and weight 420, so the
-       static Inter weights must be dropped for the variable axis. -->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&display=swap" rel="stylesheet" />
+<!-- Inter Variable, self-hosted (assets/fonts/inter.css): no third-party font
+     request. The app relies on optical sizing and weight 420, so the static
+     Inter weights are dropped for the variable axis. -->
+  <link rel="stylesheet" href="assets/fonts/inter.css" />
 
   <!-- Design system, in cascade order. Plain CSS, no build step.
        palette.css must sit directly after tokens.css: it re-points the accent
@@ -142,14 +141,22 @@
       // `#ssoerr=` hash does not start with `#sso=` (the prefix test matches app.js's
       // isHandoffReturn()).
       if ((location.hash || '').indexOf('#sso=') === 0) {
-        document.documentElement.setAttribute('data-sso', 'wait');
-        // Persist the code BEFORE the first paint. A mobile browser or a standalone
-        // app can hand the return to a fresh context that loses the fragment on a
-        // reload; checkHandoff() already reads this key, so writing it here is what
-        // makes that recovery cover the case it was added for.
         try {
-          sessionStorage.setItem('pending_sso_code', decodeURIComponent(location.hash.slice(5)));
-        } catch (e) { /* storage blocked */ }
+          const parts = location.hash.slice(5).split('&');
+          let state = '';
+          for (let i = 1; i < parts.length; i++) {
+            const eq = parts[i].indexOf('=');
+            if (eq > 0 && parts[i].slice(0, eq) === 'state') state = decodeURIComponent(parts[i].slice(eq + 1));
+          }
+          const code = decodeURIComponent(parts[0] || '');
+          const expected = localStorage.getItem('pending_sso_state') || '';
+          if (code && state && expected && state === expected) {
+            document.documentElement.setAttribute('data-sso', 'wait');
+            // Persist the code BEFORE the first paint. localStorage (not
+            // sessionStorage) because Android returns Google in another tab.
+            try { localStorage.setItem('pending_sso_code', code); } catch (e) { /* storage blocked */ }
+          }
+        } catch (e) { /* malformed fragment: let app.js show a normal auth error */ }
       }
     })();
   </script>

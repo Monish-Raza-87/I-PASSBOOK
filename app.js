@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v219';
+const APP_VERSION = 'v220';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -258,8 +258,57 @@ function clearLocalAuth() {
     localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem('ipb_user');   // legacy key from the sessionStorage build
     sessionStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem('pending_sso_code');
+    localStorage.removeItem('pending_sso_state');
+    localStorage.removeItem('pending_sso_state_at');
   } catch { /* non-fatal */ }
   try { if (typeof stopNudgePolling === 'function') stopNudgePolling(); } catch { /* non-fatal */ }
+  resetInMemorySessionState();
+}
+
+// Drop every per-account in-memory object when a session ends or a different
+// account signs in, so the next account (including a customer on a shared
+// browser) never sees the previous staff account's ticket list, open ticket,
+// correction ledger or access roster while the fresh fetch is in flight.
+function resetInMemorySessionState() {
+  // Reassign rather than mutating in place: tests (and any shared reference)
+  // may still hold the array that was in allIRs.
+  allIRs = [];
+  currentIR = null;
+  currentSectionData = {};
+  legacyMap = {};
+  irState = {};
+  irStateSyncedAt = null;
+  corrections = { items: {} };
+  accessCache = { users: [], departments: [], companies: [], apiVersion: 0 };
+  currentView = 'index';
+  _openSeq++;
+  _irsReady = null;
+  try {
+    localStorage.removeItem('ipb_inward_options');
+    localStorage.removeItem('ipb_iqc_config');
+    localStorage.removeItem('ipb_team_directory');
+    localStorage.removeItem('ipb_analyser_config');
+  } catch { /* storage blocked */ }
+  try { _configSections = null; } catch { /* ignore */ }
+  try { iqcZones = JSON.parse(JSON.stringify(IQC_ZONES_DEFAULTS)); iqcResultOptions = IQC_RESULT_OPTIONS_DEFAULTS.slice(); } catch { /* ignore */ }
+  try { teamDirectory = TEAM_DIRECTORY_DEFAULTS.map(d => ({ ...d })); teamRoster = []; } catch { /* ignore */ }
+  try { nudges = []; editingNudgeId = null; nudgeModalCtx = null; nudgeSelectedEmail = null; } catch { /* ignore */ }
+  try {
+    logState.report = null; logState.fileName = ''; logState.fileSize = 0;
+    logState.progress = 0; logState.busy = false; logState.error = '';
+    logState.pushed = ''; logState.chartPreset = ''; logState.viewRange = null;
+    logState.selectedChannels = null; logState.fileObject = null; logState.irSource = null;
+    logState.irNumber = ''; logState.irFiles = []; logState.irFilesBusy = false; logState.irFilesError = '';
+    logState.irLogFolders = []; logState.irFoldersScanned = []; logState.irLogFoldersBusy = false;
+    logState.irLogFoldersError = ''; logState.irLogFoldersAt = 0; logState.irFoldersKnown = false;
+  } catch { /* ignore */ }
+  try {
+    if (_chatHandle && typeof _chatHandle.destroy === 'function') _chatHandle.destroy();
+    _chatHandle = null; _chatOpen = false;
+  } catch { /* ignore */ }
+  try { dockIRs.length = 0; } catch { /* declared later */ }
+  try { if (_configSections) _configSections = null; } catch { /* ignore */ }
 }
 
 // NOTE — there is deliberately no `forceReauth()` here. An earlier build had one
@@ -792,7 +841,23 @@ function postAuth(action, fields) {
 // this, and it is the one thing not verifiable from here. If it does not, the door
 // says so on its own page rather than signing the wrong person in.
 function googleStartUrl() {
-  const door = CONFIG.SSO_URL + '?action=googleStart';
+  // A random state binds the handoff code to this browser: the backend stores it
+  // with the code and the app refuses a return whose state does not match. This
+  // blocks login CSRF (attacker's code opening in a victim's browser).
+  let state = '';
+  try {
+    const buf = new Uint8Array(16);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
+    else for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 256);
+    state = Array.from(buf, b => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) { state = String(Date.now()) + Math.random().toString(16).slice(2); }
+  // localStorage, not sessionStorage: on Android the installed app opens Google
+  // in another tab, and the returning tab shares localStorage but not sessionStorage.
+  try {
+    localStorage.setItem('pending_sso_state', state);
+    localStorage.setItem('pending_sso_state_at', String(Date.now()));
+  } catch (e) { /* storage blocked: the exchange will still require the returned state */ }
+  const door = CONFIG.SSO_URL + '?action=googleStart&state=' + encodeURIComponent(state);
   return 'https://accounts.google.com/AccountChooser?continue=' + encodeURIComponent(door);
 }
 
@@ -800,9 +865,11 @@ function googleStartUrl() {
 // which uses _origFetch — so no session token is ever attached. That matters on a
 // shared machine: the credential here is the handoff code, and riding the previous
 // person's I-PASSBOOK token along would be the exact hole this door must not have.
-function googleExchangeBackend(code) {
+function googleExchangeBackend(code, state) {
   if (!code) return Promise.resolve({ status: 'error', message: 'Google sign-in did not return a code.' });
-  return postAuth('googleExchange', { code, device: deviceLabel(), version: APP_VERSION });
+  const extra = { code, device: deviceLabel(), version: APP_VERSION };
+  if (state) extra.state = state;
+  return postAuth('googleExchange', extra);
 }
 
 // What the door sent back, read ONCE at boot and then wiped from the address bar.
@@ -817,29 +884,63 @@ function googleExchangeBackend(code) {
 function checkHandoff() {
   const h = location.hash || '';
   let out = null;
+  const clearPending = () => {
+    try {
+      localStorage.removeItem('pending_sso_code');
+      localStorage.removeItem('pending_sso_state');
+      localStorage.removeItem('pending_sso_state_at');
+    } catch (e) { /* storage blocked */ }
+    try { sessionStorage.removeItem('pending_sso_code'); } catch (e) { /* legacy */ }
+  };
 
-  // 1. Try to get from URL hash
+  // 1. Try to get from URL hash. Malformed percent-encoding must never abort
+  // boot with a URIError; it becomes a normal auth-screen error instead.
   if (h.indexOf('#sso=') === 0) {
-    out = { code: decodeURIComponent(h.slice(5)) };
+    try {
+      const raw = h.slice(5);
+      const parts = raw.split('&');
+      let state = '';
+      for (let i = 1; i < parts.length; i++) {
+        const eq = parts[i].indexOf('=');
+        if (eq > 0 && parts[i].slice(0, eq) === 'state') state = decodeURIComponent(parts[i].slice(eq + 1));
+      }
+      out = { code: decodeURIComponent(parts[0] || ''), state };
+    } catch (e) {
+      out = { error: 'That Google sign-in link is malformed - click Sign in with Google again.' };
+    }
   } else if (h.indexOf('#ssoerr=') === 0) {
-    out = { error: decodeURIComponent(h.slice(8)) || 'Google sign-in failed.' };
+    try { out = { error: decodeURIComponent(h.slice(8)) || 'Google sign-in failed.' }; }
+    catch (e) { out = { error: 'Google sign-in failed - click Sign in with Google again.' }; }
   }
 
-  // 2. Fallback to sessionStorage if no hash is present
+  // 2. Fallback to stored values (e.g. reload after the fragment was stripped).
   if (!out) {
     try {
-      const storedCode = sessionStorage.getItem('pending_sso_code');
-      if (storedCode) {
-        out = { code: storedCode };
-      }
+      const storedCode = localStorage.getItem('pending_sso_code') || sessionStorage.getItem('pending_sso_code');
+      const storedState = localStorage.getItem('pending_sso_state') || '';
+      if (storedCode) out = { code: storedCode, state: storedState };
     } catch (e) { /* storage blocked */ }
   }
 
   if (!out) return null;
 
-  // 3. If we found a code, persist it immediately to survive reloads
+  // 3. A code must match the state this browser generated before leaving for
+  // Google, otherwise an attacker's handoff link could sign this browser into
+  // the attacker's account.
   if (out.code) {
-    try { sessionStorage.setItem('pending_sso_code', out.code); } catch (e) { /* storage blocked */ }
+    let expected = '';
+    try { expected = localStorage.getItem('pending_sso_state') || ''; } catch (e) { /* storage blocked */ }
+    if (!out.state || !expected || out.state !== expected) {
+      out = { error: 'That Google sign-in link does not match this browser session - click Sign in with Google again.' };
+      clearPending();
+    } else {
+      try {
+        localStorage.setItem('pending_sso_code', out.code);
+        localStorage.setItem('pending_sso_state', out.state);
+      } catch (e) { /* storage blocked */ }
+    }
+  } else if (out.error) {
+    clearPending();
   }
 
   // 4. Clean up the URL bar immediately to avoid replay/history issues
@@ -993,10 +1094,19 @@ window.fetch = function (input, init) {
         for (const [k, v] of origBody.entries()) fd.append(k, v);
         appendAuth(fd);
         resp = await _origFetch(url, Object.assign({}, init, { body: fd }));
+      } else if (sessionToken) {
+        // Authenticated reads go out as POST FormData like every other backend
+        // call, so the session token stays in the body and never reaches a URL,
+        // Apps Script execution log or intermediary request log.
+        const qi = url.indexOf('?');
+        const target = qi >= 0 ? url.slice(0, qi) : url;
+        const fd = new FormData();
+        if (qi >= 0) new URLSearchParams(url.slice(qi + 1)).forEach((v, k) => fd.append(k, v));
+        appendAuth(fd);
+        resp = await _origFetch(target, Object.assign({}, init, { method: 'POST', body: fd }));
       } else {
         const sep = url.indexOf('?') >= 0 ? '&' : '?';
         let q = '';
-        if (sessionToken) q += (q ? '&' : '') + 'sessionToken=' + encodeURIComponent(sessionToken);
         if (email) q += (q ? '&' : '') + 'userEmail=' + encodeURIComponent(email);
         resp = await _origFetch(url + (q ? sep + q : ''), init);
       }
@@ -2173,6 +2283,15 @@ let _codeResendStopMsg = '';
 // Establish a signed-in session from a backend payload. Used by the emailed-code
 // door and Google sign-in, so both land in exactly the same state.
 function finishAuth(email, d) {
+  // Never let a previous account's in-memory data survive an in-page re-login.
+  resetInMemorySessionState();
+  // A quick-unlock record belongs to the account that enrolled it; another
+  // account signing in on this browser must not inherit or edit it.
+  try {
+    const unlockRec = loadUnlock();
+    if (unlockRec && unlockRec.email && email &&
+        String(unlockRec.email).toLowerCase() !== String(email).toLowerCase()) clearUnlock();
+  } catch (e) { /* non-fatal */ }
   const fallbackName = (email.split('@')[0] || 'User');
   currentUser = currentUser || {};
   currentUser.name    = currentUser.name || fallbackName;
@@ -2817,8 +2936,24 @@ function finishHandoff(h) {
   const btn = document.getElementById('auth-google-btn');
   if (btn) btn.disabled = true;
   armSsoSlowNote();
-  return googleExchangeBackend(h.code).then(d => {
-    // SUCCESS: Clear the pending code now that it's exchanged
+  // Consume the pending code/state BEFORE the exchange attempt. A failed or
+  // aborted exchange must leave nothing for a later boot in this tab to
+  // auto-redeem (login CSRF), so only the live #sso fragment is ever exchanged.
+  const handoffCode = h.code;
+  const handoffState = h.state;
+  try {
+    localStorage.removeItem('pending_sso_code');
+    localStorage.removeItem('pending_sso_state');
+    localStorage.removeItem('pending_sso_state_at');
+  } catch (e) { /* storage blocked */ }
+  try { sessionStorage.removeItem('pending_sso_code'); } catch (e) { /* legacy */ }
+  return googleExchangeBackend(handoffCode, handoffState).then(d => {
+    // SUCCESS: Clear the pending code and state once exchanged
+    try {
+      localStorage.removeItem('pending_sso_code');
+      localStorage.removeItem('pending_sso_state');
+      localStorage.removeItem('pending_sso_state_at');
+    } catch (e) { /* ignore */ }
     try { sessionStorage.removeItem('pending_sso_code'); } catch (e) { /* ignore */ }
 
     if (d && d.status === 'ok' && d.sessionToken) {
@@ -2861,6 +2996,11 @@ function loadUnlock() {
   try { return JSON.parse(localStorage.getItem(UNLOCK_KEY) || 'null'); } catch (e) { return null; }
 }
 function saveUnlock(rec) {
+  const myEmail = (currentUser && currentUser.email) || '';
+  if (rec && rec.email && myEmail && String(rec.email).toLowerCase() !== String(myEmail).toLowerCase()) {
+    clearUnlock();
+    return;
+  }
   try { localStorage.setItem(UNLOCK_KEY, JSON.stringify(rec)); } catch (e) { /* storage blocked */ }
   // Enrolling answers the offer permanently: a record exists, so the post-login
   // prompt never appears for this person again on this device.
@@ -3408,8 +3548,15 @@ async function patternForUnlock() {
 // `whyNot`, because a toast fired immediately before a full-screen dimming overlay
 // opens is a message nobody reads.
 async function beginQuickUnlockSetup() {
-  const st = loadUnlock();
-  if (st) { if (!st.patternHash) openPatternSetup(); else return offerRemoveUnlock(); return; }
+  let st = loadUnlock();
+  const myEmail = (currentUser && currentUser.email) || '';
+  if (st && (!myEmail || String(st.email || '').toLowerCase() !== String(myEmail).toLowerCase())) {
+    // A record left by a previous account on this browser is discarded rather
+    // than edited or used; only the signed-in account may enrol this device.
+    clearUnlock();
+    st = null;
+  }
+  if (st) { if (!st.patternHash) openPatternSetup(); else offerRemoveUnlock(); return; }
   const biometric = await quickUnlockBiometricAvailable();
   if (biometric) {
     const email = (currentUser && currentUser.email) || '';
@@ -3490,6 +3637,12 @@ async function beginQuickUnlockSetup() {
 function offerRemoveUnlock() {
   const st = loadUnlock();
   if (!st) return;
+  const mine = (currentUser && currentUser.email) || '';
+  if (!mine || String(st.email || '').toLowerCase() !== String(mine).toLowerCase()) {
+    // A record left by another account is not ours to remove, snooze or revoke.
+    syncQuickUnlockMenu();
+    return;
+  }
   if (window.confirm('Remove quick unlock from this device?')) {
     clearUnlock();
     // Removing is a decision, not an invitation to ask again tomorrow.
@@ -3589,6 +3742,16 @@ function scheduleQuickUnlockOffer() {
 // the first draw clears it — by then it has been read or it is no longer needed.
 function openPatternSetup(whyNot) {
   if (document.getElementById('pattern-setup-overlay')) return;
+  {
+    const mine = (currentUser && currentUser.email) || '';
+    const rec0 = loadUnlock();
+    if (rec0 && rec0.email && mine &&
+        String(rec0.email).toLowerCase() !== String(mine).toLowerCase()) {
+      clearUnlock();
+      showToast('Quick unlock was enrolled for another account on this device. Set it up again for this account.');
+      return;
+    }
+  }
   const ov = document.createElement('div');
   ov.id = 'pattern-setup-overlay';
   // The CLASS is load-bearing, not decoration: the stylesheet styles
@@ -3620,6 +3783,13 @@ function openPatternSetup(whyNot) {
       const second = await patternHashOf(seq);
       if (second === first) {
         const rec = loadUnlock();
+        const mine = (currentUser && currentUser.email) || '';
+        if (rec && mine && String(rec.email || '').toLowerCase() !== String(mine).toLowerCase()) {
+          clearUnlock();
+          ov.remove();
+          showToast('This quick-unlock record belongs to another account - nothing was saved.');
+          return;
+        }
         if (rec) { rec.patternHash = first; rec.mode = rec.credentialId ? 'fingerprint' : 'pattern'; saveUnlock(rec); }
         ov.remove();
         syncQuickUnlockMenu();
@@ -5550,6 +5720,16 @@ function goFaq() {
 async function handleRoute() {
   if (!currentUser) return;
   const r = currentRoute();
+  // The Setup pane exposes the staff correction ledger and Inspector views;
+  // customer accounts must never render it.
+  if (r.name === 'setup' && myAccess().role === 'customer') {
+    location.hash = '#/tickets';
+    return;
+  }
+  if (r.name === 'log' && myAccess().role === 'customer') {
+    location.hash = '#/tickets';
+    return;
+  }
   if (r.name !== 'chat') _chatReturnHash = location.hash || '#/tickets';
   if (r.name !== 'chat' && _chatHandle && _chatHandle.isOpen()) {
     _chatNavAway = true;
@@ -8119,7 +8299,9 @@ function syncQuickUnlockMenu() {
   const btn = document.getElementById('quick-unlock-btn');
   const rm  = document.getElementById('quick-unlock-remove-btn');
   if (!btn) return;
-  const st = loadUnlock();
+  let st = loadUnlock();
+  const mine = (currentUser && currentUser.email) || '';
+  if (st && mine && String(st.email || '').toLowerCase() !== String(mine).toLowerCase()) st = null;
   if (!st) btn.textContent = 'Turn on Quick unlock';
   else if (!st.patternHash) btn.textContent = 'Add unlock pattern';
   btn.style.display = (st && st.patternHash) ? 'none' : '';
@@ -8134,6 +8316,10 @@ function toggleUserMenu() {
 function signOut() {
   // Revoke the server session (best-effort), then clear local state.
   const st = currentUser && currentUser.sessionToken;
+  try { clearDraftsForOwner((currentUser && currentUser.email) || ''); } catch { /* non-fatal */ }
+  // Explicit sign-out leaves no quick-unlock bearer record behind on a shared
+  // browser; a normal working-day expiry keeps it so the device can unlock again.
+  try { localStorage.removeItem('ipb_unlock'); } catch { /* storage blocked */ }
   if (st) {
     try {
       const fd = new FormData();
@@ -8141,7 +8327,8 @@ function signOut() {
       fd.append('sessionToken', st);
       // _origFetch, not the intercepted one: the interceptor's rules are built
       // around keeping a live session, and this call is deliberately ending one.
-      _origFetch(CONFIG.GAS_URL, { method: 'POST', body: fd }).catch(() => {});
+      // keepalive lets the logout survive the immediate reload below.
+      _origFetch(CONFIG.GAS_URL, { method: 'POST', body: fd, keepalive: true }).catch(() => {});
     } catch { /* non-fatal */ }
   }
   clearLocalAuth();
@@ -10768,6 +10955,7 @@ function renderPaneSafely(name, bodyId, fn) {
 }
 
 function showSetup() {
+  if (myAccess().role === 'customer') { showIndex(); return; }
   currentView = 'setup';
   renderLayout();
   headerTitle.textContent = tFloor('nav.setup', 'Setup');
@@ -12841,6 +13029,7 @@ function renderLogAnalysis(fieldId, value) {
 }
 
 function showLog() {
+  if (myAccess().role === 'customer') { showIndex(); return; }
   currentView = 'log';
   renderLayout();
   headerTitle.textContent = tFloor('nav.logAnalyser', 'Log analyser');
@@ -15175,15 +15364,15 @@ function intakeBodyHTML(ir) {
              `</div>`;
     }).join('');
 
-  const report = String(valueOf('summaryLink') || '').trim();
-  const openLink = report
-    ? `<a href="${escHtml(report)}" target="_blank" rel="noopener" class="intake-open">Open original report \u2197</a>`
+  const reportUrl = safeUrl(String(valueOf('summaryLink') || '').trim());
+  const openLink = reportUrl
+    ? `<a href="${escHtml(reportUrl)}" target="_blank" rel="noopener" class="intake-open">Open original report \u2197</a>`
     : '';
   // The evidence folder itself, under By ID. The backend only returns this for staff,
   // so the customer portal can never receive it through getPassbook.
-  const folder = String(ir.folderUrl || '').trim();
-  const folderLink = folder
-    ? `<a href="${escHtml(folder)}" target="_blank" rel="noopener" class="intake-open">Open IR folder \u2197</a>`
+  const folderUrl = safeUrl(String(ir.folderUrl || '').trim());
+  const folderLink = folderUrl
+    ? `<a href="${escHtml(folderUrl)}" target="_blank" rel="noopener" class="intake-open">Open IR folder \u2197</a>`
     : '';
 
   const extras = Array.isArray(ir.extra) ? ir.extra : [];
@@ -18768,8 +18957,27 @@ function collectSectionValues(sectionId) {
 // cleared only on a successful Save. On reopening an IR, drafts are restored on
 // top of the saved data and a banner lets the user review / discard them.
 
+function draftOwnerKey() {
+  const em = (currentUser && currentUser.email) || (loadStoredUser() && loadStoredUser().email) || '';
+  return String(em).toLowerCase().trim();
+}
 function draftKey(sectionId) {
-  return `ipb_draft_${currentIR?.irNumber || '_'}_${sectionId}`;
+  const owner = draftOwnerKey();
+  return `ipb_draft_${owner ? encodeURIComponent(owner) : 'anon'}_${currentIR?.irNumber || '_'}_${sectionId}`;
+}
+function clearDraftsForOwner(owner) {
+  const em = String(owner || '').toLowerCase().trim();
+  try {
+    const prefix = 'ipb_draft_' + (em ? encodeURIComponent(em) + '_' : '');
+    const doomed = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k.indexOf('ipb_draft_') !== 0) continue;
+      // Remove this account's scoped drafts and any legacy unscoped draft key.
+      if ((em && k.indexOf(prefix) === 0) || /^ipb_draft_(IR\d+|_)/.test(k)) doomed.push(k);
+    }
+    doomed.forEach(k => { try { localStorage.removeItem(k); } catch {} });
+  } catch {}
 }
 function sectionIdFromFieldId(fieldId) {
   if (!fieldId) return null;
@@ -18805,6 +19013,12 @@ function loadDraft(sectionId) {
     const raw = localStorage.getItem(draftKey(sectionId));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
+    const owner = draftOwnerKey();
+    const by = String(parsed?.by || '').toLowerCase().trim();
+    if (owner && by && by !== owner) {
+      try { localStorage.removeItem(draftKey(sectionId)); } catch {}
+      return null;
+    }
     return parsed?.values || null;
   } catch { return null; }
 }
@@ -20836,26 +21050,33 @@ function driveFileId(link) {
 // Direct-renderable URL for a saved evidence image (Drive → lh3 preview) or the
 // local blob URL for a not-yet-uploaded file.
 function evidencePreviewUrl(e) {
-  if (e.url) return e.url;
+  if (e.url) return safeEvidenceUrl(e.url);
   if (e.link) {
     const id = driveFileId(e.link);
     if (id) return `https://lh3.googleusercontent.com/d/${id}=w600`;
-    return e.link;
+    return safeUrl(e.link);
   }
   return '';
 }
 // A PDF that has been uploaded needs Drive's own preview endpoint, not `/view`: the
 // latter is a download page and refuses to frame. A file still on this device has a
 // blob URL that a browser can frame directly. This is a PREVIEW, so an empty answer
-// means "no frame" - the Open link beside it still works.
+// means "no frame" - the Open link beside it still works. Every URL is scheme-checked
+// here too: stored links are data and must never become javascript: in an iframe.
 function evidencePdfPreviewUrl(e) {
-  if (e.url) return e.url;
+  if (e.url) return safeEvidenceUrl(e.url);
   if (e.link) {
     const id = driveFileId(e.link);
     if (id) return `https://drive.google.com/file/d/${id}/preview`;
-    return e.link;
+    return safeUrl(e.link);
   }
   return '';
+}
+// Blob URLs are created locally for not-yet-uploaded files; stored URLs must be
+// http(s). Anything else (javascript:, data:, etc.) is rejected.
+function safeEvidenceUrl(u) {
+  const s = String(u == null ? '' : u).trim();
+  return /^blob:/i.test(s) ? s : safeUrl(s);
 }
 function guessEvidenceType(e) {
   if (e.type) return e.type;
@@ -20872,7 +21093,7 @@ function renderImageEvidence(fieldId) {
     const isPdf = guessEvidenceType(e) === 'pdf';
     const preview = isPdf
       ? (() => {
-          const href = e.link || e.url || '';
+          const href = e.link ? safeUrl(e.link) : safeEvidenceUrl(e.url);
           const name = e.name || (e.file ? e.file.name : 'PDF document');
           const frame = evidencePdfPreviewUrl(e);
           const link = href
@@ -21910,6 +22131,8 @@ function nudgeCtxMatch(n) {
 function renderNudgeThread() {
   const el = document.getElementById('nudge-thread');
   if (!el) return;
+  // Internal comments are staff-only; a customer session must never paint them.
+  if (myAccess().role === 'customer') { el.innerHTML = ''; return; }
   const ctx = nudgeModalCtx;
   // IR-level modal is the comment hub for the whole passbook: show EVERY comment
   // in this IR (ir + section + field scopes), each tagged with where it sits.

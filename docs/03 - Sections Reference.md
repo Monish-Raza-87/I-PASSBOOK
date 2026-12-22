@@ -712,6 +712,14 @@ is closed, and **names the reason**. Triage remains the deliberate override.
 | `d_step_bd` | 3. BD - quotation | divider | Chronological step heading; not stored |
 | `d_bdQuotation` | BD quotation (upload PDF) | imageEvidence | Multiple PDFs allowed, one per revision / negotiation round |
 | `d_goAhead` | Received Go Ahead By The Customer? | select | Options: _(blank)_, Yes, No. Customer approval of the estimate (Format tab row 55) |
+| `d_step_pi` | 4. PI - proforma invoice | divider | Chronological step heading; not stored |
+| `d_piDocs` | Proforma invoice (PI) - upload PDF | imageEvidence | Multiple PDFs allowed, one per revision / version; captions can name the revision |
+| `d_piStatus` | PI Approval Status | select | Options: _(blank)_, Pending, Approved, Revision required, Rejected |
+| `d_piRevision` | PI Revision / Notes | text | e.g. "Rev 2 - revised quantity / tax / payment terms" |
+| `d_step_ti` | 5. TI - tax invoice | divider | Chronological step heading; not stored |
+| `d_tiDocs` | Tax invoice (TI) - upload PDF | imageEvidence | Multiple PDFs allowed, one per revision / corrected copy; captions can name the revision |
+| `d_tiStatus` | TI Status | select | Options: _(blank)_, Pending, Approved, Revision required, Issued, Cancelled |
+| `d_tiRevision` | TI Revision / Notes | text | e.g. "Rev 2 - corrected GSTIN / invoice details" |
 
 > **The field ids deliberately keep their `d_` prefix.** A field id is what the stored
 > data, the audit trail and every `__NUDGES__` comment are anchored to, so renaming them

@@ -114,6 +114,7 @@ const SERVED = [
   'preview/empty.html',
   'preview/board.html',
   'preview/app-theme-preview.html',
+  'preview/voice-samples.html',
   // The intro video, demonstrated both ways on one page, so the owner can watch the
   // MOTION on his own phone before choosing. A still frame cannot answer it — the whole
   // complaint was "the video was playing in a box", which is a question about a rectangle

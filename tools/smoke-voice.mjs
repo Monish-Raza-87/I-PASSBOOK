@@ -6,7 +6,7 @@
 //
 //   node tools/smoke-voice.mjs
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const portal = read('portal.js');
@@ -37,6 +37,12 @@ ok('the full assistant name is stated in both languages', /Indrones Instant Resp
 ok('the assistant prefers a female, natural voice', /IIRA_FEMALE/.test(portal) && /IIRA_MALE/.test(portal) && /natural\|neural\|enhanced/.test(portal));
 ok('prosody is warmer than the platform default', /u\.rate = 0\.96/.test(portal) && /u\.pitch = 1\.03/.test(portal));
 ok('the name is spoken as AA-YE-RA, not as letters', /IIRA_SPOKEN = 'Aayera'/.test(portal) && /replace\(\/\\bIIRA\\b\/gi, IIRA_SPOKEN\)/.test(portal));
+ok('a standalone voice sampler is served for the owner and uses the same heuristic',
+  existsSync(new URL('../preview/voice-samples.html', import.meta.url)) &&
+  read('tools/deploy-ghpages.mjs').includes("'preview/voice-samples.html'") &&
+  /IIRA EN auto-pick/.test(read('preview/voice-samples.html')) &&
+  /u\.rate = Number\(rate\.value\) \|\| 0\.96/.test(read('preview/voice-samples.html')) &&
+  !/fetch\(/.test(read('preview/voice-samples.html')));
 ok('the chat shows a live listening state', /chat-mic-bars/.test(portal) && /is-listening/.test(portalCss) && /interimResults = true/.test(portal));
 ok('the form opens in a large window', /chat-expand/.test(portal) && /function iiraSetExpanded/.test(portal) && /is-expanded/.test(portalCss));
 ok('local spoken navigation exists', /function iiraVoiceCommand\(/.test(portal));

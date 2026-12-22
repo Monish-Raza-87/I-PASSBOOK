@@ -70,6 +70,19 @@ validation, branching, aliases, date parsing and keyword suggestions — all loc
   I-PASSBOOK never stores audio.
 - Unsupported browsers keep the **type instead** path. A mic is never a dead end.
 
+### Voice sampler page (review tool, not shipped in the app shell)
+
+`preview/voice-samples.html` plays the IIRA greeting and a sample question in every
+voice the current browser/device exposes, using the exact heuristic, rate (0.96) and
+pitch (1.03) from `portal.js`. It marks the automatic EN-IN and HI-IN picks in yellow,
+can search/filter voices, and never calls a network service or stores audio. It is served
+under `preview/` only (not precached by the service worker), so the owner can compare
+voices on the actual desktop and phone used by staff/customers and name the preferred one.
+The speaker toggle already removes spoken output per device; replacing the voice later is a
+preference/README-style heuristic change, and an optional bundled neural voice
+(Piper/Kokoro) can be added behind a flag and removed or replaced independently of chat.
+
+
 ## 3. Employee portal — dictation in every descriptive field
 
 `buildField()` adds a mic to every editable `textarea`, across every section. It

@@ -71,17 +71,24 @@ r.head('Section D - Costing is arranged chronologically inside the one section')
 {
   const cf = T.SECTIONS['sec-cost'].fields;
   const ids = cf.map(f => f.id);
-  r.ok('...Production line items, then Inventory costing PDF, then BD quotation PDF, then go-ahead',
-    ids.join(',') === 'd_step_production,d_repairTable,d_leadTime,d_step_inventory,d_inventoryCosting,d_step_bd,d_bdQuotation,d_goAhead',
+  r.ok('...Production line items, Inventory costing PDF, BD quotation PDF, go-ahead, PI, then TI',
+    ids.join(',') === 'd_step_production,d_repairTable,d_leadTime,d_step_inventory,d_inventoryCosting,d_step_bd,d_bdQuotation,d_goAhead,d_step_pi,d_piDocs,d_piStatus,d_piRevision,d_step_ti,d_tiDocs,d_tiStatus,d_tiRevision',
     ids);
   r.ok('...existing d_ fields keep their ids, so history and comments stay attached',
     ids.includes('d_repairTable') && ids.includes('d_leadTime') && ids.includes('d_goAhead'));
-  r.ok('...Inventory costing and BD quotation are upload slots accepting PDFs/images',
-    cf.find(f => f.id === 'd_inventoryCosting').type === 'imageEvidence' &&
-    cf.find(f => f.id === 'd_bdQuotation').type === 'imageEvidence');
+  r.ok('...Inventory costing, BD quotation, PI and TI are upload slots accepting PDFs/images',
+    ['d_inventoryCosting', 'd_bdQuotation', 'd_piDocs', 'd_tiDocs']
+      .every(id => cf.find(f => f.id === id).type === 'imageEvidence'));
   r.ok('...the step headings are dividers (display only, never stored values)',
-    ['d_step_production', 'd_step_inventory', 'd_step_bd']
+    ['d_step_production', 'd_step_inventory', 'd_step_bd', 'd_step_pi', 'd_step_ti']
       .every(id => cf.find(f => f.id === id).type === 'divider'));
+  r.ok('...PI and TI each carry approval status and revision-note controls after the upload',
+    cf.find(f => f.id === 'd_piStatus').type === 'select' &&
+    cf.find(f => f.id === 'd_piRevision').type === 'text' &&
+    cf.find(f => f.id === 'd_tiStatus').type === 'select' &&
+    cf.find(f => f.id === 'd_tiRevision').type === 'text' &&
+    ['Pending', 'Approved', 'Revision required', 'Rejected'].every(x => cf.find(f => f.id === 'd_piStatus').options.includes(x)) &&
+    ['Pending', 'Approved', 'Revision required', 'Issued', 'Cancelled'].every(x => cf.find(f => f.id === 'd_tiStatus').options.includes(x)));
   r.ok('...no new section was created for the commercial handoff',
     T.SECTION_IDS.length === 7);
 }

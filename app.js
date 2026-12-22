@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v218';
+const APP_VERSION = 'v219';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -16434,6 +16434,18 @@ const SECTIONS = {
       { id: 'd_step_bd', label: '3. BD — quotation', type: 'divider' },
       { id: 'd_bdQuotation', label: 'BD quotation (upload PDF — one file per revision / negotiation round)', type: 'imageEvidence' },
       { id: 'd_goAhead',      label: 'Received go ahead by the customer?', type: 'select', options: ['', 'Yes', 'No'] },
+      // Commercial close inside the same chronological section: PI (proforma
+      // invoice) then TI (tax invoice). Emails / revision history are not modelled
+      // here; each upload slot takes one PDF per revision and the status + revision
+      // note carry the current approval state without inventing a new section.
+      { id: 'd_step_pi', label: '4. PI — proforma invoice', type: 'divider' },
+      { id: 'd_piDocs', label: 'Proforma invoice (PI) — upload PDF (one file per revision)', type: 'imageEvidence' },
+      { id: 'd_piStatus', label: 'PI approval status', type: 'select', options: ['', 'Pending', 'Approved', 'Revision required', 'Rejected'] },
+      { id: 'd_piRevision', label: 'PI revision / notes', type: 'text', placeholder: 'e.g. Rev 2 - revised quantity / tax / payment terms' },
+      { id: 'd_step_ti', label: '5. TI — tax invoice', type: 'divider' },
+      { id: 'd_tiDocs', label: 'Tax invoice (TI) — upload PDF (one file per revision)', type: 'imageEvidence' },
+      { id: 'd_tiStatus', label: 'TI status', type: 'select', options: ['', 'Pending', 'Approved', 'Revision required', 'Issued', 'Cancelled'] },
+      { id: 'd_tiRevision', label: 'TI revision / notes', type: 'text', placeholder: 'e.g. Rev 2 - corrected GSTIN / invoice details' },
     ]
   },
   'sec-e': {

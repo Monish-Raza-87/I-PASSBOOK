@@ -5164,7 +5164,7 @@ function doPost(e) {
       // Self-authenticating: the credential is in the body, not a session token.
       login:          function () { return doLoginPassword(params); },
       // logout revokes the session it is handed, so it authenticates itself.
-      logout:         function () { return doLogout(params.sessionToken); },
+      logout:         function () { return doLogout(params.sessionToken, params.deviceToken); },
       // The Google door, half two. Self-authenticating for the same reason logout
       // is: the credential is the one-time handoff code the domain-restricted
       // deployment just minted, so there is no I-PASSBOOK token to check yet. It
@@ -5370,13 +5370,14 @@ function lookupSession(token) {
   return usersKey(s.email);
 }
 
-// Log out: revoke exactly the token that was handed over, and retire every
-// quick-unlock device enrolled for that account. A device token is a bearer
-// credential that can mint fresh sessions, so an explicit sign-out must end it
-// server-side too — clearing only localStorage left a stolen token able to unlock
-// again after the person had signed out. Self-authenticating: revoking a token
-// you already hold proves nothing else is needed.
-function doLogout(sessionToken) {
+// Log out: revoke the handed-over session token, and retire the quick-unlock
+// device that is signing out. The client includes its deviceToken when it has one;
+// the server verifies the record belongs to the session's account before revoking
+// it, so signing out on one device leaves another device's quick unlock alone.
+// If no usable deviceToken is supplied (an older cached client), every device for
+// the session account is revoked rather than leaving a bearer credential alive.
+// Self-authenticating: revoking a token you already hold proves nothing else needed.
+function doLogout(sessionToken, deviceToken) {
   if (!sessionToken) return { status: 'ok' };
   var token = String(sessionToken).trim();
   try {
@@ -5391,8 +5392,16 @@ function doLogout(sessionToken) {
       }
       if (email) {
         var devs = readJsonLocked('devices.json');
-        if (devs && devs.devices && revokeDevicesForIn(devs, email)) {
-          writeJsonLocked('devices.json', devs);
+        if (devs && devs.devices && typeof devs.devices === 'object') {
+          var want = String(deviceToken || '').trim();
+          var changed = false;
+          var target = want ? devs.devices[want] : null;
+          if (target && usersKey(target.email) === email) {
+            if (!target.revokedAt) { target.revokedAt = Date.now(); changed = true; }
+          } else if (revokeDevicesForIn(devs, email)) {
+            changed = true;
+          }
+          if (changed) writeJsonLocked('devices.json', devs);
         }
       }
     });

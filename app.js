@@ -8319,12 +8319,20 @@ function signOut() {
   try { clearDraftsForOwner((currentUser && currentUser.email) || ''); } catch { /* non-fatal */ }
   // Explicit sign-out leaves no quick-unlock bearer record behind on a shared
   // browser; a normal working-day expiry keeps it so the device can unlock again.
+  // The server also revokes THIS device's enrolled token (or all account devices
+  // if an older client cannot name it), so the credential dies server-side too.
+  let unlockDeviceToken = '';
+  try {
+    const unlockRec = JSON.parse(localStorage.getItem('ipb_unlock') || 'null');
+    unlockDeviceToken = (unlockRec && unlockRec.deviceToken) || '';
+  } catch { /* storage blocked or malformed */ }
   try { localStorage.removeItem('ipb_unlock'); } catch { /* storage blocked */ }
   if (st) {
     try {
       const fd = new FormData();
       fd.append('action', 'logout');
       fd.append('sessionToken', st);
+      if (unlockDeviceToken) fd.append('deviceToken', unlockDeviceToken);
       // _origFetch, not the intercepted one: the interceptor's rules are built
       // around keeping a live session, and this call is deliberately ending one.
       // keepalive lets the logout survive the immediate reload below.

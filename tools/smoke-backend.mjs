@@ -3533,7 +3533,8 @@ r.ok('a re-run overwrites rather than creating a second file of the same name',
 // ── Security-audit hardening regressions ────────────────────────────────────
 r.head('audit hardening: session/device revocation, lock scope and upload bounds');
 const logoutBody = fnBody('doLogout');
-r.ok('explicit sign-out revokes quick-unlock devices for the session account server-side',
+r.ok('explicit sign-out revokes the signing-out quick-unlock device server-side (or all account devices as fallback)',
+  /usersKey\(target\.email\) === email/.test(logoutBody) &&
   /revokeDevicesForIn\(devs, email\)/.test(logoutBody) &&
   /writeJsonLocked\('devices\.json', devs\)/.test(logoutBody) &&
   logoutBody.indexOf("readJsonLocked('sessions.json')") < logoutBody.indexOf("readJsonLocked('devices.json')"),

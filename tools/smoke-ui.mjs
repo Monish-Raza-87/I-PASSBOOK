@@ -2210,6 +2210,9 @@ r.ok('comment thread escapes resolvedBy/editedBy before putting them in title at
   nudgeFn.includes("escHtml('Resolved' + (n.resolvedBy ? ' by ' + n.resolvedBy : '')") &&
   nudgeFn.includes("escHtml('Edited' + (n.editedBy ? ' by ' + n.editedBy : '')") &&
   !/title="Resolved\$\{/.test(nudgeFn) && !/title="Edited\$\{/.test(nudgeFn));
+r.ok('sign-out passes the local quick-unlock device token so the server revokes that device',
+  appCode.includes("fd.append('deviceToken', unlockDeviceToken)") &&
+  appCode.includes("unlockRec && unlockRec.deviceToken"));
 
 r.finish();
 

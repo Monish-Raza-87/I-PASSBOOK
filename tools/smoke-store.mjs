@@ -2684,18 +2684,25 @@ const LDEV = 'logout.device@indrones.com';
 mkUser(LDEV);
 reexec();
 const lreg = ctx.doDeviceRegister({}, LDEV);
+const lregOther = ctx.doDeviceRegister({}, LDEV);
 const lunlock = ctx.doDeviceUnlock({ deviceToken: lreg.deviceToken, email: LDEV, method: 'pattern', persistent: 'true' });
 r.ok('a persistent quick-unlock session is minted for the test account',
-  lreg.status === 'ok' && lunlock.status === 'ok' && !!lunlock.sessionToken &&
+  lreg.status === 'ok' && lregOther.status === 'ok' && lunlock.status === 'ok' && !!lunlock.sessionToken &&
   fresh('sessions.json').tokens[lunlock.sessionToken].persistent === true, lunlock);
-const logoutRes = ctx.doLogout(lunlock.sessionToken);
+const logoutRes = ctx.doLogout(lunlock.sessionToken, lreg.deviceToken);
 const ldevAfter = (fresh('devices.json') || { devices: {} }).devices[lreg.deviceToken];
-r.ok('doLogout revokes the account\'s device token as well as the session token',
+const ldevOtherAfter = (fresh('devices.json') || { devices: {} }).devices[lregOther.deviceToken];
+r.ok('doLogout revokes the signing-out device token and session token',
   logoutRes.status === 'ok' && !!ldevAfter && typeof ldevAfter.revokedAt === 'number' &&
   !!fresh('sessions.json').tokens[lunlock.sessionToken].revokedAt, ldevAfter);
+r.ok('...while another device\'s quick unlock stays enrolled',
+  !!ldevOtherAfter && !ldevOtherAfter.revokedAt, ldevOtherAfter);
 const lreuse = ctx.doDeviceUnlock({ deviceToken: lreg.deviceToken, email: LDEV, method: 'pattern', persistent: 'true' });
 r.ok('...and the revoked device token can no longer mint a session after sign-out',
   lreuse.status === 'error' && !lreuse.sessionToken, lreuse);
+const lotherUnlock = ctx.doDeviceUnlock({ deviceToken: lregOther.deviceToken, email: LDEV, method: 'pattern' });
+r.ok('...and the other enrolled device can still unlock',
+  lotherUnlock.status === 'ok' && !!lotherUnlock.sessionToken, lotherUnlock.status);
 reexec();
 
 // ── WHICH BUILD each person is on ─────────────────────────────────────────────

@@ -2542,10 +2542,14 @@ r.ok('asDate is the one place a stored value becomes a Date',
   /instanceof Date/.test(ad) && /new Date\(n\)/.test(ad), ad.slice(0, 300));
 r.ok('and an unreadable value answers null rather than an Invalid Date',
   /isNaN\(d\.getTime\(\)\) \? null : d/.test(ad), (ad.match(/[^\n]*isNaN[^\n]*/) || [''])[0]);
-r.ok('session expiry is stored as epoch ms at mint, with the mobile lifetime for the app',
-  /var hours\s*=\s*persistent \? CONFIG\.SESSION_HOURS_MOBILE : CONFIG\.SESSION_HOURS/.test(fnBody('mintSession')) &&
-  /expiresAt:\s*now \+ hours \* 60 \* 60 \* 1000/.test(fnBody('mintSession')),
+r.ok('session expiry is stored as epoch ms at mint, always the 8h30m working-day lifetime',
+  /var hours\s*=\s*CONFIG\.SESSION_HOURS/.test(fnBody('mintSession')) &&
+  /expiresAt:\s*now \+ hours \* 60 \* 60 \* 1000/.test(fnBody('mintSession')) &&
+  !/SESSION_HOURS_MOBILE/.test(code),
   (fnBody('mintSession').match(/[^\n]*expiresAt[^\n]*/) || [''])[0]);
+r.ok('legacy long-lived session records are capped to the normal lifetime on read',
+  /CONFIG\.SESSION_HOURS/.test(fnBody('lookupSession')) &&
+  /created\.getTime\(\) \+/.test(fnBody('lookupSession')));
 r.ok('and read back through asDate, never compared as a string',
   /asDate\(s\.expiresAt\)/.test(ls) && /asDate\(found\.expiresAt\)/.test(src) &&
   /asDate\(e\.createdAt\)/.test(fnBody('issueAuthCode')),
@@ -2598,17 +2602,17 @@ r.ok('...marked with revokedAt (not deleted), inside the mint\'s own lock',
   msBody.indexOf('withRowLockOrThrow') < msBody.indexOf('s.revokedAt = now') &&
   msBody.indexOf('s.revokedAt = now') < msBody.indexOf('writeJsonLocked'),
   { lock: msBody.indexOf('withRowLockOrThrow'), retire: msBody.indexOf('s.revokedAt = now'), write: msBody.indexOf('writeJsonLocked') });
-r.ok('...but a browser sign-in leaves an installed-app token alive',
-  /if \(s\.persistent && !persistent\) return;/.test(msBody));
-r.ok('...and a persistent app token stores its 100-year lifetime',
-  /persistent: persistent/.test(msBody) && /SESSION_HOURS_MOBILE/.test(msBody));
+r.ok('...and every mint retires every other live token (no persistent exemption)',
+  !/s\.persistent/.test(msBody));
+r.ok('...and every mint stores the normal working-day state',
+  /persistent:\s*false/.test(msBody) && !/persistent:\s*persistent/.test(msBody));
 
-// Only the enrolled-device quick unlock (a server-verified device token) may mint
-// the long-lived app session; the browser code/Google doors ignore the client flag.
-// (The sign-in audit line is ~100 lines further down.)
-r.head('the mobile-persistent flag is honoured only by the verified device unlock');
-r.ok('device unlock forwards it (its device token is the server-side enrolment)',
-  /mintSession\(email, params\.persistent\)/.test(fnBody('doDeviceUnlock')));
+// No client flag may mint a long-lived session: all doors use the same 8h30m
+// absolute expiry. (The sign-in audit line is ~100 lines further down.)
+r.head('no client persistent flag can extend any session');
+r.ok('device unlock ignores params.persistent and mints a normal session',
+  /mintSession\(email,\s*false\)/.test(fnBody('doDeviceUnlock')) &&
+  !/params\.persistent/.test(fnBody('doDeviceUnlock')));
 r.ok('passwordlessLogin ignores any client persistent flag and mints a normal session',
   /function passwordlessLogin\(email, suppliedCode, device, version, wantResend, persistent\)/.test(src) &&
   /mintSession\(email, false\)/.test(fnBody('passwordlessLogin')) &&

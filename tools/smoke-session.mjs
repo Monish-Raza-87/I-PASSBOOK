@@ -343,16 +343,17 @@ r.ok('and the label never carries a version number or a raw UA',
 // The owner, 2026-11-26: the app stays signed in until the person signs out. The
 // client's half is the predicate plus the flag; the backend's half is the 100-year
 // lifetime and the browser-does-not-retire-it rule (smoke-backend).
-r.head('the installed handset asks for a persistent session');
-r.ok('the predicate is standalone/installed AND hand-sized',
+// No client-selected persistent session: the installed-app predicate remains for
+// the Google new-tab handoff, but every sign-in session gets the same 8h30m lifetime.
+r.head('no client sends a persistent-session flag');
+r.ok('the predicate is standalone/installed AND hand-sized for the Google handoff',
   /function isInstalledMobileApp\(\)/.test(appJs) &&
   /display-mode: standalone/.test(appJs) &&
   /navigator\.standalone === true/.test(appJs) &&
   /\(pointer: coarse\)/.test(appJs) &&
   /== 820|<= 820/.test(appJs));
-r.ok('...the password doors carry persistent when it is true',
-  /if \(isInstalledMobileApp\(\)\) fd\.append\('persistent', 'true'\)/.test(appJs));
-r.ok('...and every postAuth door carries it too — unlock, change, Google, customer',
-  /if \(isInstalledMobileApp\(\)\) all\.persistent = 'true'/.test(appJs));
+r.ok('...and neither login nor postAuth nor draft sync sends persistent=true',
+  !/all\.persistent = 'true'/.test(appJs) &&
+  !/fd\.append\('persistent',\s*'true'\)/.test(appJs));
 
 r.finish();

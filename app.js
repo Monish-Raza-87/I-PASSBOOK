@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v221';
+const APP_VERSION = 'v222';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -647,8 +647,7 @@ function deviceLabel() {
 // True only for the INSTALLED, HAND-SIZED app — the one the owner calls "mobile
 // application … secure in one's hand". A desktop tab, a desktop installed PWA, and
 // a phone's normal browser all return false, so they keep the browser rules.
-// Used for two things the owner asked for by name: the persistent session (no
-// auto-logout in the app) and the Google door's new-tab handoff.
+// Used for the Google door's new-tab handoff.
 function isInstalledMobileApp() {
   try {
     const mm = window.matchMedia;
@@ -797,11 +796,9 @@ const CREDENTIAL_SPENDING_ACTIONS = {
 function postAuth(action, fields) {
   const fd = new FormData();
   fd.append('action', action);
-  // The installed app is the one class of client whose session must outlive the
-  // shift. Sent on every self-authenticating POST; doors that do not mint a session
-  // simply ignore it.
+  // No client-selected persistent-session flag: every session has the same
+  // absolute 8h30m lifetime.
   const all = Object.assign({}, fields);
-  if (isInstalledMobileApp()) all.persistent = 'true';
   Object.keys(all).forEach(k => fd.append(k, all[k]));
   return postJson(_origFetch, fd, CREDENTIAL_SPENDING_ACTIONS[action] ? 0 : 1);
 }
@@ -12095,8 +12092,24 @@ function logLeaveChart(ev) {
 // only the pane gives the parameter groups element ids, because rendering those
 // ids in the passbook too would put a second #log-group-RCOU in the same document.
 
+// Stored flight-log reports arrive from a ticket section, so every numeric field
+// is untrusted JSON. Coerce to a real finite number before rendering; anything
+// else (including HTML markup) becomes a dash rather than reaching innerHTML.
+function logCoerceNum(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(s)) return null;
+  const n = Number(s);
+  return isFinite(n) ? n : null;
+}
+function logNumCell(v) {
+  const n = logCoerceNum(v);
+  return n == null ? '—' : escHtml(String(n));
+}
+
 function logFindingsHTML(report, jump) {
-  const findings = report.findings || [];
+  const findings = Array.isArray(report.findings) ? report.findings : [];
   if (!findings.length) {
     return `<div class="insights-card"><div class="log-finding">
       <div class="log-finding-top"><span class="badge badge-open">No findings</span></div>
@@ -12126,10 +12139,11 @@ function logFindingsHTML(report, jump) {
 }
 
 function logParametersHTML(report, jump) {
-  const params = report.parameters || [];
+  const params = Array.isArray(report.parameters) ? report.parameters : [];
   if (!params.length) return '';
   const groups = new Map();
   params.forEach(p => {
+    if (!p || typeof p !== 'object') return;
     if (!groups.has(p.message)) groups.set(p.message, []);
     groups.get(p.message).push(p);
   });
@@ -12142,10 +12156,10 @@ function logParametersHTML(report, jump) {
           <tbody>${list.map(p => `<tr>
             <td>${escHtml(p.column)}</td>
             <td>${escHtml(p.unit || '—')}</td>
-            <td>${p.count}</td>
-            <td>${p.min == null ? '—' : p.min}</td>
-            <td>${p.max == null ? '—' : p.max}</td>
-            <td>${p.mean == null ? '—' : p.mean}</td>
+            <td>${logNumCell(p.count)}</td>
+            <td>${p.min == null ? '—' : logNumCell(p.min)}</td>
+            <td>${p.max == null ? '—' : logNumCell(p.max)}</td>
+            <td>${p.mean == null ? '—' : logNumCell(p.mean)}</td>
           </tr>`).join('')}</tbody>
         </table>
       </div>
@@ -12172,24 +12186,29 @@ const LOG_BAND_CLS = { green: 'badge-open', amber: 'badge-pending', red: 'badge-
 function logScoreHTML(report) {
   const s = report.score;
   if (!s || (s.total == null && !(s.parts || []).length)) return '';
-  const parts = s.parts || [];
+  const total = logCoerceNum(s.total);
+  const totalOk = total != null;
+  const parts = Array.isArray(s.parts) ? s.parts : [];
   const band = parts.some(p => p.band === 'red') ? 'red'
              : (parts.some(p => p.band === 'amber') ? 'amber' : 'green');
-  const rows = parts.map(p => `
+  const rows = parts.map(p => {
+    const score = logNumCell(p.score);
+    return `
     <div class="log-score-row">
-      <span class="badge ${LOG_BAND_CLS[p.band] || 'badge-open'}">${p.score}</span>
+      <span class="badge ${LOG_BAND_CLS[p.band] || 'badge-open'}">${score}</span>
       <span class="log-score-label">${escHtml(p.label)}</span>
       <span class="log-score-detail">${escHtml(p.detail || '')}</span>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
-  const tick = (s.checklist || []).map(c => `
+  const tick = (Array.isArray(s.checklist) ? s.checklist : []).map(c => `
     <div class="log-score-row">
       <span class="badge badge-pending">Tick</span>
       <span class="log-score-label">${escHtml(c.label)}</span>
       <span class="log-score-detail">${escHtml(c.detail || '')}</span>
     </div>`).join('');
 
-  const open = (s.open || []).map(o => `
+  const open = (Array.isArray(s.open) ? s.open : []).map(o => `
     <div class="log-score-row">
       <span class="badge badge-open">Not scored</span>
       <span class="log-score-label">${escHtml(o.label)}</span>
@@ -12200,8 +12219,8 @@ function logScoreHTML(report) {
     <div class="insights-block">
       <h3 class="insights-h">Score</h3>
       <div class="log-verdict">
-        <span class="badge ${LOG_BAND_CLS[band]}">${s.total == null ? '—' : s.total}</span>
-        <span class="log-verdict-n">${s.total == null ? 'Not scored' : s.total + ' / 100'}</span>
+        <span class="badge ${LOG_BAND_CLS[band]}">${totalOk ? escHtml(String(total)) : '—'}</span>
+        <span class="log-verdict-n">${totalOk ? escHtml(total + ' / 100') : 'Not scored'}</span>
       </div>
       <p class="log-note">The plain average of the areas below that HAVE a limit — the same method the desktop analyser uses.${s.profile ? ` Judged against <b>${escHtml(s.profile)}</b>.` : ''}</p>
       <div class="log-stack">${rows}</div>
@@ -12215,14 +12234,15 @@ function logReportHTML(report, opts) {
   const review = !!(opts && opts.review);
   const v = logVerdictInfo(report.verdict);
   const m = report.meta || {};
-  const duration = m.durationSeconds == null ? '-' : logClock(m.durationSeconds);
-  const findings = report.findings || [];
-  const params = report.parameters || [];
+  const duration = m.durationSeconds == null ? '-' : logClock(logCoerceNum(m.durationSeconds));
+  const findings = Array.isArray(report.findings) ? report.findings : [];
+  const params = Array.isArray(report.parameters) ? report.parameters : [];
 
   if (review) {
     const hasReview = !!(report.series || (report.events && report.events.length));
     const findingsLabel = findings.length ? `${findings.length} finding${findings.length === 1 ? '' : 's'}` : 'no findings';
-    const scoreText = report.score && report.score.total != null ? ` · score ${report.score.total}/100` : '';
+    const reviewTotal = report.score ? logCoerceNum(report.score.total) : null;
+    const scoreText = reviewTotal != null ? ` · score ${reviewTotal}/100` : '';
     const summaryMeta = `${v.word}${scoreText} · ${findingsLabel}`;
     const profileOrTlog = report.kind === 'tlog' ? logTlogStatsHTML(report) : logProfileNoteHTML();
     const header = hasReview
@@ -12251,15 +12271,15 @@ function logReportHTML(report, opts) {
       <div class="log-verdict">
         <span class="badge ${v.cls}">${v.word}</span>
         <span class="log-verdict-n">${v.word}</span>
-        ${report.fileName ? `<span class="log-verdict-file">${escHtml(report.fileName)}${report.fileBytes ? ' — ' + logBytes(report.fileBytes) : ''}</span>` : ''}
+        ${report.fileName ? `<span class="log-verdict-file">${escHtml(report.fileName)}${logCoerceNum(report.fileBytes) ? ' — ' + logBytes(logCoerceNum(report.fileBytes)) : ''}</span>` : ''}
       </div>
       <p class="log-note">${v.note}</p>
       <div class="log-meta">
         <span><b>Firmware</b> ${escHtml(m.firmware || 'not reported in this log')}</span>
         <span><b>Vehicle</b> ${escHtml(m.vehicle || '-')}</span>
         <span><b>Duration</b> ${duration}</span>
-        <span><b>Frames</b> ${(m.frames || 0).toLocaleString()}</span>
-        ${m.skippedBytes ? `<span><b>Unread bytes</b> ${m.skippedBytes}</span>` : ''}
+        <span><b>Frames</b> ${logNumCell(m.frames == null || m.frames === '' ? 0 : m.frames)}</span>
+        ${logCoerceNum(m.skippedBytes) ? `<span><b>Unread bytes</b> ${logNumCell(m.skippedBytes)}</span>` : ''}
         ${m.truncated ? '<span><b>Ends mid-frame</b> yes</span>' : ''}
       </div>
     </div>
@@ -12774,8 +12794,8 @@ function logTlogStatsHTML(report) {
   if (t.maxSpeed != null) bits.push(`<span><b>Peak ground speed</b> ${Number(t.maxSpeed).toFixed(1)} m/s</span>`);
   if (t.maxClimb != null) bits.push(`<span><b>Peak climb</b> ${Number(t.maxClimb).toFixed(1)} m/s</span>`);
   if (t.minCell != null) bits.push(`<span><b>Lowest cell</b> ${Number(t.minCell).toFixed(2)} V</span>`);
-  if (t.minSats != null) bits.push(`<span><b>Lowest satellites</b> ${t.minSats}</span>`);
-  if (t.modeChanges != null) bits.push(`<span><b>Mode changes</b> ${t.modeChanges}</span>`);
+  if (t.minSats != null) bits.push(`<span><b>Lowest satellites</b> ${logNumCell(t.minSats)}</span>`);
+  if (t.modeChanges != null) bits.push(`<span><b>Mode changes</b> ${logNumCell(t.modeChanges)}</span>`);
   return `<div class="insights-block">
     <h3 class="insights-h">Telemetry summary</h3>
     <div class="log-meta">${bits.join('') || '<span>No attitude, battery or GPS values were reported in this file.</span>'}</div>
@@ -19324,11 +19344,7 @@ function alertUnsavedChange(unitId, err) {
     fd.append('irNumber', irNumber);
     fd.append('sectionId', unitId);
     fd.append('message', String((err && err.message) || err || 'unknown error').slice(0, 400));
-  fd.append('version', APP_VERSION);
-  // The installed app's session does not expire and is not retired by a browser
-  // sign-in. The backend treats a missing flag as the browser rule, so an older
-  // cached app.js keeps today's 8h30m session rather than failing.
-  if (isInstalledMobileApp()) fd.append('persistent', 'true');
+    fd.append('version', APP_VERSION);
     postJson(_origFetch, fd).catch(() => {});
   } catch (e) { /* the toast is the local guarantee; the notice is best-effort */ }
 }
@@ -20014,7 +20030,6 @@ async function syncDraftEntry(entry) {
   fd.append('fields', JSON.stringify(entry.values));
   fd.append('files', JSON.stringify(filePayload));
   fd.append('mode', 'auto');
-  if (isInstalledMobileApp()) fd.append('persistent', 'true');
   const res = await fetch(CONFIG.GAS_URL, { method: 'POST', body: fd });
   const data = await res.json();
   if (!data || data.status !== 'ok') throw new Error((data && data.message) || 'Backend error');

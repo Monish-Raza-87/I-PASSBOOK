@@ -2104,12 +2104,12 @@ function sanitizeVendoredSvg(svg) {
   let s = String(svg || '');
   s = s.replace(/<\s*(script|foreignObject|iframe|object|embed|animate\w*|set)\b[\s\S]*?<\/\s*\1\s*>/gi, '');
   s = s.replace(/<\s*(script|foreignObject|iframe|object|embed|animate\w*|set)\b[^>]*\/?\s*>/gi, '');
-  s = s.replace(/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  s = s.replace(/\s+(?:href|xlink:href|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (full, val) => {
+  s = s.replace(/[\s/]+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  s = s.replace(/[\s/]+(?:href|xlink:href|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (full, val) => {
     const raw = String(val).replace(/^['"]|['"]$/g, '').trim();
     return raw.startsWith('#') ? full : '';
   });
-  s = s.replace(/\s+style\s*=\s*("[^"]*"|'[^']*')/gi, (full, val) => (
+  s = s.replace(/[\s/]+style\s*=\s*("[^"]*"|'[^']*')/gi, (full, val) => (
     /url\s*\(|expression\s*\(|javascript:/i.test(val) ? '' : full
   ));
   return s;
@@ -2948,6 +2948,9 @@ FILES['board.html'] = boardPage(BOARD_SKIN,
 // The same contract the polish preview keeps: a build that produces something
 // subtly wrong should fail HERE, loudly, rather than in front of the owner.
 const problems = [];
+// Both space and `/` delimit an attribute in an HTML/SVG tag, so an event handler
+// guard must treat `<svg/onload=...>` the same as `<svg onload=...>`.
+const hasInlineHandler = html => /[\s/]on[a-z]+\s*=/i.test(html);
 
 // The one that matters most. `var(--something-typo)` is not an error anywhere —
 // it silently renders as nothing, so a mistyped token produces a page that is
@@ -3031,11 +3034,25 @@ written.filter(f => f.endsWith('.html')).forEach(f => {
   if (!html.includes(`preview.css?v=${cssHash}`)) problems.push(`${f} does not link the hashed stylesheet`);
   if (/<script/i.test(html)) problems.push(`${f} carries a script - these pages must stay inert`);
   if (/https?:\/\//.test(html.replace(/https?:\/\/www\.w3\.org/g, ''))) problems.push(`${f} reaches out to a third party`);
-  if (/\son[a-z]+\s*=/i.test(html)) problems.push(`${f} carries an inline event handler`);
+  if (hasInlineHandler(html)) problems.push(`${f} carries an inline event handler`);
   if (/javascript:|data:text\/html|<foreignObject|<iframe|<object|<embed/i.test(html)) {
     problems.push(`${f} carries active content from an inlined asset`);
   }
 });
+
+// Self-test the sanitizer and the guard against slash-delimited handlers and
+// active references before the build can trust either of them.
+{
+  const svgAttack = '<svg/onload=alert(1)><image/href="https://evil.example/x.png"/>' +
+    '<rect/style="background:url(javascript:alert(1))"/></svg>';
+  const svgClean = sanitizeVendoredSvg(svgAttack);
+  if (/onload\s*=|evil\.example|javascript:/i.test(svgClean)) {
+    problems.push('SVG sanitizer let a slash-delimited handler or active reference through');
+  }
+  if (!hasInlineHandler('<svg/onload=alert(1)>')) {
+    problems.push('inline-handler output guard does not catch slash-delimited handlers');
+  }
+}
 // A skin that leaked into another option would make two of the three look alike
 // and the review worthless. So: walk each skin at brace depth 0 and require every
 // selector there to be scoped to .pv. A depth-0 walk rather than a line-by-line

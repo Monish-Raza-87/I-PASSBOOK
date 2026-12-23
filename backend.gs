@@ -390,15 +390,10 @@ var CONFIG = {
   // daily sign-in is what gives the sign-in code below something to protect, and
   // a session that slides forward on every request never expires for exactly the
   // people who use the app most.
+  //
+  // Every sign-in path, including quick unlock, uses this same lifetime. There is
+  // no client-selectable long-lived/persistent session.
   SESSION_HOURS: 8.5,
-
-  // The installed mobile app is a different device class: the owner's rule,
-  // 2026-11-26 — "for mobile application, the autologout is not valid ... one
-  // remains logged in as long as they do not logout themself." A browser keeps
-  // SESSION_HOURS above; a session minted for an installed app gets this lifetime
-  // (100 years, i.e. no practical expiry) and is not retired by a later browser
-  // sign-in. Sign Out and a disabled account still revoke it.
-  SESSION_HOURS_MOBILE: 24 * 365 * 100,
 
   // Every account signs in the same way: email  a 6-digit code  session.
   // There are no passwords and no temporary passwords.
@@ -3025,9 +3020,8 @@ function sessionsTokens() {
 // days after their revocation. Operates on an already-read store; the caller holds
 // the lock and does the write.
 //
-// The revocation cutoff is new with the persistent mobile token: a revoked
-// persistent token has a 100-year expiry, so an expiry-only prune would keep its
-// tombstone (and grow sessions.json) forever.
+// The revocation cutoff also retires tombstones for legacy long-lived tokens
+// capped by lookupSession, so sessions.json cannot grow without bound.
 function pruneSessionsIn(store) {
   var cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
   var n = 0;
@@ -3068,21 +3062,16 @@ function revokeSessionsForIn(store, email) {
 // very next request. Throws if the lock cannot be taken — a failure to mint must
 // never be mistaken for a token.
 //
-// One ACTIVE SESSION per account in a browser (the owner's "option A", chosen
-// 2026-09-21): minting here retires every OTHER live token of the same email, in
-// the same write. The accepted cost was stated before the choice: signing in on
-// the phone signs the desktop out.
+// One ACTIVE SESSION per account (the owner's "option A", chosen 2026-09-21):
+// minting here retires every OTHER live token of the same email, in the same write.
+// The accepted cost was stated before the choice: signing in on the phone signs the
+// desktop out.
 //
-// ⚠ THE INSTALLED MOBILE APP IS THE EXCEPTION, BY THE OWNER'S 2026-11-26 RULE:
-// "for mobile application, the autologout is not valid ... one remains logged in
-// as long as they do not logout themself." A token minted with `persistent` does
-// not expire on the 8.5h clock, and a later BROWSER sign-in does NOT retire it —
-// otherwise the phone would be signed out without the person pressing Sign Out.
-// A persistent sign-in still retires every other token (browser or app), so two
-// phones cannot both persist. Explicit Sign Out, a password change/reset and a
-// disabled account all still revoke it.
+// `persistent` is accepted only for backwards compatibility with older callers and
+// is IGNORED. A client flag must never extend a session: every token gets the same
+// 8h30m absolute expiry, and no token is exempt from retirement by a later sign-in.
+// Legacy long-lived tokens from older builds are capped in lookupSession.
 function mintSession(email, persistent) {
-  persistent = (persistent === true || String(persistent).toLowerCase() === 'true');
   return withRowLockOrThrow(function () {
     var caller = usersKey(email);
     // The account must still exist and be active INSIDE the mint lock. Disable
@@ -3098,22 +3087,21 @@ function mintSession(email, persistent) {
     if (!store || !store.tokens) store = { tokens: {} };
     var token  = Utilities.getUuid();
     var now    = Date.now();
-    var hours  = persistent ? CONFIG.SESSION_HOURS_MOBILE : CONFIG.SESSION_HOURS;
+    var hours  = CONFIG.SESSION_HOURS;
     store.tokens[token] = {
       email:      caller,
       createdAt:  now,
       expiresAt:  now + hours * 60 * 60 * 1000,
       revokedAt:  null,
-      persistent: persistent
+      persistent: false
     };
-    // The retirement: every other live token of this email dies with the new one,
-    // EXCEPT that a browser sign-in leaves a persistent app token alone.
+    // The retirement: every other live token of this email dies with the new one.
+    // Legacy persistent tokens are retired too — there is no exempt class.
     Object.keys(store.tokens).forEach(function (t) {
       if (t === token) return;
       var s = store.tokens[t];
       if (s.revokedAt) return;
       if (usersKey(s.email) !== caller) return;
-      if (s.persistent && !persistent) return;
       s.revokedAt = now;
     });
     // There is deliberately NO lastSeenAt. It existed for the sliding expiry, and
@@ -3385,7 +3373,7 @@ function doDeviceUnlock(params) {
     });
   } catch (e) { /* non-fatal */ }
 
-  var sessionToken = mintSession(email, params.persistent);
+  var sessionToken = mintSession(email, false);
   return { status: 'ok', sessionToken: sessionToken, email: email, access: getMyAccess(email) };
 }
 
@@ -5365,6 +5353,13 @@ function lookupSession(token) {
 
   var exp = asDate(s.expiresAt);
   if (s.revokedAt || !exp) return null;
+  // Legacy records minted with a client-selected long lifetime are capped to the
+  // normal absolute working-day window from their creation time.
+  var created = asDate(s.createdAt);
+  if (created) {
+    var capped = created.getTime() + CONFIG.SESSION_HOURS * 60 * 60 * 1000;
+    if (exp.getTime() > capped) exp = new Date(capped);
+  }
   if (exp.getTime() <= Date.now()) return null;
 
   return usersKey(s.email);

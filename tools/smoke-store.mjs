@@ -2676,9 +2676,10 @@ r.ok('a password reset REVOKES the device tokens, so the unlocked phone is out t
            after[reg2nd.deviceToken] && !!after[reg2nd.deviceToken].revokedAt;
   })());
 
-// Explicit sign-out must end the quick-unlock device credential server-side: clearing
-// only localStorage left a stolen deviceToken able to mint a fresh (even persistent)
-// session after the person had signed out.
+// Session minting from quick unlock also takes the normal 8h30m lifetime; a client
+// persistent flag is ignored. Explicit sign-out must end the quick-unlock device
+// credential server-side: clearing only localStorage left a stolen deviceToken able
+// to mint a fresh session after the person had signed out.
 r.head('explicit sign-out revokes registered quick-unlock devices server-side');
 const LDEV = 'logout.device@indrones.com';
 mkUser(LDEV);
@@ -2686,9 +2687,10 @@ reexec();
 const lreg = ctx.doDeviceRegister({}, LDEV);
 const lregOther = ctx.doDeviceRegister({}, LDEV);
 const lunlock = ctx.doDeviceUnlock({ deviceToken: lreg.deviceToken, email: LDEV, method: 'pattern', persistent: 'true' });
-r.ok('a persistent quick-unlock session is minted for the test account',
+r.ok('quick unlock mints a normal 8h30m session even when persistent=true is sent',
   lreg.status === 'ok' && lregOther.status === 'ok' && lunlock.status === 'ok' && !!lunlock.sessionToken &&
-  fresh('sessions.json').tokens[lunlock.sessionToken].persistent === true, lunlock);
+  (function () { const t = fresh('sessions.json').tokens[lunlock.sessionToken];
+    return t.persistent === false && t.expiresAt - t.createdAt === 8.5 * 3600 * 1000; })(), lunlock);
 const logoutRes = ctx.doLogout(lunlock.sessionToken, lreg.deviceToken);
 const ldevAfter = (fresh('devices.json') || { devices: {} }).devices[lreg.deviceToken];
 const ldevOtherAfter = (fresh('devices.json') || { devices: {} }).devices[lregOther.deviceToken];
@@ -2703,6 +2705,22 @@ r.ok('...and the revoked device token can no longer mint a session after sign-ou
 const lotherUnlock = ctx.doDeviceUnlock({ deviceToken: lregOther.deviceToken, email: LDEV, method: 'pattern' });
 r.ok('...and the other enrolled device can still unlock',
   lotherUnlock.status === 'ok' && !!lotherUnlock.sessionToken, lotherUnlock.status);
+
+// Legacy records minted under the old client-selected 100-year expiry must not stay
+// usable: lookupSession caps them to the normal 8h30m window from createdAt.
+const legacyTok = 'legacy-persistent-token-for-test';
+ctx.withRowLockOrThrow(function () {
+  var s = ctx.readJsonLocked('sessions.json');
+  s.tokens[legacyTok] = {
+    email: LDEV, createdAt: Date.now() - 9 * 3600 * 1000,
+    expiresAt: Date.now() + 100 * 365 * 24 * 3600 * 1000,
+    revokedAt: null, persistent: true
+  };
+  ctx.writeJsonLocked('sessions.json', s);
+});
+reexec();
+r.ok('a legacy 100-year persistent session is expired by the normal-lifetime cap on read',
+  ctx.lookupSession(legacyTok) === null);
 reexec();
 
 // ── WHICH BUILD each person is on ─────────────────────────────────────────────

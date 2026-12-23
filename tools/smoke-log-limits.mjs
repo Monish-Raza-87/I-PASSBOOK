@@ -39,7 +39,7 @@ const { T, byId } = loadApp(`
   get logState() { return logState; },
   get _alDraft() { return _alDraft; }, set _alDraft(v) { _alDraft = v; },
   get _alProfile() { return _alProfile; }, set _alProfile(v) { _alProfile = v; },
-  isAdmin, ADMIN_EMAILS, logScoreHTML,
+  isAdmin, ADMIN_EMAILS, logScoreHTML, logReportHTML, logTlogStatsHTML,
   get currentUser() { return currentUser; }, set currentUser(v) { currentUser = v; },
 `, {
   capture: true,
@@ -325,6 +325,41 @@ head('the score panel says what was and was NOT measured');
     /ERR subsystem codes/.test(html) && /Shown, not scored/.test(html));
   ok('a report with no score renders nothing rather than an empty frame',
     T.logScoreHTML({ verdict: 'PASS' }) === '');
+}
+
+head('stored log reports cannot inject markup through score, stats or meta');
+{
+  const EVIL = '<img src=x onerror=alert(1)>';
+  const evilReport = {
+    verdict: 'REVIEW',
+    fileName: EVIL,
+    fileBytes: EVIL,
+    meta: { firmware: EVIL, vehicle: EVIL, durationSeconds: EVIL, frames: EVIL,
+            skippedBytes: EVIL, truncated: false },
+    parameters: [{ message: EVIL, column: EVIL, unit: EVIL, count: EVIL,
+                   min: EVIL, max: EVIL, mean: EVIL }],
+    findings: [{ severity: 'info', title: EVIL, detail: EVIL, message: EVIL, atSeconds: EVIL }],
+    score: {
+      total: EVIL,
+      profile: EVIL,
+      parts: [{ label: EVIL, score: EVIL, band: 'green', detail: EVIL }],
+      checklist: [{ label: EVIL, detail: EVIL }],
+      open: [{ label: EVIL, detail: EVIL }],
+    },
+  };
+  const html = T.logReportHTML(evilReport, { jump: false });
+  ok('no raw injected element or attribute survives anywhere in the rendered report',
+    !/<img\b/i.test(html) && !/<[^>]*\sonerror\s*=/i.test(html),
+    (html.match(/.{0,50}<img[^>]*>/i) || [''])[0]);
+  ok('untrusted text is HTML-escaped rather than emitted',
+    html.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  ok('non-numeric statistic and meta fields collapse to a dash instead of markup',
+    (html.match(/<td>—<\/td>/g) || []).length >= 4 &&
+    /<b>Frames<\/b> —/.test(html) && !/<b>Unread bytes<\/b>/.test(html));
+  const tlogHtml = T.logTlogStatsHTML({ tlog: { minSats: EVIL, modeChanges: EVIL } });
+  ok('telemetry summary counts are coerced before rendering',
+    !/<img\b/i.test(tlogHtml) && /Lowest satellites<\/b> —/.test(tlogHtml) &&
+    /Mode changes<\/b> —/.test(tlogHtml));
 }
 
 finish();

@@ -5370,8 +5370,12 @@ function lookupSession(token) {
   return usersKey(s.email);
 }
 
-// Log out: revoke exactly the token that was handed over. Self-authenticating,
-// because revoking a token you already hold proves nothing else is needed.
+// Log out: revoke exactly the token that was handed over, and retire every
+// quick-unlock device enrolled for that account. A device token is a bearer
+// credential that can mint fresh sessions, so an explicit sign-out must end it
+// server-side too — clearing only localStorage left a stolen token able to unlock
+// again after the person had signed out. Self-authenticating: revoking a token
+// you already hold proves nothing else is needed.
 function doLogout(sessionToken) {
   if (!sessionToken) return { status: 'ok' };
   var token = String(sessionToken).trim();
@@ -5379,8 +5383,18 @@ function doLogout(sessionToken) {
     withRowLockOrThrow(function () {
       var store = readJsonLocked('sessions.json');
       if (!store || !store.tokens || !store.tokens[token]) return;
-      store.tokens[token].revokedAt = Date.now();
-      writeJsonLocked('sessions.json', store);
+      var rec = store.tokens[token] || {};
+      var email = usersKey(rec.email);
+      if (!rec.revokedAt) {
+        rec.revokedAt = Date.now();
+        writeJsonLocked('sessions.json', store);
+      }
+      if (email) {
+        var devs = readJsonLocked('devices.json');
+        if (devs && devs.devices && revokeDevicesForIn(devs, email)) {
+          writeJsonLocked('devices.json', devs);
+        }
+      }
     });
   } catch (e) { /* non-fatal — the client clears its own copy either way */ }
   return { status: 'ok' };
@@ -6242,16 +6256,32 @@ function portalLibraryArray() {
 // The company's official customer account is the oldest scoped account. It is the
 // permanent admin identity; the portal can edit its display details but never its
 // email or active state. Every other customer user is self-managed immediately.
-function portalOfficialEmail(company) {
-  var users = allUsers();
+function portalOfficialEmailIn(users, customers, company) {
+  var map = users || {}, cmap = customers || {};
   var best = '', bestMs = Infinity;
-  Object.keys(users).forEach(function (email) {
-    if (!sameCompany(customerCompany(email), company)) return;
-    var u = users[email] || {};
+  Object.keys(map).forEach(function (email) {
+    if (!sameCompany(cmap[email], company)) return;
+    var u = map[email] || {};
     var ms = Number(u.createdAt || 0) || Infinity;
     if (!best || ms < bestMs) { best = email; bestMs = ms; }
   });
   return best;
+}
+function portalOfficialEmail(company) {
+  return portalOfficialEmailIn(allUsers(), accessStore().customers, company);
+}
+
+// The caller's customer scope, re-derived from fresh store reads INSIDE the
+// savePortalUser lock. The outer customerCompany() read only routes the request;
+// an admin reassignment or disable that lands while this request waits must win.
+function lockedPortalCompany(acc, users, actor) {
+  var company = String((acc && acc.customers && acc.customers[actor]) || '').trim();
+  if (!company) throw new Error('Forbidden: this account has no customer scope.');
+  var rec = users && users[actor];
+  if (!rec || String(userField(rec, 'status') || 'active').toLowerCase() === 'disabled') {
+    throw new Error('Forbidden: this account is not active.');
+  }
+  return company;
 }
 
 function portalUsersList(authEmail) {
@@ -6294,45 +6324,61 @@ function appendPortalNotice(company, actor, message) {
 }
 
 function savePortalUser(params, authEmail) {
-  var company = customerCompany(authEmail);
+  var actor = usersKey(authEmail);
+  // Outer gate only routes the request; every write below re-reads access.json
+  // and users.json INSIDE the lock before deciding anything.
+  var company = customerCompany(actor);
   if (!company) throw new Error('Forbidden: this account has no customer scope.');
   var action = String(params.action || 'update').toLowerCase();
   var target = usersKey(params.email);
   var name = String(params.name || '').trim().slice(0, 120);
   var phone = String(params.phone || '').trim().slice(0, 40);
-  var official = portalOfficialEmail(company);
+  var statusRaw = String(params.status || '').trim().toLowerCase();
   var notice = '';
 
   if (action === 'add') {
     if (!validEmail(target)) return { status: 'error', message: 'Enter a valid email address.' };
     if (findUser(target)) return { status: 'error', message: 'An account already exists for ' + target + '.' };
     try {
-      // Account row and customer scope are written under the SAME lock. A failure
-      // can therefore never leave an unscoped user row behind, which the access
-      // resolver would otherwise treat as a staff-level account.
+      // Account row and customer scope are written under the SAME lock. The caller's
+      // current scope is re-derived inside it, and a failure rolls back BOTH files so
+      // no unscoped user row (which resolves as staff-level access) can be left behind.
       withRowLockOrThrow(function () {
         var users = readJsonLocked('users.json') || {};
-        if (users[target]) throw new Error('An account already exists for ' + target + '.');
         var acc = readJsonLocked('access.json') || {};
+        var freshCompany = lockedPortalCompany(acc, users, actor);
+        if (users[target]) throw new Error('An account already exists for ' + target + '.');
         if (!acc.customers || typeof acc.customers !== 'object') acc.customers = {};
         var hadScope = Object.prototype.hasOwnProperty.call(acc.customers, target);
         var prevScope = acc.customers[target];
-        acc.customers[target] = company;
+        var hadUser = Object.prototype.hasOwnProperty.call(users, target);
+        var prevUser = users[target];
+        acc.customers[target] = freshCompany;
         writeJsonLocked('access.json', acc);
         try {
           users[target] = newUserRecord(name, authEmail, phone, Date.now());
           writeJsonLocked('users.json', users);
           appendAuditLinesLocked('PORTAL', [{
             at: Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss'),
-            by: usersKey(authEmail), action: 'user-access', company: company,
+            by: actor, action: 'user-access', company: freshCompany,
             email: target, status: 'added'
           }]);
         } catch (e) {
-          if (hadScope) acc.customers[target] = prevScope;
-          else delete acc.customers[target];
-          try { writeJsonLocked('access.json', acc); } catch (e2) { /* best effort */ }
+          // Restore the user row FIRST: if only access.json were rolled back an
+          // unscoped account would remain and resolve as staff.
+          try {
+            if (hadUser) users[target] = prevUser;
+            else delete users[target];
+            writeJsonLocked('users.json', users);
+          } catch (e2) { /* best effort */ }
+          try {
+            if (hadScope) acc.customers[target] = prevScope;
+            else delete acc.customers[target];
+            writeJsonLocked('access.json', acc);
+          } catch (e2) { /* best effort */ }
           throw e;
         }
+        company = freshCompany;
       });
       try {
         sendAuthMail(target, 'Your Indrones Customer Space account',
@@ -6347,18 +6393,29 @@ function savePortalUser(params, authEmail) {
     if (!target || !findUser(target)) return { status: 'error', message: 'No user found for ' + target + '.' };
     // A customer may manage only accounts scoped to the same company. Staff,
     // admins and other companies' users have no matching customer scope and are
-    // refused before any write.
+    // refused before any write; the same checks are repeated under the lock below.
     if (!sameCompany(customerCompany(target), company)) {
       return { status: 'error', message: 'Forbidden: that account does not belong to your company.' };
     }
-    var statusRaw = String(params.status || '').trim().toLowerCase();
-    if (target === official && statusRaw === 'inactive')
+    var preOfficial = portalOfficialEmail(company);
+    if (target === preOfficial && statusRaw === 'inactive')
       return { status: 'error', message: 'The official contact account cannot be deactivated.' };
     notice = 'updated user ' + target + (name ? ' (' + name + ')' : '');
     withRowLockOrThrow(function () {
       var users = readJsonLocked('users.json') || {};
+      var acc = readJsonLocked('access.json') || {};
+      var freshCompany = lockedPortalCompany(acc, users, actor);
       var u = users[target];
-      if (!u) return;
+      if (!u) throw new Error('No user found for ' + target + '.');
+      var customers = (acc.customers && typeof acc.customers === 'object') ? acc.customers : {};
+      if (!sameCompany(customers[target], freshCompany)) {
+        throw new Error('Forbidden: that account does not belong to your company.');
+      }
+      var official = portalOfficialEmailIn(users, customers, freshCompany);
+      if (target === official && statusRaw === 'inactive') {
+        throw new Error('The official contact account cannot be deactivated.');
+      }
+      company = freshCompany;
       if (name) u.name = name;
       if (phone) u.phone = phone;
       var disabledNow = false;
@@ -6377,12 +6434,12 @@ function savePortalUser(params, authEmail) {
       }
       appendAuditLinesLocked('PORTAL', [{
         at: Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss'),
-        by: usersKey(authEmail), action: 'user-access', company: company,
+        by: actor, action: 'user-access', company: freshCompany,
         email: target, status: userField(u, 'status') || 'active'
       }]);
     });
   }
-  try { appendPortalNotice(company, usersKey(authEmail), notice); } catch (e) { /* notice is best-effort */ }
+  try { appendPortalNotice(company, actor, notice); } catch (e) { /* notice is best-effort */ }
   return portalUsersList(authEmail);
 }
 // POST signAcknowledgement (customer) — the electronic delivery acknowledgement.
@@ -6834,14 +6891,27 @@ function rateIR(params, authEmail) {
   var stars = Math.round(Number(params.stars));
   if (!ir) return { status: 'error', message: 'Which IR is this rating for?' };
   if (!(stars >= 1 && stars <= 5)) return { status: 'error', message: 'A rating is 1 to 5.' };
+  if (!perUserHourQuota(email, 'rateir', 60))
+    return { status: 'error', message: 'Too many ratings this hour - try again later.' };
   var key = irKey(ir);
+  var company = customerCompany(email);
+  if (!company) throw new Error('Forbidden: this account has no customer scope.');
+  // Ownership reads the IR Repository sheet and registry, so resolve it BEFORE the
+  // lock; only short store reads/re-writes belong in the global critical section.
+  if (!customerOwnsIR(company, ir)) throw new Error('Forbidden: ' + ir + ' is not one of your tickets.');
   return withRowLockOrThrow(function () {
     // Re-resolve the caller's company scope INSIDE the lock, so a scope change
     // between request start and commit cannot let a stale company rate a ticket.
     var acc = readJsonLocked('access.json') || {};
-    var company = String((acc.customers && acc.customers[email]) || '').trim();
-    if (!company) throw new Error('Forbidden: this account has no customer scope.');
-    if (!customerOwnsIR(company, ir)) throw new Error('Forbidden: ' + ir + ' is not one of your tickets.');
+    var freshCompany = String((acc.customers && acc.customers[email]) || '').trim();
+    if (!freshCompany || !sameCompany(freshCompany, company)) {
+      throw new Error('Forbidden: your account scope changed - try again.');
+    }
+    var users = readJsonLocked('users.json') || {};
+    var caller = users[email];
+    if (!caller || String(userField(caller, 'status') || 'active').toLowerCase() === 'disabled') {
+      throw new Error('Forbidden: this account is not active.');
+    }
     var store = readJsonLocked('irs.json') || {};
     var rec = store[key];
     if (!rec || typeof rec !== 'object') rec = {};
@@ -6854,7 +6924,7 @@ function rateIR(params, authEmail) {
     rec.ratedAt  = new Date().toISOString();
     rec.ratedBy  = email;
     store[key] = rec;
-    writeJson('irs.json', store);
+    writeJsonLocked('irs.json', store);
     return { status: 'ok', irNumber: key, rating: stars, apiVersion: CONFIG.API_VERSION };
   });
 }
@@ -8002,6 +8072,24 @@ function createIRFromApp(params, authEmail) {
   var reporterTeam = String(params.reporterTeam || '').trim();
   var reporterIsEmployee = /@indrones\.com$/i.test(usersKey(authEmail));
 
+  // Bound the evidence list BEFORE any decode/upload work. Each file is capped at
+  // 50 MB and the whole submission at 20 files / 100 MB so one request cannot make
+  // an Apps Script run spend its whole time decoding and creating Drive files.
+  var files = params.files instanceof Array ? params.files : [];
+  if (files.length > 20) throw new Error('Attach at most 20 files to one IR.');
+  var totalUploadBytes = 0;
+  files.forEach(function (f) {
+    if (!f || !f.name || !f.base64) return;
+    var bytes = Math.floor(String(f.base64).length * 3 / 4);
+    if (bytes > 50 * 1024 * 1024) {
+      throw new Error('"' + f.name + '" is larger than 50 MB.');
+    }
+    totalUploadBytes += bytes;
+    if (totalUploadBytes > 100 * 1024 * 1024) {
+      throw new Error('Attached files add up to more than 100 MB.');
+    }
+  });
+
   // SAMPLE MODE (?sample=1 in the portal). The owner may test the whole form and the
   // email without touching master data: nothing is uploaded, no IR number is drawn, no
   // folder, summary doc, registry row or coverage row is written. The only side effect
@@ -8011,7 +8099,6 @@ function createIRFromApp(params, authEmail) {
     if (!perUserHourQuota(authEmail, 'sample', 5))
       return { status: 'error', message: 'Too many sample reports this hour - try again later.' };
     var sampleRef = 'SAMPLE-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyyMMdd-HHmmss');
-    var sampleFiles = params.files instanceof Array ? params.files : [];
     var sampleFields = {
       irNumber: sampleRef,
       incidentDate: String(params.incidentDate || '').trim(),
@@ -8029,7 +8116,7 @@ function createIRFromApp(params, authEmail) {
       issueDesc: issueDesc,
       incidentLocationWeather: String(params.incidentLocationWeather || '').trim(),
       courierTracking: String(params.courierTracking || '').trim(),
-      evidenceFormN: sampleFiles.map(function (f) { return f && f.name; }).filter(Boolean).join(', ')
+      evidenceFormN: files.map(function (f) { return f && f.name; }).filter(Boolean).join(', ')
     };
     var sampleSent = contactEmail
       ? sendIrAcknowledgement(contactEmail, sampleFields, sampleRef, true)
@@ -8040,47 +8127,49 @@ function createIRFromApp(params, authEmail) {
                : 'Sample checked, but the email could not be sent.' };
   }
 
-  var files = params.files instanceof Array ? params.files : [];
-  files.forEach(function (f) {
-    if (!f || !f.name || !f.base64) return;
-    if (Math.floor(String(f.base64).length * 3 / 4) > 50 * 1024 * 1024) {
-      throw new Error('"' + f.name + '" is larger than 50 MB.');
-    }
+  var now = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss');
+  // The IR number is chosen and RESERVED atomically under the script lock. All
+  // Drive work (folder, uploads, summary/share, coverage) happens OUTSIDE it so
+  // one request's files cannot hold the global lock across slow Drive operations.
+  var ir = withRowLockOrThrow(function () {
+    readJsonLocked(IR_REGISTRY_FILE);
+    var next = appNextIRNumber(currentIRRegistry());
+    var reg = readJsonLocked(IR_REGISTRY_FILE);
+    if (!reg || typeof reg !== 'object') reg = { irs: {} };
+    if (!reg.irs || typeof reg.irs !== 'object') reg.irs = {};
+    reg.irs[next] = {
+      irNumber: next, source: 'app', status: 'reserved',
+      folderId: '', summaryFileId: '', emailThreadId: '', emailMessageId: '',
+      createdBy: usersKey(authEmail), createdAt: now, updatedAt: now,
+      reserved: true, fields: {}
+    };
+    writeJsonLocked(IR_REGISTRY_FILE, reg);
+    return next;
   });
-
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) throw new Error('The service desk is busy. Try again in a moment.');
+  var fields = {
+    irNumber: ir,
+    dateRaised: now,
+    incidentDate: String(params.incidentDate || '').trim(),
+    incidentTime: String(params.incidentTime || '').trim(),
+    droneId: serial,
+    droneModel: displayModel,
+    accessoryName: isAccessory ? accessoryName : '',
+    companyName: company,
+    customerName: customerName,
+    contactPhone: String(params.contactPhone || '').trim(),
+    contactEmail: contactEmail,
+    spoc: String(params.spoc || '').trim(),
+    courierTracking: String(params.courierTracking || '').trim(),
+    issueType: String(params.issueType || '').trim(),
+    issueDesc: issueDesc,
+    incidentLocationWeather: String(params.incidentLocationWeather || '').trim(),
+    evidenceFormN: '',
+    evidenceFormQ: '',
+    summaryLink: ''
+  };
   var result = null;
   var ack = null;
   try {
-    // The IR number is chosen INSIDE the script lock. Computing it before the
-    // lock let two concurrent submissions pick the same number and overwrite
-    // one ticket; re-reading the registry here makes the reservation atomic.
-    var current = currentIRRegistry();
-    var ir = appNextIRNumber(current);
-    var now = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss');
-    var fields = {
-      irNumber: ir,
-      dateRaised: now,
-      incidentDate: String(params.incidentDate || '').trim(),
-      incidentTime: String(params.incidentTime || '').trim(),
-      droneId: serial,
-      droneModel: displayModel,
-      accessoryName: isAccessory ? accessoryName : '',
-      companyName: company,
-      customerName: customerName,
-      contactPhone: String(params.contactPhone || '').trim(),
-      contactEmail: contactEmail,
-      spoc: String(params.spoc || '').trim(),
-      courierTracking: String(params.courierTracking || '').trim(),
-      issueType: String(params.issueType || '').trim(),
-      issueDesc: issueDesc,
-      incidentLocationWeather: String(params.incidentLocationWeather || '').trim(),
-      evidenceFormN: '',
-      evidenceFormQ: '',
-      summaryLink: ''
-    };
-
     var root = null;
     try {
       root = DriveApp.getFolderById(byIdFolderId());
@@ -8137,29 +8226,41 @@ function createIRFromApp(params, authEmail) {
     }
     fields.summaryLink = summary.getUrl();
 
+    withRowLockOrThrow(function () {
+      var reg = readJsonLocked(IR_REGISTRY_FILE);
+      if (!reg || typeof reg !== 'object') reg = { irs: {} };
+      if (!reg.irs || typeof reg.irs !== 'object') reg.irs = {};
+      reg.irs[ir] = {
+        irNumber: ir, source: 'app', status: 'active',
+        folderId: folder.getId(), summaryFileId: summary.getId(),
+        emailThreadId: '', emailMessageId: '',
+        createdBy: usersKey(authEmail), createdAt: now, updatedAt: now, fields: fields
+      };
+      writeJsonLocked(IR_REGISTRY_FILE, reg);
 
-    var reg = readJsonLocked(IR_REGISTRY_FILE);
-    if (!reg || typeof reg !== 'object') reg = { irs: {} };
-    if (!reg.irs || typeof reg.irs !== 'object') reg.irs = {};
-    reg.irs[ir] = {
-      irNumber: ir, source: 'app', status: 'active',
-      folderId: folder.getId(), summaryFileId: summary.getId(),
-      emailThreadId: '', emailMessageId: '',
-      createdBy: usersKey(authEmail), createdAt: now, updatedAt: now, fields: fields
-    };
-    writeJsonLocked(IR_REGISTRY_FILE, reg);
-
-    var cov = readEmailCoverage(root);
-    if (!cov.irs[ir]) cov.irs[ir] = { ir: ir, status: 'not_processed', updatedAt: now };
-    var covFile = emailCoverageFile(root, true);
-    if (covFile) covFile.setContent(JSON.stringify(cov, null, 2));
+      var cov = readEmailCoverage(root);
+      if (!cov.irs[ir]) cov.irs[ir] = { ir: ir, status: 'not_processed', updatedAt: now };
+      var covFile = emailCoverageFile(root, true);
+      if (covFile) covFile.setContent(JSON.stringify(cov, null, 2));
+    });
 
     result = { status: 'ok', irNumber: ir, summaryUrl: isCustomer ? '' : summary.getUrl(),
                message: 'IR ' + ir + ' raised.' };
     ack = { to: contactEmail, fields: fields, ir: ir,
             cc: irAcknowledgementCc(reporterIsEmployee, reporterTeam) };
-  } finally {
-    lock.releaseLock();
+  } catch (e) {
+    // Release this request's reservation if it failed before finalizing. The guard
+    // on status === 'reserved' guarantees another ticket's active row is untouched.
+    try {
+      withRowLockOrThrow(function () {
+        var reg = readJsonLocked(IR_REGISTRY_FILE);
+        if (reg && reg.irs && reg.irs[ir] && reg.irs[ir].status === 'reserved') {
+          delete reg.irs[ir];
+          writeJsonLocked(IR_REGISTRY_FILE, reg);
+        }
+      });
+    } catch (e2) { /* best effort; a reserved row has no folder and is inert */ }
+    throw e;
   }
   // The acknowledgement mail is sent AFTER the lock is released: MailApp is slow
   // and mailQuotaOk takes its own lock for the daily counter.

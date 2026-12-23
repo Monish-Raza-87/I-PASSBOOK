@@ -2676,6 +2676,28 @@ r.ok('a password reset REVOKES the device tokens, so the unlocked phone is out t
            after[reg2nd.deviceToken] && !!after[reg2nd.deviceToken].revokedAt;
   })());
 
+// Explicit sign-out must end the quick-unlock device credential server-side: clearing
+// only localStorage left a stolen deviceToken able to mint a fresh (even persistent)
+// session after the person had signed out.
+r.head('explicit sign-out revokes registered quick-unlock devices server-side');
+const LDEV = 'logout.device@indrones.com';
+mkUser(LDEV);
+reexec();
+const lreg = ctx.doDeviceRegister({}, LDEV);
+const lunlock = ctx.doDeviceUnlock({ deviceToken: lreg.deviceToken, email: LDEV, method: 'pattern', persistent: 'true' });
+r.ok('a persistent quick-unlock session is minted for the test account',
+  lreg.status === 'ok' && lunlock.status === 'ok' && !!lunlock.sessionToken &&
+  fresh('sessions.json').tokens[lunlock.sessionToken].persistent === true, lunlock);
+const logoutRes = ctx.doLogout(lunlock.sessionToken);
+const ldevAfter = (fresh('devices.json') || { devices: {} }).devices[lreg.deviceToken];
+r.ok('doLogout revokes the account\'s device token as well as the session token',
+  logoutRes.status === 'ok' && !!ldevAfter && typeof ldevAfter.revokedAt === 'number' &&
+  !!fresh('sessions.json').tokens[lunlock.sessionToken].revokedAt, ldevAfter);
+const lreuse = ctx.doDeviceUnlock({ deviceToken: lreg.deviceToken, email: LDEV, method: 'pattern', persistent: 'true' });
+r.ok('...and the revoked device token can no longer mint a session after sign-out',
+  lreuse.status === 'error' && !lreuse.sessionToken, lreuse);
+reexec();
+
 // ── WHICH BUILD each person is on ─────────────────────────────────────────────
 // The banner tells people a new version exists; this is the other half — the half
 // that lets the owner stop chasing them. It rides the sign-in writes that were
@@ -3377,5 +3399,47 @@ r.ok('...and the duplicate move did not write a second sec-cost line',
 const again = ctx.migrateCostingFields(true);
 r.ok('re-running is safe: no ticket is changed twice',
   /on 0 ticket\(s\)/.test(again), again);
+
+// ── Portal user management: lock-fresh scope + full rollback ──────────────────
+r.head('portal user management is lock-fresh and rolls back users.json too on audit failure');
+const PACTOR = 'portal.actor@portalco.test';
+const PTARGET = 'portal.added@portalco.test';
+const PROLLBACK = 'portal.rollback@portalco.test';
+ctx.createUserRow(PACTOR, 'Portal Actor', ADMIN);
+ctx.setCustomerCompany({ email: PACTOR, company: 'Portal Test Co' }, ADMIN);
+reexec();
+const pAdd = ctx.savePortalUser({ action: 'add', email: PTARGET, name: 'Added User', phone: '999' }, PACTOR);
+r.ok('a scoped customer can add an account under its own fresh company scope',
+  pAdd.status === 'ok' && !!fresh('users.json')[PTARGET] &&
+  fresh('access.json').customers[PTARGET] === 'Portal Test Co', pAdd);
+const pUpdate = ctx.savePortalUser({ action: 'update', email: PTARGET, name: 'Renamed User', status: 'inactive' }, PACTOR);
+r.ok('...and can update that same-company account',
+  pUpdate.status === 'ok' && fresh('users.json')[PTARGET].name === 'Renamed User' &&
+  fresh('users.json')[PTARGET].status === 'disabled', pUpdate);
+
+const realPortalAppend = ctx.appendAuditLinesLocked;
+ctx.appendAuditLinesLocked = function (subject, lines) {
+  if (String(subject) === 'PORTAL') throw new Error('simulated PORTAL audit write failure');
+  return realPortalAppend(subject, lines);
+};
+reexec();
+const pFailed = ctx.savePortalUser({ action: 'add', email: PROLLBACK, name: 'Rollback User' }, PACTOR);
+ctx.appendAuditLinesLocked = realPortalAppend;
+reexec();
+r.ok('a failed PORTAL audit write reports failure',
+  pFailed.status === 'error' && /simulated PORTAL audit write failure/.test(pFailed.message || ''), pFailed);
+r.ok('...and rolls back BOTH the scope row and the users.json account (no unscoped staff account left)',
+  !fresh('users.json')[PROLLBACK] && !fresh('access.json').customers[PROLLBACK],
+  { user: fresh('users.json')[PROLLBACK], scope: fresh('access.json').customers[PROLLBACK] });
+
+ctx.setUserStatus({ email: PACTOR, status: 'disabled' }, ADMIN);
+reexec();
+let pDenied = null;
+try {
+  pDenied = ctx.savePortalUser({ action: 'update', email: PTARGET, name: 'Hacked' }, PACTOR);
+} catch (e) { pDenied = { status: 'error', message: e.message }; }
+r.ok('a caller disabled after request routing is refused inside the lock and the target is untouched',
+  pDenied && pDenied.status === 'error' && /Forbidden/.test(pDenied.message || '') &&
+  fresh('users.json')[PTARGET].name === 'Renamed User', pDenied);
 
 r.finish();

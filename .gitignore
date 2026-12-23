@@ -80,3 +80,8 @@ indrones-dev-loganalyzer-*/
 # none of this. It also blocks every deploy while it sits untracked:
 # tools/deploy-ghpages.mjs refuses on any `git status --porcelain` output.
 Brand Elements I-PASSBOOK/
+
+# Claude Code local permission overrides are machine-local and must never be
+# committed: a broad allowlist here would pre-approve shell/net commands for
+# sessions opened in this repository.
+.claude/settings.local.json

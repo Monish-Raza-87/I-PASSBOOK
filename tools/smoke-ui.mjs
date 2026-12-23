@@ -2200,5 +2200,16 @@ r.ok('setAttribute/getAttribute round-trip', (() => {
   return probe.getAttribute('data-probe') === '7' && probe.getAttribute('nope') === null;
 })());
 
+r.head('stored fields cannot break out of banner/comment attributes');
+const bannerFn = (appCode.match(/function renderBannerMeta\(\)[\s\S]*?\n\}/) || [''])[0];
+r.ok('banner priority is reduced to a safe class token like the list/card renderers',
+  bannerFn.includes("prio-${escHtml(String(ir.priority).toLowerCase().replace(/[^a-z0-9_-]/g, ''))}") &&
+  !bannerFn.includes('prio-${String(ir.priority).toLowerCase()}'));
+const nudgeFn = (appCode.match(/function renderNudgeThread\(\)[\s\S]*?\n\}/) || [''])[0];
+r.ok('comment thread escapes resolvedBy/editedBy before putting them in title attributes',
+  nudgeFn.includes("escHtml('Resolved' + (n.resolvedBy ? ' by ' + n.resolvedBy : '')") &&
+  nudgeFn.includes("escHtml('Edited' + (n.editedBy ? ' by ' + n.editedBy : '')") &&
+  !/title="Resolved\$\{/.test(nudgeFn) && !/title="Edited\$\{/.test(nudgeFn));
+
 r.finish();
 

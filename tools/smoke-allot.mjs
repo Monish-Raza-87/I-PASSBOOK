@@ -231,7 +231,8 @@ const cardPrio = '<span class="prio prio-${escHtml(String(ir.priority).toLowerCa
 r.ok('the list card prints the label, not the raw stored word',
   appJs.indexOf(cardPrio) !== -1, cardPrio.slice(0, 60));
 r.ok('...and the ticket header prints the same label from the same function',
-  /<span class="prio prio-\$\{String\(ir\.priority\)\.toLowerCase\(\)\}">\$\{escHtml\(priorityLabel\(ir\.priority\)\)\}<\/span>/.test(appJs));
+  (appJs.match(/function renderBannerMeta\(\)[\s\S]*?\n\}/) || [''])[0].indexOf(cardPrio) !== -1 &&
+  !(appJs.match(/function renderBannerMeta\(\)[\s\S]*?\n\}/) || [''])[0].includes('prio-${String(ir.priority)'));
 r.ok('the Allot CAPS dropdown offers each priority with its window',
   /TICKET_PRIORITIES\.map\(v => opt\(v, ir\.priority \|\| '', priorityLabel\(v\)\)\)/.test(appJs));
 r.ok('...and the options are built from the same four the clock knows',

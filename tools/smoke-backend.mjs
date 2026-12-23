@@ -175,7 +175,7 @@ r.ok('a customer\'s own profile write takes the company from the session, never 
 r.ok('...and it carries the desk\'s fleet across rather than replacing it',
   /var merged = \{\};[\s\S]{0,700}merged\.fleet = prev\.fleet instanceof Array \? prev\.fleet : \[\]/.test(code));
 r.ok('a rating is refused on a ticket that is not Delivered',
-  /function rateIR[\s\S]{0,1200}!== 'Delivered'/.test(code));
+  /function rateIR[\s\S]{0,2400}!== 'Delivered'/.test(code));
 r.ok('...and it is scoped to the customer\'s own ticket',
   /function rateIR[\s\S]{0,700}customerOwnsIR\(company, ir\)/.test(code));
 r.ok('...and a rating is not work on the ticket, so updatedAt is not touched',
@@ -3529,5 +3529,44 @@ r.ok('it reads the rebuilt copy back through the app\'s OWN file lookup',
 r.ok('a re-run overwrites rather than creating a second file of the same name',
   /getFilesByName\(name\)/.test(fnBody('writeIntoFolder')) && /setContent\(String\(text\)\)/.test(fnBody('writeIntoFolder')),
   'Drive keeps two files of one name in a folder, so a plain create grows the copy every run');
+
+// ── Security-audit hardening regressions ────────────────────────────────────
+r.head('audit hardening: session/device revocation, lock scope and upload bounds');
+const logoutBody = fnBody('doLogout');
+r.ok('explicit sign-out revokes quick-unlock devices for the session account server-side',
+  /revokeDevicesForIn\(devs, email\)/.test(logoutBody) &&
+  /writeJsonLocked\('devices\.json', devs\)/.test(logoutBody) &&
+  logoutBody.indexOf("readJsonLocked('sessions.json')") < logoutBody.indexOf("readJsonLocked('devices.json')"),
+  (logoutBody.match(/[^\n]*revokeDevicesForIn[^\n]*/) || ['absent'])[0]);
+
+const rateBody = fnBody('rateIR');
+const rateLockAt = rateBody.indexOf('withRowLockOrThrow');
+const rateOwnAt = rateBody.indexOf('customerOwnsIR(company, ir)');
+r.ok('rateIR resolves ticket ownership BEFORE the global lock',
+  rateOwnAt > -1 && rateLockAt > rateOwnAt, { lock: rateLockAt, own: rateOwnAt });
+r.ok('...and its in-lock authority read is only fresh access/users stores, never a Sheet scan',
+  /readJsonLocked\('access\.json'\)/.test(rateBody.slice(rateLockAt)) &&
+  /readJsonLocked\('users\.json'\)/.test(rateBody.slice(rateLockAt)) &&
+  !/customerOwnsIR|customerIRS|intakeGrid|SpreadsheetApp/.test(rateBody.slice(rateLockAt)));
+
+const createBody = fnBody('createIRFromApp');
+r.ok('createIRFromApp bounds the submitted file list and total bytes before any upload',
+  /files\.length > 20/.test(createBody) && /totalUploadBytes > 100 \* 1024 \* 1024/.test(createBody),
+  (createBody.match(/[^\n]*totalUploadBytes[^\n]*/g) || []).slice(0, 2));
+const createLocks = [...createBody.matchAll(/withRowLockOrThrow\(/g)].map(m => m.index);
+const uploadAt = createBody.indexOf('folder.createFile(blob)');
+r.ok('...and base64 decode / Drive uploads happen between two short locks, never inside one',
+  createLocks.length >= 2 && uploadAt > createLocks[0] && uploadAt < createLocks[1],
+  { locks: createLocks, upload: uploadAt });
+
+const portalBody = fnBody('savePortalUser');
+r.ok('savePortalUser re-derives the caller scope and target scope inside the lock from fresh reads',
+  /lockedPortalCompany\(acc, users, actor\)/.test(portalBody) &&
+  /sameCompany\(customers\[target\], freshCompany\)/.test(portalBody) &&
+  portalBody.indexOf("readJsonLocked('access.json')") > portalBody.indexOf('withRowLockOrThrow'));
+r.ok('...and rolls back the users.json row as well as access.json when the PORTAL audit write fails',
+  /delete users\[target\]/.test(portalBody) &&
+  portalBody.indexOf("writeJsonLocked('users.json', users)", portalBody.indexOf('catch (e)')) <
+  portalBody.indexOf("writeJsonLocked('access.json', acc)", portalBody.indexOf('catch (e)')));
 
 r.finish();

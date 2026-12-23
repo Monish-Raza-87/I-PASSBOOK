@@ -15772,7 +15772,7 @@ function renderBannerMeta() {
   const late = irOverdue(ir);
   bannerPills.innerHTML =
     `<span class="${getBadgeClass(ir.status)}">${escHtml(statusLabel(ir.status))}</span>` +
-    (ir.priority ? `<span class="prio prio-${String(ir.priority).toLowerCase()}">${escHtml(priorityLabel(ir.priority))}</span>` : '') +
+    (ir.priority ? `<span class="prio prio-${escHtml(String(ir.priority).toLowerCase().replace(/[^a-z0-9_-]/g, ''))}">${escHtml(priorityLabel(ir.priority))}</span>` : '') +
     (ir.category ? `<span class="meta-pill">${escHtml(categoryLabel(ir.category))}</span>` : '') +
     (ir.subCategory ? `<span class="meta-pill">${escHtml(subCategoryLabel(ir.subCategory))}</span>` : '') +
     (age ? `<span class="meta-pill${late ? ' meta-late' : ''}" title="${escHtml(ageTitle(ir, age))}">${escHtml(ageLabel(age))}</span>` : '') +
@@ -22149,7 +22149,7 @@ function renderNudgeThread() {
     const editable = canEditNudge(n);
     const loc = (ctx && ctx.scope === 'ir') ? `<div class="nudge-ctx">${iconSvg('pin')} ${escHtml(scopeContextText(n))}</div>` : '';
     const statusChip = resolved
-      ? `<span class="nudge-status resolved" title="Resolved${n.resolvedBy ? ' by ' + n.resolvedBy : ''}${n.resolvedAt ? ' · ' + relativeTime(n.resolvedAt) : ''}">${iconSvg('check')} Resolved</span>`
+      ? `<span class="nudge-status resolved" title="${escHtml('Resolved' + (n.resolvedBy ? ' by ' + n.resolvedBy : '') + (n.resolvedAt ? ' · ' + relativeTime(n.resolvedAt) : ''))}">${iconSvg('check')} Resolved</span>`
       : `<span class="nudge-status open">● Open</span>`;
     const actionBtn = resolved
       ? `<button type="button" class="nudge-mini" onclick="toggleNudgeStatus('${escJsAttr(n.id)}')">↻ Reopen</button>`
@@ -22158,7 +22158,7 @@ function renderNudgeThread() {
       ? `<button type="button" class="nudge-mini" onclick="startEditNudge('${escJsAttr(n.id)}')" title="Edit comment">${iconSvg('pencil')} Edit</button>`
       : '';
     const editedTag = n.editedAt
-      ? `<span class="nudge-edited" title="Edited${n.editedBy ? ' by ' + n.editedBy : ''} · ${relativeTime(n.editedAt)}">(edited)</span>`
+      ? `<span class="nudge-edited" title="${escHtml('Edited' + (n.editedBy ? ' by ' + n.editedBy : '') + ' · ' + relativeTime(n.editedAt))}">(edited)</span>`
       : '';
     const msgOrEditor = editing
       ? `<div class="nudge-edit-wrap">

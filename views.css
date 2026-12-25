@@ -2647,6 +2647,21 @@
 .log-push-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem 0.75rem; }
 .log-push-panel .log-note { margin: 0; }
 
+/* Deterministic Log Story and privacy-reduced AI Brief. */
+.log-story-summary { color: var(--log-text); margin: 0.3rem 0 0.75rem; line-height: var(--leading-body); }
+.log-story-block { margin-top: 0.9rem; }
+.log-story-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; padding: 0.38rem 0; border-top: 1px solid var(--log-line); }
+.log-story-item:first-of-type { border-top: 0; }
+.log-story-time { color: var(--log-muted); font-family: var(--font-mono); font-size: var(--text-2xs); min-width: 3.4rem; }
+.log-story-detail { flex: 1 1 100%; color: var(--log-muted); font-size: var(--text-sm); line-height: var(--leading-body); }
+.log-story-group { border: 1px solid var(--log-line); border-radius: var(--radius-3); background: var(--log-panel-2); padding: 0.4rem 0.6rem; margin-top: 0.45rem; }
+.log-story-group > summary { cursor: pointer; color: var(--log-text); }
+.log-story-group .log-table { margin-top: 0.45rem; }
+.log-story-list { margin: 0.3rem 0 0 1.15rem; padding: 0; color: var(--log-text); }
+.log-story-list li { margin: 0.2rem 0; line-height: var(--leading-body); }
+.log-story-brief .log-actions { margin: 0.5rem 0; }
+.log-ai-brief { margin: 0.55rem 0 0; padding: 0.65rem; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--log-panel); border: 1px solid var(--log-line); border-radius: var(--radius-3); color: var(--log-text); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.45; }
+
 /* Viewer shell. */
 .log-viewer {
   border: 1px solid var(--log-line);

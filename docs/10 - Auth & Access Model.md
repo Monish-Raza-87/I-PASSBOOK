@@ -7,7 +7,7 @@ old behaviour is named so a future session does not "fix" it back.
 
 ## One link, two doors
 
-**There is one address.** `https://i-passbook.pages.dev/` (Cloudflare Pages; the
+**There is one address.** `https://i-passbook-indrones.pages.dev/` (Cloudflare Pages; the
 previous GitHub Pages address was retired when the repository went private) is what
 the owner hands to everybody, and it is the landing page for both audiences at once. The
 screen is a **common head over two doors**, and the owner's ask — *"both portals are
@@ -116,7 +116,7 @@ gives a domain-restricted deployment no way to ask for a different account, and 
 personal default makes it refuse before our code runs.
 
 **It is live since 2026-12-02.** The Client ID is in both files (project
-`I-PASSBOOK APP`, Internal audience, origin `https://i-passbook.pages.dev`; the legacy
+`I-PASSBOOK APP`, Internal audience, origin `https://i-passbook-indrones.pages.dev`; the legacy
 `https://monish-raza-87.github.io` origin should remain only while a rollback is
 needed), the
 verifier's external-request scope was approved, and the main deployment carries the

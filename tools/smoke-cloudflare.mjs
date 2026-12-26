@@ -14,8 +14,8 @@ const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 r.head('Cloudflare Pages is the documented private-repo frontend host');
 r.ok('the backend APP_URL and the manifest both point at the Cloudflare Pages origin',
-  /APP_URL:\s*'https:\/\/i-passbook\.pages\.dev\/'/.test(read('backend.gs')) &&
-  /https:\/\/i-passbook\.pages\.dev\/manifest\.json/.test(read('manifest.json')));
+  /APP_URL:\s*'https:\/\/i-passbook-indrones\.pages\.dev\/'/.test(read('backend.gs')) &&
+  /https:\/\/i-passbook-indrones\.pages\.dev\/manifest\.json/.test(read('manifest.json')));
 r.ok('the deployment docs name Cloudflare Pages and its commands',
   /Cloudflare Pages/.test(read('docs/08 - Development Guide.md')) &&
   /deploy-cloudflare\.mjs/.test(read('docs/08 - Development Guide.md')));

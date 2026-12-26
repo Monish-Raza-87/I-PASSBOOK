@@ -3,7 +3,7 @@
 //   npx wrangler login                       (once, opens browser)
 //   node tools/deploy-cloudflare.mjs         (build dist/ + deploy)
 //   node tools/deploy-cloudflare.mjs --dry-run
-//   node tools/deploy-cloudflare.mjs --project-name i-passbook --branch main
+//   node tools/deploy-cloudflare.mjs --project-name i-passbook-indrones --branch main
 //
 // Requires the Cloudflare account that owns the Pages project. No secret is
 // stored in this repository; Wrangler keeps its own OAuth token outside it.
@@ -18,7 +18,7 @@ const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const argv = process.argv.slice(2);
 const dryRun = argv.includes('--dry-run');
 const noBuild = argv.includes('--no-build');
-let project = process.env.CF_PAGES_PROJECT || 'i-passbook';
+let project = process.env.CF_PAGES_PROJECT || 'i-passbook-indrones';
 let branch = process.env.CF_PAGES_BRANCH || 'main';
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--project-name' && argv[i + 1]) { project = argv[++i]; }

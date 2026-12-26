@@ -380,7 +380,7 @@ var CONFIG = {
   // on a fresh clone) and the email simply carries no link.
   //
   // The app routes by hash, so a ticket link is APP_URL + '#/tickets/IR409'.
-  APP_URL: 'https://i-passbook.pages.dev/',
+  APP_URL: 'https://i-passbook-indrones.pages.dev/',
 
   // Session lifetime, in HOURS — one working day (8h30m). Minted at sign-in and
   // ABSOLUTE: it does not slide on use, so an active user is still signed out at
@@ -7068,7 +7068,7 @@ function inviteCustomer(params, authEmail) {
     '',
     'I-PASSBOOK, i.e., Indrones Product After Sales Service Book portal is for you to',
     'manage your Indrones\' fleet\'s after sales activities. To access the portal, using',
-    'link: ' + (link || 'https://i-passbook.pages.dev/') + ', login email: ' + email + ',',
+    'link: ' + (link || 'https://i-passbook-indrones.pages.dev/') + ', login email: ' + email + ',',
     'Password: a sign-in code we email you — nothing to remember.',
     '',
     'Open the portal, enter the email address above and press Continue. We email you',

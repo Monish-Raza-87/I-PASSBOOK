@@ -49,7 +49,7 @@ either use a hard reload or unregister the SW in DevTools → Application.
 ## Deploying the Frontend
 
 The app is static files with no build step. **The live host is Cloudflare Pages at
-`https://i-passbook.pages.dev/`** (GitHub Pages on the `gh-pages` branch remains a
+`https://i-passbook-indrones.pages.dev/`** (GitHub Pages on the `gh-pages` branch remains a
 legacy fallback, but the repository is private and GitHub Free cannot serve Pages
 from a private repository).
 
@@ -65,13 +65,13 @@ node tools/deploy-cloudflare.mjs               # build + deploy to Pages
 node tools/deploy-cloudflare.mjs --dry-run     # build + explain, no upload
 ```
 
-The default Pages project is `i-passbook` (override with `--project-name` or
+The default Pages project is `i-passbook-indrones` (override with `--project-name` or
 `CF_PAGES_PROJECT`). Wrangler stores its OAuth token outside the repository; no
 Cloudflare secret belongs in this repo. The build also writes a `_headers` file with
 `no-cache` for the shell/service worker and basic `nosniff`/referrer headers.
 
 On every release, bump `APP_VERSION` in `app.js` and `CACHE_NAME` in `sw.js` together.
-`CONFIG.APP_URL` in `backend.gs` must match the public app origin (`https://i-passbook.pages.dev/`),
+`CONFIG.APP_URL` in `backend.gs` must match the public app origin (`https://i-passbook-indrones.pages.dev/`),
 and the Google OAuth client's Authorized JavaScript origins must include that origin for
 Google sign-in. Both Apps Script deployments must be repasted after a `backend.gs` change.
 
@@ -462,7 +462,7 @@ deployment and nothing else changes.
    email.
 2. **Credentials → Create credentials → OAuth client ID → Web application.** Add
    **Authorized JavaScript origins** (origins only, no path):
-   - `https://i-passbook.pages.dev`
+   - `https://i-passbook-indrones.pages.dev`
    - `https://monish-raza-87.github.io` only while a legacy rollback is needed.
    - `http://localhost:8080` if the app is tested locally.
    No redirect URI is needed: GIS uses a popup and posts the credential back.
@@ -479,7 +479,7 @@ the **main** deployment. That call is the **only** network request in the backen
 
 **Live configuration (2026-12-02; host moved 2026-12-26).** Client ID created in the
 `I-PASSBOOK APP` project, audience **Internal**. The app is now served from
-`https://i-passbook.pages.dev/`; add that origin to the OAuth client's Authorized
+`https://i-passbook-indrones.pages.dev/`; add that origin to the OAuth client's Authorized
 JavaScript origins (the old `https://monish-raza-87.github.io` origin is needed only
 for rollback). The same ID is in `app.js` and `backend.gs`; `authorizeGoogleVerifier()`
 was approved and the main deployment updated. Both the web and phone sign-ins were

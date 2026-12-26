@@ -85,3 +85,6 @@ Brand Elements I-PASSBOOK/
 # committed: a broad allowlist here would pre-approve shell/net commands for
 # sessions opened in this repository.
 .claude/settings.local.json
+
+# Wrangler's local project cache/state (Cloudflare Pages deploy)
+.wrangler/

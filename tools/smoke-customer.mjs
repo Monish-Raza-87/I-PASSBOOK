@@ -546,7 +546,7 @@ r.ok('...and NO password ever travels by email',
 // true is that the URL carries no page name and no query: the root is the only spelling
 // that opens the customer door for them.
 r.ok('...and the link it offers is the customer portal address',
-  /https:\/\/[^\s/]+\/I-PASSBOOK\/customer\.html(?:\s|,|$)/.test(inv.mails[0].body),
+  /https:\/\/[^\s]+\/customer\.html(?:\s|,|$)/.test(inv.mails[0].body),
   (inv.mails[0].body.match(/https?:\/\/\S+/) || ['(no link)'])[0]);
 
 // ── THE ONE DOOR, AND THE THREE RESENDS ────────────────────────────────────────

@@ -48,32 +48,38 @@ either use a hard reload or unregister the SW in DevTools → Application.
 
 ## Deploying the Frontend
 
-The app is static files with no build step — deploy as-is. **It actually runs on
-the `gh-pages` branch of `Monish-Raza-87/I-PASSBOOK`**, which is an *orphan* branch
-(a second root commit holding only the served files, not a merge of `main`), so
-deployment is a push to that branch rather than a build. Other static hosts work
-too:
+The app is static files with no build step. **The live host is Cloudflare Pages at
+`https://i-passbook.pages.dev/`** (GitHub Pages on the `gh-pages` branch remains a
+legacy fallback, but the repository is private and GitHub Free cannot serve Pages
+from a private repository).
 
-- **GitHub Pages** — push the files to the `gh-pages` branch
-- **Netlify** — drag the folder to Netlify Drop
-- **Vercel** — `vercel --prod` from the project root
-- **Firebase Hosting** — `firebase deploy`
-
-**Use the tool, not `git checkout gh-pages`.** `tools/deploy-ghpages.mjs` copies
-`main`'s served files across with git plumbing, so it never checks out the branch
-and never touches your working tree:
+Cloudflare Pages uses the same explicit `SERVED` list as `tools/deploy-ghpages.mjs`,
+copied into `dist/` by `tools/build-cloudflare-dist.mjs` (so `backend.gs`, `docs/` and
+`tools/` never ship). `tools/deploy-cloudflare.mjs` builds `dist/` and uploads it with
+Wrangler:
 
 ```bash
-node tools/deploy-ghpages.mjs                 # dry run — says exactly what would ship
-node tools/deploy-ghpages.mjs --commit        # writes the commit on gh-pages (local)
-node tools/deploy-ghpages.mjs --commit --push # ...and pushes. THIS IS THE DEPLOY.
+npx wrangler login                              # once, on the deployment machine
+node tools/build-cloudflare-dist.mjs            # build dist/ only
+node tools/deploy-cloudflare.mjs               # build + deploy to Pages
+node tools/deploy-cloudflare.mjs --dry-run     # build + explain, no upload
 ```
 
-It refuses to run with a dirty tree (deploying a file that is not committed is how
-`gh-pages` drifts from `main`), enumerates the served set rather than globbing — a
-glob over the repo would ship `backend.gs` to a public site — carries `.nojekyll`
-over, and **warns when `CACHE_NAME` has not changed**. Always dry-run first; the
-push is the one command here that reaches users.
+The default Pages project is `i-passbook` (override with `--project-name` or
+`CF_PAGES_PROJECT`). Wrangler stores its OAuth token outside the repository; no
+Cloudflare secret belongs in this repo. The build also writes a `_headers` file with
+`no-cache` for the shell/service worker and basic `nosniff`/referrer headers.
+
+On every release, bump `APP_VERSION` in `app.js` and `CACHE_NAME` in `sw.js` together.
+`CONFIG.APP_URL` in `backend.gs` must match the public app origin (`https://i-passbook.pages.dev/`),
+and the Google OAuth client's Authorized JavaScript origins must include that origin for
+Google sign-in. Both Apps Script deployments must be repasted after a `backend.gs` change.
+
+The legacy GitHub Pages path is still `tools/deploy-ghpages.mjs`; it requires a public
+repository on GitHub Free and refuses a dirty working tree. It is kept only as a
+rollback/reference while the private repo is hosted on Cloudflare Pages.
+
+### How a deploy reaches the devices already running the app
 
 Two things not to forget on every deploy:
 
@@ -456,7 +462,8 @@ deployment and nothing else changes.
    email.
 2. **Credentials → Create credentials → OAuth client ID → Web application.** Add
    **Authorized JavaScript origins** (origins only, no path):
-   - `https://monish-raza-87.github.io`
+   - `https://i-passbook.pages.dev`
+   - `https://monish-raza-87.github.io` only while a legacy rollback is needed.
    - `http://localhost:8080` if the app is tested locally.
    No redirect URI is needed: GIS uses a popup and posts the credential back.
 3. Copy the `…apps.googleusercontent.com` ID into both `CONFIG` objects and deploy
@@ -470,12 +477,14 @@ junk token on purpose; the graceful refusal is success), then deploy a new versi
 the **main** deployment. That call is the **only** network request in the backend;
 `smoke-backend.mjs` fails if a second one appears.
 
-**Live configuration (2026-12-02).** Client ID created in the `I-PASSBOOK APP` project,
-audience **Internal**, JavaScript origin `https://monish-raza-87.github.io`; the same ID
-is in `app.js` and `backend.gs`; `authorizeGoogleVerifier()` was approved and the main
-deployment updated. Both the web and phone sign-ins were confirmed with Google's own
-account picker. The old `/a/macros/indrones.com/` deployment is untouched and stays as
-the fallback.
+**Live configuration (2026-12-02; host moved 2026-12-26).** Client ID created in the
+`I-PASSBOOK APP` project, audience **Internal**. The app is now served from
+`https://i-passbook.pages.dev/`; add that origin to the OAuth client's Authorized
+JavaScript origins (the old `https://monish-raza-87.github.io` origin is needed only
+for rollback). The same ID is in `app.js` and `backend.gs`; `authorizeGoogleVerifier()`
+was approved and the main deployment updated. Both the web and phone sign-ins were
+confirmed with Google's own account picker. The old `/a/macros/indrones.com/`
+deployment is untouched and stays as the fallback.
 
 The other Google Cloud–adjacent requirement is that the Apps Script deployment runs as
 an account that can read the Sheets and Drive folders listed in `CONFIG` at the top of

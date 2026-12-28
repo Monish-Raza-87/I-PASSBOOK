@@ -12,12 +12,12 @@ const r = makeReporter();
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-r.head('Cloudflare Pages is the documented private-repo frontend host');
-r.ok('the backend APP_URL and the manifest both point at the Cloudflare Pages origin',
-  /APP_URL:\s*'https:\/\/i-passbook-indrones\.pages\.dev\/'/.test(read('backend.gs')) &&
-  /https:\/\/i-passbook-indrones\.pages\.dev\/manifest\.json/.test(read('manifest.json')));
-r.ok('the deployment docs name Cloudflare Pages and its commands',
-  /Cloudflare Pages/.test(read('docs/08 - Development Guide.md')) &&
+r.head('GitHub Pages is the active host; Cloudflare Pages remains an optional path');
+r.ok('the backend APP_URL and the manifest both point at the GitHub Pages origin',
+  /APP_URL:\s*'https:\/\/monish-raza-87\.github\.io\/I-PASSBOOK\/'/.test(read('backend.gs')) &&
+  /https:\/\/monish-raza-87\.github\.io\/I-PASSBOOK\/manifest\.json/.test(read('manifest.json')));
+r.ok('the deployment docs name GitHub Pages as active and keep Cloudflare commands optional',
+  /GitHub Pages/.test(read('docs/08 - Development Guide.md')) &&
   /deploy-cloudflare\.mjs/.test(read('docs/08 - Development Guide.md')));
 r.ok('the build script reuses the explicit SERVED list and builds only dist/',
   /const SERVED = /.test(read('tools/build-cloudflare-dist.mjs')) &&

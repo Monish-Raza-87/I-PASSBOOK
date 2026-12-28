@@ -48,15 +48,18 @@ either use a hard reload or unregister the SW in DevTools → Application.
 
 ## Deploying the Frontend
 
-The app is static files with no build step. **The live host is Cloudflare Pages at
-`https://i-passbook-indrones.pages.dev/`** (GitHub Pages on the `gh-pages` branch remains a
-legacy fallback, but the repository is private and GitHub Free cannot serve Pages
-from a private repository).
+The app is static files with no build step. **The active live host is GitHub Pages at
+`https://monish-raza-87.github.io/I-PASSBOOK/`** (the repository is public again; if
+GitHub Pages is disabled after a private-repo period, re-enable it in Settings →
+Pages → Deploy from branch `gh-pages` / root).
 
-Cloudflare Pages uses the same explicit `SERVED` list as `tools/deploy-ghpages.mjs`,
-copied into `dist/` by `tools/build-cloudflare-dist.mjs` (so `backend.gs`, `docs/` and
-`tools/` never ship). `tools/deploy-cloudflare.mjs` builds `dist/` and uploads it with
-Wrangler:
+Cloudflare Pages was evaluated as a private-repo host and its scripts remain in
+`tools/build-cloudflare-dist.mjs` / `tools/deploy-cloudflare.mjs`, but it is not the
+active host while the repository is public. The Cloudflare build uses the same explicit
+`SERVED` list as `tools/deploy-ghpages.mjs` and never ships `backend.gs`, `docs/` or
+`tools/`.
+
+Optionally, the Cloudflare Pages path builds `dist/` and uploads it with Wrangler:
 
 ```bash
 npx wrangler login                              # once, on the deployment machine
@@ -65,19 +68,26 @@ node tools/deploy-cloudflare.mjs               # build + deploy to Pages
 node tools/deploy-cloudflare.mjs --dry-run     # build + explain, no upload
 ```
 
-The default Pages project is `i-passbook-indrones` (override with `--project-name` or
-`CF_PAGES_PROJECT`). Wrangler stores its OAuth token outside the repository; no
-Cloudflare secret belongs in this repo. The build also writes a `_headers` file with
-`no-cache` for the shell/service worker and basic `nosniff`/referrer headers.
+The default Pages project is `i-passbook-indrones` (override with
+`--project-name` or `CF_PAGES_PROJECT`). Wrangler stores its OAuth token outside the
+repository; no Cloudflare secret belongs in this repo. The build writes a `_headers`
+file with `no-cache` for the shell/service worker and basic `nosniff`/referrer headers.
 
-On every release, bump `APP_VERSION` in `app.js` and `CACHE_NAME` in `sw.js` together.
-`CONFIG.APP_URL` in `backend.gs` must match the public app origin (`https://i-passbook-indrones.pages.dev/`),
+The active GitHub Pages path uses `tools/deploy-ghpages.mjs`:
+
+```bash
+node tools/deploy-ghpages.mjs                 # dry run - says exactly what would ship
+node tools/deploy-ghpages.mjs --commit        # writes the commit on gh-pages (local)
+node tools/deploy-ghpages.mjs --commit --push # ...and pushes. THIS IS THE DEPLOY.
+```
+
+It refuses to run with a dirty tree, enumerates the served set rather than globbing,
+carries `.nojekyll` over, and warns when `CACHE_NAME` has not changed. Always dry-run
+first; the push is the one command here that reaches users.
+
+`CONFIG.APP_URL` in `backend.gs` must match the public app origin (`https://monish-raza-87.github.io/I-PASSBOOK/`),
 and the Google OAuth client's Authorized JavaScript origins must include that origin for
 Google sign-in. Both Apps Script deployments must be repasted after a `backend.gs` change.
-
-The legacy GitHub Pages path is still `tools/deploy-ghpages.mjs`; it requires a public
-repository on GitHub Free and refuses a dirty working tree. It is kept only as a
-rollback/reference while the private repo is hosted on Cloudflare Pages.
 
 ### How a deploy reaches the devices already running the app
 
@@ -462,8 +472,8 @@ deployment and nothing else changes.
    email.
 2. **Credentials → Create credentials → OAuth client ID → Web application.** Add
    **Authorized JavaScript origins** (origins only, no path):
-   - `https://i-passbook-indrones.pages.dev`
-   - `https://monish-raza-87.github.io` only while a legacy rollback is needed.
+   - `https://monish-raza-87.github.io`
+   - `https://i-passbook-indrones.pages.dev` only while Cloudflare Pages is an active alternate.
    - `http://localhost:8080` if the app is tested locally.
    No redirect URI is needed: GIS uses a popup and posts the credential back.
 3. Copy the `…apps.googleusercontent.com` ID into both `CONFIG` objects and deploy
@@ -477,14 +487,14 @@ junk token on purpose; the graceful refusal is success), then deploy a new versi
 the **main** deployment. That call is the **only** network request in the backend;
 `smoke-backend.mjs` fails if a second one appears.
 
-**Live configuration (2026-12-02; host moved 2026-12-26).** Client ID created in the
-`I-PASSBOOK APP` project, audience **Internal**. The app is now served from
-`https://i-passbook-indrones.pages.dev/`; add that origin to the OAuth client's Authorized
-JavaScript origins (the old `https://monish-raza-87.github.io` origin is needed only
-for rollback). The same ID is in `app.js` and `backend.gs`; `authorizeGoogleVerifier()`
-was approved and the main deployment updated. Both the web and phone sign-ins were
-confirmed with Google's own account picker. The old `/a/macros/indrones.com/`
-deployment is untouched and stays as the fallback.
+**Live configuration (2026-12-02; host back on GitHub Pages 2026-12-28).** Client ID
+created in the `I-PASSBOOK APP` project, audience **Internal**. The app is served from
+`https://monish-raza-87.github.io/I-PASSBOOK/`; keep that origin in the OAuth client's
+Authorized JavaScript origins (add `https://i-passbook-indrones.pages.dev` only if the
+optional Cloudflare Pages alternate is used). The same ID is in `app.js` and
+`backend.gs`; `authorizeGoogleVerifier()` was approved and the main deployment updated.
+Both the web and phone sign-ins were confirmed with Google's own account picker. The
+old `/a/macros/indrones.com/` deployment is untouched and stays as the fallback.
 
 The other Google Cloud–adjacent requirement is that the Apps Script deployment runs as
 an account that can read the Sheets and Drive folders listed in `CONFIG` at the top of

@@ -110,12 +110,12 @@ captcha or allowlist either. See
 
 ### Where the file ids live (v13, 2026-10-17)
 
-`backend.gs` lived in a **public repository** while the frontend was on GitHub Pages
-on the Free plan. The repository is now private and the frontend is hosted on
-Cloudflare Pages, but the ids still stay out of the source: an id is not a password,
-yet an id in a public copy **plus a share setting that slips is a leak**, and that is
-not hypothetical - the intake sheet was readable by anyone for two days in October
-2026 exactly that way. So the ids stay in the private store.
+`backend.gs` lives in a **public repository** again after the repository was returned to
+public visibility for GitHub Pages on the Free plan. An id is not a password: with the sheet
+Restricted, an id lands you on Google's "you need access" page. But an id in public
+**plus a share setting that slips is a leak**, and that is not hypothetical - the
+intake sheet was readable by anyone for two days in October 2026 exactly that way.
+So the ids stay out of the source.
 
 | Value | Where it lives now | Read by |
 |---|---|---|

@@ -179,7 +179,7 @@ The RTDB instance is in **`asia-southeast1` (Singapore)**. The company's Drive/s
 - Keep existing I-PASSBOOK authentication; Firebase Auth is used only for custom-token exchange.
 - Firebase custom tokens are short-lived, single-user, and minted only after Apps Script session validation.
 - Firebase **Web API key is not a secret** by itself; it is an app identifier. Hardening:
-  - Restrict the key in Google Cloud Console to **HTTP referrers** for `https://i-passbook-indrones.pages.dev/*` (and explicit staging origin if needed; no wildcard `*` in production).
+  - Restrict the key in Google Cloud Console to **HTTP referrers** for `https://monish-raza-87.github.io/I-PASSBOOK/*` (and explicit staging origin if needed; no wildcard `*` in production).
   - Restrict to only the Firebase Auth APIs required (Identity Toolkit + Secure Token; add Firebase Installations only if using the Firebase SDK).
   - Add only the deployment host to Firebase Auth **Authorized domains**; use a separate project for staging or remove localhost entries before launch.
 - No Firebase admin SDK credentials ever ship to the browser.

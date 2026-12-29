@@ -376,8 +376,13 @@
       }).then(async res => {
         if (!res.ok) throw new Error('Could not open attachment');
         const blob = await res.blob();
-        const type = ATT_IMAGE_MIME.test(att.mime || '') ? (att.mime || blob.type) : (blob.type || att.mime || '');
-        const safeBlob = (type && type !== blob.type) ? new Blob([blob], { type }) : blob;
+        // Only the four raster image types may carry an image MIME. Everything else
+        // is forced to an inert binary type, whatever the server or caller claimed,
+        // so a blob URL can never become same-origin executable HTML/SVG.
+        const type = ATT_IMAGE_MIME.test(att.mime || '') && ATT_IMAGE_MIME.test(blob.type || att.mime || '')
+          ? String(att.mime || blob.type).toLowerCase()
+          : 'application/octet-stream';
+        const safeBlob = (type !== blob.type) ? new Blob([blob], { type }) : blob;
         return { url: URL.createObjectURL(safeBlob), name: att.name || 'attachment', mime: type };
       }).catch(err => { attCache.delete(att.id); throw err; });
       attCache.set(att.id, p);

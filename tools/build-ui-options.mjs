@@ -2100,19 +2100,166 @@ let illInstance = 0;
 // Strip active content from a vendored illustration before inlining it: the
 // preview pages are served from the app's own origin, so a tampered SVG must not
 // bring scripts, event handlers, foreignObject, animation or non-local links.
+// This is a quote-aware tag/attribute walker, not a regex over attribute
+// boundaries: HTML accepts a new attribute straight after a quoted value
+// (<img src="#x"foo="y"onerror=...>), which a "\s or /" regex misses.
+const SVG_TAG_NAMES = {
+  svg: 'svg', title: 'title', desc: 'desc', g: 'g', path: 'path', defs: 'defs',
+  mask: 'mask', use: 'use', ellipse: 'ellipse', circle: 'circle', rect: 'rect',
+  polygon: 'polygon', polyline: 'polyline', line: 'line', text: 'text', tspan: 'tspan',
+  lineargradient: 'linearGradient', radialgradient: 'radialGradient', stop: 'stop',
+  clippath: 'clipPath', symbol: 'symbol'
+};
+const SVG_ATTR_NAMES = {
+  version: 'version', width: 'width', height: 'height', viewbox: 'viewBox',
+  preserveaspectratio: 'preserveAspectRatio', xmlns: 'xmlns', 'xmlns:xlink': 'xmlns:xlink',
+  id: 'id', class: 'class', stroke: 'stroke', 'stroke-width': 'stroke-width',
+  'stroke-linecap': 'stroke-linecap', 'stroke-linejoin': 'stroke-linejoin',
+  'stroke-miterlimit': 'stroke-miterlimit', 'stroke-opacity': 'stroke-opacity',
+  fill: 'fill', 'fill-rule': 'fill-rule', 'fill-opacity': 'fill-opacity', d: 'd',
+  transform: 'transform', 'xlink:href': 'xlink:href', href: 'href', mask: 'mask',
+  cx: 'cx', cy: 'cy', rx: 'rx', ry: 'ry', r: 'r', x: 'x', y: 'y', x1: 'x1', y1: 'y1',
+  x2: 'x2', y2: 'y2', points: 'points', opacity: 'opacity', 'clip-path': 'clip-path',
+  'clip-rule': 'clip-rule', offset: 'offset', 'stop-color': 'stop-color',
+  'stop-opacity': 'stop-opacity', 'gradientunits': 'gradientUnits',
+  'gradienttransform': 'gradientTransform', 'patternunits': 'patternUnits',
+  'maskunits': 'maskUnits', 'maskcontentunits': 'maskContentUnits',
+  'clippathunits': 'clipPathUnits', 'xml:space': 'xml:space'
+};
+const SVG_URL_ATTRS = new Set(['href', 'xlink:href', 'src']);
+const SVG_VOID_TAGS = new Set(['img', 'image', 'br', 'hr', 'input', 'meta', 'link', 'source', 'area', 'base', 'col', 'embed', 'param', 'track', 'wbr']);
+const escapeSvgAttr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+function parseSvgAttributes(src, i) {
+  // Read attributes from just after the tag name until '>' (or '/>'), honouring
+  // single and double quoted values. Returns { attrs, selfClose, next }.
+  const attrs = [];
+  let selfClose = false;
+  const n = src.length;
+  while (i < n) {
+    while (i < n && /\s/.test(src[i])) i++;
+    if (i >= n) break;
+    if (src[i] === '>') { i++; return { attrs, selfClose, next: i }; }
+    if (src[i] === '/') {
+      if (src[i + 1] === '>') { selfClose = true; return { attrs, selfClose, next: i + 2 }; }
+      i++; continue;
+    }
+    const nameStart = i;
+    while (i < n && !/[\s=/>]/.test(src[i])) i++;
+    const rawName = src.slice(nameStart, i);
+    if (!rawName) { i++; continue; }
+    while (i < n && /\s/.test(src[i])) i++;
+    let value = '';
+    if (src[i] === '=') {
+      i++;
+      while (i < n && /\s/.test(src[i])) i++;
+      if (src[i] === '"' || src[i] === "'") {
+        const q = src[i++];
+        const vStart = i;
+        while (i < n && src[i] !== q) i++;
+        value = src.slice(vStart, i);
+        if (i < n) i++;
+      } else {
+        const vStart = i;
+        while (i < n && !/[\s>]/.test(src[i])) i++;
+        value = src.slice(vStart, i);
+      }
+    }
+    attrs.push({ name: rawName, value });
+  }
+  return { attrs, selfClose, next: n };
+}
+
 function sanitizeVendoredSvg(svg) {
-  let s = String(svg || '');
-  s = s.replace(/<\s*(script|foreignObject|iframe|object|embed|animate\w*|set)\b[\s\S]*?<\/\s*\1\s*>/gi, '');
-  s = s.replace(/<\s*(script|foreignObject|iframe|object|embed|animate\w*|set)\b[^>]*\/?\s*>/gi, '');
-  s = s.replace(/[\s/]+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  s = s.replace(/[\s/]+(?:href|xlink:href|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (full, val) => {
-    const raw = String(val).replace(/^['"]|['"]$/g, '').trim();
-    return raw.startsWith('#') ? full : '';
-  });
-  s = s.replace(/[\s/]+style\s*=\s*("[^"]*"|'[^']*')/gi, (full, val) => (
-    /url\s*\(|expression\s*\(|javascript:/i.test(val) ? '' : full
-  ));
-  return s;
+  const src = String(svg || '');
+  const out = [];
+  let i = 0;
+  const n = src.length;
+  const skip = []; // stack of disallowed element names whose subtree is dropped
+  let sawRoot = false;
+  while (i < n) {
+    const lt = src.indexOf('<', i);
+    if (lt < 0) { if (!skip.length) out.push(src.slice(i)); break; }
+    if (lt > i && !skip.length) out.push(src.slice(i, lt));
+    if (src.startsWith('<!--', lt)) {
+      const e = src.indexOf('-->', lt + 4);
+      i = e < 0 ? n : e + 3; continue;
+    }
+    if (src.startsWith('<![CDATA[', lt)) {
+      const e = src.indexOf(']]>', lt + 9);
+      i = e < 0 ? n : e + 3; continue;
+    }
+    if (src.startsWith('<?', lt)) {
+      const e = src.indexOf('?>', lt + 2);
+      i = e < 0 ? n : e + 2; continue;
+    }
+    if (src.startsWith('<!', lt)) {
+      const e = src.indexOf('>', lt + 2);
+      i = e < 0 ? n : e + 1; continue;
+    }
+    let j = lt + 1;
+    let closing = false;
+    if (src[j] === '/') { closing = true; j++; }
+    while (j < n && /\s/.test(src[j])) j++;
+    const nameStart = j;
+    while (j < n && /[A-Za-z0-9:_-]/.test(src[j])) j++;
+    const rawTag = src.slice(nameStart, j);
+    if (!rawTag) { if (!skip.length) out.push('&lt;'); i = lt + 1; continue; }
+    const canonTag = SVG_TAG_NAMES[rawTag.toLowerCase()];
+    if (closing) {
+      const gt = src.indexOf('>', j);
+      i = gt < 0 ? n : gt + 1;
+      if (skip.length) {
+        if (rawTag.toLowerCase() === skip[skip.length - 1]) skip.pop();
+        continue;
+      }
+      if (canonTag) {
+        if (canonTag === 'svg') sawRoot = true;
+        out.push('</' + canonTag + '>');
+      }
+      continue;
+    }
+    const parsed = parseSvgAttributes(src, j);
+    i = parsed.next;
+    if (skip.length) {
+      if (!parsed.selfClose && !SVG_VOID_TAGS.has(rawTag.toLowerCase()) && !canonTag)
+        skip.push(rawTag.toLowerCase());
+      continue;
+    }
+    if (!canonTag) {
+      if (!parsed.selfClose && !SVG_VOID_TAGS.has(rawTag.toLowerCase()))
+        skip.push(rawTag.toLowerCase());
+      continue;
+    }
+    if (!sawRoot) {
+      if (canonTag !== 'svg') {
+        if (!parsed.selfClose && !SVG_VOID_TAGS.has(rawTag.toLowerCase()))
+          skip.push(rawTag.toLowerCase());
+        continue;
+      }
+      sawRoot = true;
+    }
+    const kept = [];
+    for (const a of parsed.attrs) {
+      const lname = a.name.toLowerCase();
+      if (lname.startsWith('on') || lname === 'style') continue;
+      const canonAttr = SVG_ATTR_NAMES[lname];
+      if (!canonAttr) continue;
+      if (SVG_URL_ATTRS.has(canonAttr)) {
+        const u = a.value.trim();
+        if (!u.startsWith('#')) continue;
+        kept.push(canonAttr + '="' + escapeSvgAttr(u) + '"');
+      } else {
+        kept.push(canonAttr + '="' + escapeSvgAttr(a.value) + '"');
+      }
+    }
+    out.push('<' + canonTag + (kept.length ? ' ' + kept.join(' ') : '') + (parsed.selfClose ? ' />' : '>'));
+  }
+  // Require exactly one root <svg>; anything outside it is not part of the art.
+  const clean = out.join('').trim();
+  const m = clean.match(/^<svg\b[\s\S]*<\/svg>$/);
+  if (!m) throw new Error('Vendored SVG must contain a single <svg> root');
+  return clean;
 }
 const inlineSvg = (slug, cls) => {
   // One number for the whole call, taken once. Advancing it per id would give
@@ -2948,9 +3095,24 @@ FILES['board.html'] = boardPage(BOARD_SKIN,
 // The same contract the polish preview keeps: a build that produces something
 // subtly wrong should fail HERE, loudly, rather than in front of the owner.
 const problems = [];
-// Both space and `/` delimit an attribute in an HTML/SVG tag, so an event handler
-// guard must treat `<svg/onload=...>` the same as `<svg onload=...>`.
-const hasInlineHandler = html => /[\s/]on[a-z]+\s*=/i.test(html);
+// Walk tags and attribute names with the same quote-aware rules as the
+// sanitizer: an event handler can follow a quoted attribute with no separator
+// (<img src="#x"foo="y"onerror=...>), not only a space or a slash.
+function hasInlineHandler(html) {
+  const s = String(html || '');
+  let i = 0;
+  while ((i = s.indexOf('<', i)) >= 0) {
+    let j = i + 1;
+    if (s[j] === '/' || s[j] === '!' || s[j] === '?') { i = j; continue; }
+    while (j < s.length && /\s/.test(s[j])) j++;
+    while (j < s.length && /[A-Za-z0-9:_-]/.test(s[j])) j++;
+    if (j === i + 1) { i = j; continue; }
+    const { attrs, next } = parseSvgAttributes(s, j);
+    if (attrs.some(a => /^on/i.test(a.name))) return true;
+    i = next > i ? next : i + 1;
+  }
+  return false;
+}
 
 // The one that matters most. `var(--something-typo)` is not an error anywhere —
 // it silently renders as nothing, so a mistyped token produces a page that is
@@ -3049,8 +3211,20 @@ written.filter(f => f.endsWith('.html')).forEach(f => {
   if (/onload\s*=|evil\.example|javascript:/i.test(svgClean)) {
     problems.push('SVG sanitizer let a slash-delimited handler or active reference through');
   }
+  const quotedAttack = '<svg viewBox="0 0 1 1"><img src="#x"foo="y"onerror=alert(1)></svg>';
+  const quotedClean = sanitizeVendoredSvg(quotedAttack);
+  if (/onerror\s*=|foo\s*=|<img/i.test(quotedClean)) {
+    problems.push('SVG sanitizer let a handler after a quoted attribute through');
+  }
+  const scriptSubtree = sanitizeVendoredSvg('<svg><script><rect onload=alert(1)></script><rect width="1" height="1"/></svg>');
+  if (/script|onload/i.test(scriptSubtree) || !/<rect width="1" height="1"/.test(scriptSubtree)) {
+    problems.push('SVG sanitizer mis-handled a dropped script subtree');
+  }
   if (!hasInlineHandler('<svg/onload=alert(1)>')) {
     problems.push('inline-handler output guard does not catch slash-delimited handlers');
+  }
+  if (!hasInlineHandler('<img src="#x"foo="y"onerror=alert(1)>')) {
+    problems.push('inline-handler output guard misses a handler after a quoted attribute');
   }
 }
 // A skin that leaked into another option would make two of the three look alike

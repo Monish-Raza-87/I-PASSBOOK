@@ -3054,6 +3054,22 @@ function revokeSessionsForIn(store, email) {
   return n;
 }
 
+// Drop every outstanding emailed sign-in / handoff code for an account, inside
+// the caller's lock. Disabling must end access immediately, not only for sessions
+// already minted: an unexpired 8-hour code would still redeem after re-enable.
+function revokeCodesForIn(email) {
+  var k = usersKey(email);
+  if (!k) return false;
+  var raw = readJsonLocked('codes.json');
+  if (!raw || !(raw.entries instanceof Array)) return false;
+  var kept = raw.entries.filter(function (e) {
+    return !e || usersKey(e.email) !== k;
+  });
+  if (kept.length === raw.entries.length) return false;
+  writeJsonLocked('codes.json', { entries: kept });
+  return true;
+}
+
 // Mint a fresh session token for an email and record it in the session store.
 //
 // Locked, and the read happens INSIDE the lock. In the sheet version this was an
@@ -3289,8 +3305,26 @@ function revokeAllDevices(email) {
 // token (the frontend only re-calls this when it holds none). A second device
 // mints a second token — the registry is per-DEVICE, never per-account, or
 // enrolling the laptop would silently break the phone's unlock.
-function doDeviceRegister(params, email) {
+function doDeviceRegister(params, email, sessionToken) {
   return withRowLockOrThrow(function () {
+    // When called from an authenticated request, re-check inside the lock that the
+    // session is still live and the account active: a logout/disable racing this
+    // request must not leave behind a new persistent device token.
+    if (sessionToken !== undefined) {
+      var sess = readJsonLocked('sessions.json') || {};
+      var tok = String(sessionToken || '').trim();
+      var s = (sess.tokens && tok) ? sess.tokens[tok] : null;
+      var exp = s ? asDate(s.expiresAt) : null;
+      if (!s || s.revokedAt || usersKey(s.email) !== usersKey(email) ||
+          (exp && exp.getTime() <= Date.now())) {
+        throw new Error('Unauthorized: your session is no longer active.');
+      }
+      var users = readJsonLocked('users.json') || {};
+      var u = users[usersKey(email)];
+      if (!u || String(userField(u, 'status') || 'active').toLowerCase() === 'disabled') {
+        throw new Error('Unauthorized: this account is not active.');
+      }
+    }
     var store = readJsonLocked('devices.json');
     if (!store || typeof store.devices !== 'object') store = { devices: {} };
     var existing = params.deviceToken ? store.devices[String(params.deviceToken)] : null;
@@ -3696,17 +3730,19 @@ function redeemCodeIn(entries, email, purpose, code, consume) {
     return refused;
   }
   var lockedUntil = asDate(found.lockedUntil);
-  if (lockedUntil && lockedUntil.getTime() > now) return refused;
+  var duringCooldown = !!(lockedUntil && lockedUntil.getTime() > now);
   if (String(found.code).trim() !== String(code)) {
-    var tries = (Number(found.attempts) || 0) + 1;
-    if (tries >= CODE_MAX_ATTEMPTS) {
-      // Cool down instead of burning a live code: five wrong guesses lock this
-      // code for 15 minutes, then the person who received it can still use it.
-      // (A later successful issue retires it through issueAuthCode as before.)
-      found.lockedUntil = now + 15 * 60 * 1000;
-      found.attempts = 0;
-    } else {
-      found.attempts = tries;
+    // While cooling down, further wrong guesses are refused without extending the
+    // lock. The correct code is still compared first below, so an attacker cannot
+    // deny the owner by repeatedly tripping the cooldown.
+    if (!duringCooldown) {
+      var tries = (Number(found.attempts) || 0) + 1;
+      if (tries >= CODE_MAX_ATTEMPTS) {
+        found.lockedUntil = now + 15 * 60 * 1000;
+        found.attempts = 0;
+      } else {
+        found.attempts = tries;
+      }
     }
     return refused;
   }
@@ -3763,6 +3799,13 @@ function mailQuotaOkLocked(kind) {
   var props = PropertiesService.getScriptProperties();
   var today = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
   var key   = 'mailcount:' + today;
+  // Keep the daily counter store from growing forever (one key per day).
+  try {
+    var mKeys = props.getKeys();
+    mKeys.forEach(function (mk) {
+      if (mk.indexOf('mailcount:') === 0 && mk.slice('mailcount:'.length) < today) props.deleteProperty(mk);
+    });
+  } catch (e) { /* pruning is best-effort */ }
   var n = Number(props.getProperty(key) || 0);
   var reserved = (kind === 'nudge' || kind === 'notice' || kind === 'ack' || kind === 'feedback');
   var ceiling = reserved ? Math.max(0, MAIL_DAILY_CAP - MAIL_AUTH_RESERVE) : MAIL_DAILY_CAP;
@@ -3787,6 +3830,15 @@ function perUserHourQuota(email, name, max) {
       var props = PropertiesService.getScriptProperties();
       var bucket = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyyMMdd-HH');
       var key = 'userquota:' + name + ':' + bucket + ':' + usersKey(email);
+      // Expired hourly buckets used to stay in Script Properties forever, slowly
+      // exhausting the property store and breaking all mail and sign-in codes.
+      try {
+        props.getKeys().forEach(function (qk) {
+          if (qk.indexOf('userquota:') !== 0) return;
+          var parts = qk.split(':');
+          if (parts.length >= 4 && parts[2] < bucket) props.deleteProperty(qk);
+        });
+      } catch (e) { /* pruning is best-effort */ }
       var n = Number(props.getProperty(key) || 0);
       if (n >= max) return { ok: false };
       props.setProperty(key, String(n + 1));
@@ -4320,14 +4372,16 @@ function passwordlessLogin(email, suppliedCode, device, version, wantResend, per
   // STAGE 1 - email only, no code. Reuse the live reusable code if there is one;
   // otherwise issue + mail, all of it loginOtpStep's existing behaviour.
   if (!suppliedCode) {
+    // Unknown/disabled accounts get the uniform answer BEFORE the resend branch, so
+    // resend can never mail a code to a disabled account.
+    if (!u || userField(u, 'status').toLowerCase() === 'disabled') {
+      return { status: 'ok', otpRequired: true, codeSent: false, message: PWLESS_GENERIC_STAGE1 };
+    }
     // A RESEND asks for the code that is already out to be sent AGAIN, and it is the
     // only thing that can put the same six digits in an inbox twice.
     if (wantResend) {
       var again = resendLoginCode(email);
       if (again) return again;
-    }
-    if (!u || userField(u, 'status').toLowerCase() === 'disabled') {
-      return { status: 'ok', otpRequired: true, codeSent: false, message: PWLESS_GENERIC_STAGE1 };
     }
     return loginOtpStep(email, '', userField(u, 'Name'), {});
   }
@@ -4902,14 +4956,47 @@ function verifyGoogleIdToken(idToken) {
     return { error: { status: 'error', message: 'That Google account\'s email is not verified.' } };
   }
   if (info.exp && Number(info.exp) <= Math.floor(Date.now() / 1000)) {
-    return { error: { status: 'error', message: 'That Google sign-in has expired — try again.' } };
+    return { error: { status: 'error', message: 'That Google sign-in has expired - try again.' } };
   }
-  return { email: usersKey(info.email) };
+  return { email: usersKey(info.email), exp: Number(info.exp) || 0 };
+}
+
+// A Google ID token is a bearer credential until its exp. Consume its hash once so
+// a captured token cannot be replayed to mint a second session.
+function consumeGoogleIdToken(idToken, expSec) {
+  var token = String(idToken || '').trim();
+  if (!token) return false;
+  var now = Date.now();
+  var keepUntil = expSec ? expSec * 1000 : now + 10 * 60 * 1000;
+  if (keepUntil <= now) return false;
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token);
+  var hex = '';
+  for (var i = 0; i < bytes.length; i++) {
+    var h = ((Number(bytes[i]) || 0) + 256) % 256;
+    hex += (h < 16 ? '0' : '') + h.toString(16);
+  }
+  var key = 'googleid:' + hex;
+  return withRowLockOrThrow(function () {
+    var props = PropertiesService.getScriptProperties();
+    try {
+      props.getKeys().forEach(function (k) {
+        if (k.indexOf('googleid:') !== 0) return;
+        var until = Number(props.getProperty(k) || 0);
+        if (!until || until <= now) props.deleteProperty(k);
+      });
+    } catch (e) { /* pruning is best-effort */ }
+    if (props.getProperty(key)) return false;
+    props.setProperty(key, String(keepUntil));
+    return true;
+  });
 }
 
 function doGoogleIdExchange(params) {
   var v = verifyGoogleIdToken(params.idToken);
   if (v.error) return v.error;
+  if (!consumeGoogleIdToken(params.idToken, v.exp)) {
+    return { status: 'error', message: 'That Google sign-in has already been used - try signing in again.' };
+  }
   var c = googleAccountFor(v.email);
   if (c.error) return c.error;
   return mintGoogleSession(c.email, params.device, params.version);
@@ -5276,7 +5363,7 @@ function doPost(e) {
 
       // Quick-unlock enrollment. Authed: the token minted here never leaves the
       // device, and the email comes from the verified session, never the body.
-      deviceRegister: function () { return doDeviceRegister(params, email); },
+      deviceRegister: function () { return doDeviceRegister(params, email, params.sessionToken); },
       deviceRevoke:   function () { return doDeviceRevoke(params, email); },
     };
     result = authed[action] ? authed[action]() : unknownAction(action);
@@ -6343,6 +6430,12 @@ function savePortalUser(params, authEmail) {
   if (action === 'add') {
     if (!validEmail(target)) return { status: 'error', message: 'Enter a valid email address.' };
     if (findUser(target)) return { status: 'error', message: 'An account already exists for ' + target + '.' };
+    // Account creation sends invitation mail from the shared quota, so cap it per
+    // customer actor and per company before touching users.json or MailApp.
+    if (!perUserHourQuota(actor, 'portaladd', 20))
+      return { status: 'error', message: 'Too many user invitations this hour - try again later.' };
+    if (!perUserHourQuota('company:' + company, 'portaladd-co', 60))
+      return { status: 'error', message: 'Too many user invitations for this company this hour - try again later.' };
     try {
       // Account row and customer scope are written under the SAME lock. The caller's
       // current scope is re-derived inside it, and a failure rolls back BOTH files so
@@ -6353,6 +6446,12 @@ function savePortalUser(params, authEmail) {
         var freshCompany = lockedPortalCompany(acc, users, actor);
         if (users[target]) throw new Error('An account already exists for ' + target + '.');
         if (!acc.customers || typeof acc.customers !== 'object') acc.customers = {};
+        var scopedAccounts = 0;
+        Object.keys(acc.customers).forEach(function (e) {
+          if (sameCompany(acc.customers[e], freshCompany)) scopedAccounts++;
+        });
+        if (scopedAccounts >= 200)
+          throw new Error('This company already has the maximum number of portal accounts.');
         var hadScope = Object.prototype.hasOwnProperty.call(acc.customers, target);
         var prevScope = acc.customers[target];
         var hadUser = Object.prototype.hasOwnProperty.call(users, target);
@@ -6424,17 +6523,23 @@ function savePortalUser(params, authEmail) {
       if (phone) u.phone = phone;
       var disabledNow = false;
       if (target !== official && statusRaw) {
+        if (statusRaw === 'active' && u.status === 'disabled' && u.disabledBy !== 'portal') {
+          throw new Error('This account was disabled by an administrator. Ask Customer Relations to re-enable it.');
+        }
         u.status = statusRaw === 'inactive' ? 'disabled' : 'active';
         disabledNow = u.status === 'disabled';
+        if (disabledNow) u.disabledBy = 'portal';
+        else delete u.disabledBy;
       }
       writeJsonLocked('users.json', users);
       if (disabledNow) {
         // Disabling must end existing access immediately, including persistent
-        // mobile sessions and registered quick-unlock devices.
+        // mobile sessions, registered quick-unlock devices and live codes.
         var sess = readJsonLocked('sessions.json');
         if (sess && sess.tokens && revokeSessionsForIn(sess, target)) writeJsonLocked('sessions.json', sess);
         var devs = readJsonLocked('devices.json');
         if (devs && devs.devices && revokeDevicesForIn(devs, target)) writeJsonLocked('devices.json', devs);
+        revokeCodesForIn(target);
       }
       appendAuditLinesLocked('PORTAL', [{
         at: Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss'),
@@ -6457,6 +6562,14 @@ function signAcknowledgement(params, authEmail) {
   if (!signer) return { status: 'error', message: 'Type your full name to sign.' };
   var key = sameCompanyKey(company);
   var out = withRowLockOrThrow(function () {
+    var freshAcc = readJsonLocked('access.json') || {};
+    var freshCompany = String((freshAcc.customers && freshAcc.customers[usersKey(authEmail)]) || '').trim();
+    if (!freshCompany || !sameCompany(freshCompany, company))
+      throw new Error('Forbidden: your account scope changed - try again.');
+    var freshUsers = readJsonLocked('users.json') || {};
+    var freshCaller = freshUsers[usersKey(authEmail)];
+    if (!freshCaller || String(userField(freshCaller, 'status') || 'active').toLowerCase() === 'disabled')
+      throw new Error('Forbidden: this account is not active.');
     var st = readJsonLocked(PORTAL_STORE_FILE) || {};
     var rec = st.companies && st.companies[key];
     if (!rec || !(rec.acknowledgements instanceof Array)) return { status: 'error', message: 'Acknowledgement not found.' };
@@ -6533,10 +6646,12 @@ function uploadPortalDocument(params, authEmail) {
   };
   var emailed = 0;
   var bulletinTo = [];
+  var retiredPortalUrls = [];
   var saved = withRowLockOrThrow(function () {
     var st = readJsonLocked(PORTAL_STORE_FILE);
     if (!st || typeof st !== 'object') st = {};
     if (!(st.library instanceof Array)) st.library = [];
+    var oldLibraryUrls = st.library.map(function (r) { return r && r.url; }).filter(Boolean);
     if (item.category === 'Acknowledgement') {
       var co = String(params.company || '').trim();
       if (!co) return { status: 'error', message: 'Choose the company this acknowledgement belongs to.' };
@@ -6563,6 +6678,8 @@ function uploadPortalDocument(params, authEmail) {
     }
     if (!replaced) st.library.push(item);
     st.library = st.library.slice(-120);
+    retiredPortalUrls = collectRemovedDriveUrls(oldLibraryUrls,
+      st.library.map(function (r) { return r && r.url; }).filter(Boolean));
     writeJsonLocked(PORTAL_STORE_FILE, st);
     appendAuditLinesLocked('PORTAL', [{
       at: Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss'),
@@ -6589,6 +6706,7 @@ function uploadPortalDocument(params, authEmail) {
     }
     return { status: 'ok', item: item, emailed: emailed, library: portalLibraryArray(), apiVersion: CONFIG.API_VERSION };
   });
+  retiredPortalUrls.forEach(function (u) { revokeDriveUrl(u); });
   if (bulletinTo.length) {
     bulletinTo.forEach(function (email) {
       try {
@@ -6664,6 +6782,16 @@ function saveCustomerProfile(params, authEmail) {
   };
 
   var result = withRowLockOrThrow(function () {
+    // Re-check the caller's scope and active state under the lock: a reassignment
+    // or disable that landed mid-request must not commit to the former company.
+    var freshAcc = readJsonLocked('access.json') || {};
+    var freshCompany = String((freshAcc.customers && freshAcc.customers[email]) || '').trim();
+    if (!freshCompany || !sameCompany(freshCompany, company))
+      throw new Error('Forbidden: your account scope changed - try again.');
+    var freshUsers = readJsonLocked('users.json') || {};
+    var freshCaller = freshUsers[email];
+    if (!freshCaller || String(userField(freshCaller, 'status') || 'active').toLowerCase() === 'disabled')
+      throw new Error('Forbidden: this account is not active.');
     var st = readJsonLocked(PORTAL_STORE_FILE);
     if (!st || typeof st !== 'object') st = {};
     if (!st.companies || typeof st.companies !== 'object') st.companies = {};
@@ -6837,6 +6965,16 @@ function submitCustomerFeedback(params, authEmail) {
 
   if (!perUserHourQuota(email, 'feedback', 3))
     throw new Error('Too many feedback emails this hour - try again later.');
+  {
+    var freshAcc = readJson('access.json') || {};
+    var freshCompany = String((freshAcc.customers && freshAcc.customers[email]) || '').trim();
+    if (!freshCompany || !sameCompany(freshCompany, company))
+      throw new Error('Forbidden: your account scope changed - try again.');
+    var freshUsers = readJson('users.json') || {};
+    var freshCaller = freshUsers[email];
+    if (!freshCaller || String(userField(freshCaller, 'status') || 'active').toLowerCase() === 'disabled')
+      throw new Error('Forbidden: this account is not active.');
+  }
 
   var sent = false;
   if (mailQuotaOk('feedback')) {
@@ -6980,9 +7118,12 @@ function savePortalConfig(params, authEmail) {
   cr = (cr && typeof cr === 'object') ? cr : {};
   if (!(library instanceof Array)) library = [];
 
-  return withRowLockOrThrow(function () {
+  var retiredPortalUrls = [];
+  var savedConfig = withRowLockOrThrow(function () {
     var st = readJsonLocked(PORTAL_STORE_FILE);
     if (!st || typeof st !== 'object') st = {};
+    var oldLibraryUrls = (st.library instanceof Array ? st.library : [])
+      .map(function (r) { return r && r.url; }).filter(Boolean);
     st.cr = {
       name:     String(cr.name  || '').trim().slice(0, 120),
       email:    String(cr.email || '').trim().slice(0, 160),
@@ -7000,11 +7141,15 @@ function savePortalConfig(params, authEmail) {
         kind:     String(r.kind  || '').trim().toLowerCase() === 'video' ? 'video' : 'doc'
       };
     }).filter(function (r) { return r.label && r.url; });
+    retiredPortalUrls = collectRemovedDriveUrls(oldLibraryUrls,
+      st.library.map(function (r) { return r && r.url; }).filter(Boolean));
     st.updatedAt = new Date().toISOString();
     st.updatedBy = usersKey(authEmail);
     writeJson(PORTAL_STORE_FILE, st);
     return { status: 'ok', cr: st.cr, library: portalLibraryArray(), apiVersion: CONFIG.API_VERSION };
   });
+  retiredPortalUrls.forEach(function (u) { revokeDriveUrl(u); });
+  return savedConfig;
 }
 
 // POST inviteCustomer (admin) — onboard one customer: account, scope, invitation.
@@ -7635,6 +7780,8 @@ function setUserStatus(params, authEmail) {
     var rec = users ? users[email] : null;
     if (!rec) return { status: 'error', message: 'No account found for ' + email + '.' };
     rec.status = status;
+    if (status === 'disabled') rec.disabledBy = 'admin';
+    else delete rec.disabledBy;
     writeJsonLocked('users.json', users);
 
     // Revoke rather than checking Status on every authenticated request.
@@ -7643,6 +7790,7 @@ function setUserStatus(params, authEmail) {
       if (sess && sess.tokens && revokeSessionsForIn(sess, email)) writeJsonLocked('sessions.json', sess);
       var devs = readJsonLocked('devices.json');
       if (devs && devs.devices && revokeDevicesForIn(devs, email)) writeJsonLocked('devices.json', devs);
+      revokeCodesForIn(email);
     }
     // `status` is the success/failure word every caller tests — so the account's
     // new state travels as `userStatus`, NOT as a second `status` key. A duplicate
@@ -7998,7 +8146,9 @@ function appNextIRNumber(current) {
     var m = /^IR(\d+)$/.exec(normalizeIRNumber(k) || '');
     if (m) max = Math.max(max, parseInt(m[1], 10));
   });
-  return 'IR' + ('00' + (max + 1)).slice(-3);
+  // Do not wrap at IR999: keep growing into four digits rather than reusing an
+  // active number and overwriting its registry record.
+  return 'IR' + String(max + 1).padStart(3, '0');
 }
 
 function appSummaryText(ir, fields) {
@@ -8131,11 +8281,33 @@ function createIRFromApp(params, authEmail) {
                : 'Sample checked, but the email could not be sent.' };
   }
 
+  // Real submissions create Drive folders/files and send acknowledgement mail, so
+  // throttle them per user and per company before reserving an IR or touching Drive.
+  if (!perUserHourQuota(authEmail, 'createir', isCustomer ? 20 : 100)) {
+    return { status: 'error', message: 'Too many incident reports this hour - try again later.' };
+  }
+  if (isCustomer && !perUserHourQuota('company:' + company, 'createir-co', 60)) {
+    return { status: 'error', message: 'Too many incident reports from your company this hour - try again later.' };
+  }
+
   var now = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss');
   // The IR number is chosen and RESERVED atomically under the script lock. All
   // Drive work (folder, uploads, summary/share, coverage) happens OUTSIDE it so
   // one request's files cannot hold the global lock across slow Drive operations.
   var ir = withRowLockOrThrow(function () {
+    // Re-check customer scope and active status INSIDE the reservation lock so a
+    // disable/reassignment that landed while this request was in flight cannot
+    // reserve a real IR under the old company.
+    if (isCustomer) {
+      var freshAcc = readJsonLocked('access.json') || {};
+      var freshScope = String((freshAcc.customers && freshAcc.customers[usersKey(authEmail)]) || '').trim();
+      if (!freshScope || !sameCompany(freshScope, company))
+        throw new Error('Forbidden: your account scope changed - try again.');
+      var freshUsers = readJsonLocked('users.json') || {};
+      var freshRec = freshUsers[usersKey(authEmail)];
+      if (!freshRec || String(userField(freshRec, 'status') || 'active').toLowerCase() === 'disabled')
+        throw new Error('Forbidden: this account is not active.');
+    }
     readJsonLocked(IR_REGISTRY_FILE);
     var next = appNextIRNumber(currentIRRegistry());
     var reg = readJsonLocked(IR_REGISTRY_FILE);
@@ -8866,6 +9038,85 @@ function resolveMime(declared, name) {
 // ACTION: saveSection
 // Saves form fields + uploads files to Google Drive under IR/Section folder
 // ──────────────────────────────────────────────────────────────────────────────
+// Revoke public link-sharing on a Drive file URL once it is removed from a
+// section attachment list or the customer library. Best-effort: a Drive error
+// must not undo the save that already committed the removal.
+function driveIdFromUrlForRevoke(url) {
+  var s = String(url || '');
+  var m = s.match(/\/file\/d\/([^/?#]+)/) || s.match(/[?&]id=([^&#]+)/);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+function revokeDriveUrl(url) {
+  var id = driveIdFromUrlForRevoke(url);
+  if (!id) return false;
+  try {
+    var file = DriveApp.getFileById(id);
+    file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+    return true;
+  } catch (e) { return false; }
+}
+
+function collectRemovedDriveUrls(oldUrls, newUrls) {
+  var keep = {};
+  (newUrls || []).forEach(function (u) { if (u) keep[String(u).trim()] = true; });
+  var out = [];
+  (oldUrls || []).forEach(function (u) {
+    var s = String(u || '').trim();
+    if (s && !keep[s] && out.indexOf(s) < 0) out.push(s);
+  });
+  return out;
+}
+
+function urlListOf(v) {
+  return String(v == null ? '' : v).split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+// Voice-note links are Drive URLs only. Drop javascript:/data:/other schemes at
+// the write boundary as well as re-checking them in the renderer (stored-XSS).
+function sanitizeAudioLinksIn(fields) {
+  if (!fields || typeof fields !== 'object') return;
+  Object.keys(fields).forEach(function (k) {
+    if (!/_audio_links$/.test(k)) return;
+    var vals = String(fields[k] == null ? '' : fields[k]).split(',')
+      .map(function (x) { return x.trim(); })
+      .filter(function (x) { return /^https?:\/\//i.test(x); });
+    if (vals.length) fields[k] = vals.join(', ');
+    else delete fields[k];
+  });
+}
+
+// Non-Triage staff may only record section progress through __IRS__. A whole-row
+// post must never let them rewrite status, assignee, priority, category or the
+// customer rating - those stay with Triage/admin and the rateIR endpoint. Rating
+// fields are also preserved for Triage saves so a stale browser row cannot erase
+// a customer's rating.
+function mergeIRWorkflowSave(fields, existing, freshAccess) {
+  var out = fields;
+  if (freshAccess.role !== 'admin' && !freshAccess.triage) {
+    out = {};
+    Object.keys(existing).forEach(function (k) { out[k] = existing[k]; });
+    ['done', 'na'].forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(fields, k)) return;
+      var arr = Array.isArray(fields[k]) ? fields[k] : [];
+      var seen = {};
+      var clean = [];
+      arr.forEach(function (rawId) {
+        var id = String(rawId);
+        if (SECTION_KEYS.indexOf(id) > -1 && !seen[id]) { seen[id] = true; clean.push(id); }
+      });
+      out[k] = clean;
+    });
+    out.updatedAt = fields.updatedAt || existing.updatedAt;
+    out.updatedBy = fields.updatedBy || existing.updatedBy;
+  }
+  ['rating', 'ratedAt', 'ratedBy'].forEach(function (k) {
+    if (Object.prototype.hasOwnProperty.call(existing, k)) out[k] = existing[k];
+    else delete out[k];
+  });
+  return out;
+}
+
 function saveSection(irNumber, sectionId, fields, files, savedBy, mode) {
   if (!irNumber || !sectionId) throw new Error('irNumber and sectionId are required.');
   // 'auto' means the app wrote this while the user was typing. It is a real save
@@ -8952,13 +9203,28 @@ function saveSection(irNumber, sectionId, fields, files, savedBy, mode) {
     });
   }
 
-  // 1. Handle file uploads — create IR folder / Section subfolder. OUTSIDE the lock:
+  sanitizeAudioLinksIn(fields);
+
+  // 1. Handle file uploads - create IR folder / Section subfolder. OUTSIDE the lock:
   // base64 decode, createFile and setSharing are the slow part of a save and none of
   // them touches the store files. Holding the script lock across them would put every
   // other writer behind a Drive upload.
   var fileLinks = {};
-  var uploads   = [];   // audit trail — see buildAuditLines
+  var uploads   = [];   // audit trail - see buildAuditLines
+  var uploadedDriveFiles = [];
   if (files && files.length > 0) {
+    if (files.length > 20) throw new Error('Attach at most 20 files to one section save.');
+    var totalSectionUploadBytes = 0;
+    files.forEach(function (f) {
+      if (!f || !f.base64 || !f.name) return; // the loop below reports the missing fields
+      var bytes = Math.floor(String(f.base64).length * 3 / 4);
+      if (bytes > 50 * 1024 * 1024) throw new Error('"' + f.name + '" is larger than 50 MB.');
+      totalSectionUploadBytes += bytes;
+      if (totalSectionUploadBytes > 100 * 1024 * 1024)
+        throw new Error('Attached files add up to more than 100 MB.');
+    });
+    if (!perUserHourQuota(savedBy, 'sectionupload', 300))
+      throw new Error('Too many section uploads this hour - try again later.');
     var sectionFolder = getOrCreateSectionFolder(irNumber, sectionId);
     files.forEach(function(file) {
       // A file with no name or no contents is a broken upload, not a reason to
@@ -8973,6 +9239,7 @@ function saveSection(irNumber, sectionId, fields, files, savedBy, mode) {
       var mime     = resolveMime(file.mimeType, file.name);
       var blob     = Utilities.newBlob(Utilities.base64Decode(file.base64), mime, file.name);
       var uploaded = sectionFolder.createFile(blob);
+      uploadedDriveFiles.push(uploaded);
       // Per FILE, never on the folder: the upload folders stay browsable by link,
       // while `_store/` — account records, session tokens, legacy password hashes —
       // is Restricted.
@@ -8996,7 +9263,10 @@ function saveSection(irNumber, sectionId, fields, files, savedBy, mode) {
   // folder move is Drive work, and the rule above is that Drive work stays outside
   // the lock. It is read after the lock closes, below.
   var reopenIR = '';
-  var result = withRowLockOrThrow(function () {
+  var revokedLinks = [];
+  var result;
+  try {
+  result = withRowLockOrThrow(function () {
     var lines;
     // Re-check authority INSIDE the lock against a fresh access.json: a revoke or
     // disable that landed while this save waited must not let a stale permission
@@ -9019,6 +9289,8 @@ function saveSection(irNumber, sectionId, fields, files, savedBy, mode) {
       // was taken, and merging onto that copy would clobber the newer file.
       var store = readJsonLocked(storeFile) || {};
       var existing = (store[sectionId] && typeof store[sectionId] === 'object') ? store[sectionId] : {};
+
+      if (irNumber === '__IRS__') fields = mergeIRWorkflowSave(fields, existing, freshAccess);
 
       // A ticket LEAVING a finished stage gets its Drive folder back from the archive.
       //
@@ -9093,7 +9365,15 @@ function saveSection(irNumber, sectionId, fields, files, savedBy, mode) {
       Object.keys(fields).forEach(function (k) { next[k] = fields[k]; });
     }
 
-    // Diff the STORED record against the object actually being written — never the
+    // Attachments removed from any *_links field lose their public Drive sharing
+    // once this save commits. Collect the difference here and revoke outside the lock.
+    Object.keys(existingFields).forEach(function (k) {
+      if (!/_links$/.test(k)) return;
+      collectRemovedDriveUrls(urlListOf(existingFields[k]), urlListOf(next[k]))
+        .forEach(function (u) { revokedLinks.push(u); });
+    });
+
+    // Diff the STORED record against the object actually being written - never the
     // merged object against itself, which would diff to nothing and lose the very
     // two fields this save is about.
     lines = buildAuditLines(irNumber, sectionId, savedBy, existingFields, next, uploads, isAutoSave);
@@ -9107,6 +9387,15 @@ function saveSection(irNumber, sectionId, fields, files, savedBy, mode) {
 
     return { status: 'ok', message: 'Section ' + sectionId + ' saved for ' + irNumber };
   });
+  } catch (saveErr) {
+    // The locked permission re-check (or store write) failed after uploads had
+    // already been created and link-shared: unpublish them before rethrowing.
+    uploadedDriveFiles.forEach(function (f) {
+      try { f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e2) {}
+    });
+    throw saveErr;
+  }
+  revokedLinks.forEach(function (u) { revokeDriveUrl(u); });
 
   // 3. OUTSIDE the lock, and AFTER the status write has landed. The order is the
   // point: if the move went first, a failure would leave an OPEN ticket whose folder
@@ -9185,6 +9474,9 @@ function restoreField(irNumber, sectionId, fieldId, value, expectCurrent, by, la
   // either side, and nothing to keep in sync.
   else if (access.role !== 'admin' && !canEdit(access.permissions, sectionId))
     throw new Error('Forbidden: you do not have edit access to ' + sectionId + '.');
+
+  if (!perUserHourQuota(by, 'restore', 30))
+    throw new Error('Too many restores this hour - try again later.');
 
   // ── THE TRUNCATION REFUSAL. The one refusal that cannot be argued with. ──────
   //
@@ -9374,6 +9666,9 @@ function appendAdminNotice(n) {
 function isMailRecipientAllowed(to) {
   var addr = String(to || '').toLowerCase().trim();
   if (!addr) return false;
+  // One bare mailbox only. MailApp treats a comma/semicolon as a recipient list,
+  // so a string ending in an allowed domain must not smuggle other addresses in.
+  if (!/^[^\s@,;<>()"\\]+@[^\s@,;<>()"\\]+$/.test(addr)) return false;
   var suffix = '@' + CONFIG.ALLOWED_DOMAIN;
   if (addr.indexOf(suffix) === addr.length - suffix.length) return true;
   // ⚠ THE ONE SILENT-FAILURE PATH IN THE IDENTIFIER MOVE. This is the ONLY runtime
@@ -9422,18 +9717,25 @@ function sendNudgeEmail(params, authEmail) {
   }
   if (!allowed) throw new Error('Forbidden: you do not have comment access.');
 
-  // Accept "Name <email>" or a bare email; extract the bare address.
-  var angleMatch = to.match(/<([^>]+)>/);
-  if (angleMatch) to = angleMatch[1].trim();
+  // Accept "Name <email>" or a bare email; extract the bare address. Anything
+  // else (a recipient list, extra angle brackets) is refused rather than parsed.
+  if (/[<>]/.test(to)) {
+    var angleMatch = to.match(/^[^<>]*<\s*([^<>]+)\s*>$/);
+    if (!angleMatch) throw new Error('Enter one recipient email address.');
+    to = angleMatch[1].trim();
+  }
 
   if (!to) throw new Error('Recipient (to) is required.');
 
-  // Recipient guard — this app must not become a way to mail outside Indrones.
+  // Recipient guard - this app must not become a way to mail outside Indrones.
   // Allowed: any @indrones.com address, anyone who actually has an account here,
   // and anything in EXTERNAL_EMAILS. That last list is the escape hatch for a
   // non-Indrones colleague who needs the mail but has no account.
   if (!isMailRecipientAllowed(to)) {
     throw new Error('Email can only be sent to @' + CONFIG.ALLOWED_DOMAIN + ' addresses or to someone with an I-PASSBOOK account.');
+  }
+  if (!perUserHourQuota(authEmail, 'nudge', 60)) {
+    return { status: 'error', message: 'Too many notification emails this hour - the comment was saved, but no email was sent.' };
   }
 
   var isAssignment = (kind === 'assignment');

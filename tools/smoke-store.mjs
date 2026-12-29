@@ -230,6 +230,7 @@ const scriptProps = {
   getProperty(k) { return k in scriptPropStore ? scriptPropStore[k] : null; },
   setProperty(k, v) { scriptPropStore[k] = String(v); },
   deleteProperty(k) { delete scriptPropStore[k]; },
+  getKeys() { return Object.keys(scriptPropStore); },
 };
 
 const ROOT = new FakeFolder('root-id', 'I-PASSBOOK');
@@ -343,6 +344,7 @@ const ctx = {
       if (tz !== 'Asia/Kolkata') throw new Error('unmocked timezone: ' + tz);
       const p = istParts(d);
       if (fmt === 'yyyy-MM-dd') return p.year + '-' + p.month + '-' + p.day;
+      if (fmt === 'yyyyMMdd-HH') return p.year + p.month + p.day + '-' + p.hour;
       if (fmt === 'yyyy-MM-dd-HHmmss') {
         return p.year + '-' + p.month + '-' + p.day + '-' + p.hour + p.minute + p.second;
       }
@@ -1453,6 +1455,10 @@ reexec();
 const afterBurn = ctx.doLoginPassword({ email: OTPUSER, code: '000000' });
 r.ok('further guesses during the cooldown get the same refusal',
   afterBurn.status === 'error' && /not valid or has expired/.test(afterBurn.message), afterBurn.message);
+reexec();
+const ownerDuringCooldown = ctx.doLoginPassword({ email: OTPUSER, code: cooled.code });
+r.ok('the correct code still signs in during an attacker-triggered cooldown',
+  ownerDuringCooldown.status === 'ok' && !!ownerDuringCooldown.sessionToken, ownerDuringCooldown);
 
 // A password field from an older client is ignored - there is no password login.
 reexec(); mails.length = 0;
@@ -3466,5 +3472,153 @@ try {
 r.ok('a caller disabled after request routing is refused inside the lock and the target is untouched',
   pDenied && pDenied.status === 'error' && /Forbidden/.test(pDenied.message || '') &&
   fresh('users.json')[PTARGET].name === 'Renamed User', pDenied);
+
+// ── Launch hardening: workflow overwrite, rating preservation, audio links, codes ──
+r.head('launch hardening: workflow state, ratings, audio links and disabled-account codes');
+ctx.createUserRow('plain.staff@indrones.com', 'Plain Staff', ADMIN);
+ctx.saveSection('__IRS__', 'IR770', {
+  status: 'Production', assignee: 'alice@indrones.com', priority: 'High',
+  category: 'Repair', done: [], na: []
+}, [], ADMIN);
+// Seed a customer rating the way rateIR writes it, then prove neither a staff
+// whole-row save nor an admin stale row can erase or replace it.
+{
+  const f = store.getFilesByName('irs.json').next();
+  const obj = JSON.parse(f.content);
+  obj['IR770'].rating = 5; obj['IR770'].ratedAt = '2026-01-01'; obj['IR770'].ratedBy = 'buyer@acme.com';
+  f.setContent(JSON.stringify(obj));
+}
+const staffPatch = ctx.saveSection('__IRS__', 'IR770', {
+  status: 'Delivered', assignee: 'mallory@indrones.com', priority: 'Low',
+  category: 'Remote', done: ['sec-b', 'bogus', 'sec-b'], na: ['sec-c'],
+  rating: 1, ratedAt: 'evil', ratedBy: 'mallory@indrones.com', updatedBy: 'mallory@indrones.com'
+}, [], 'plain.staff@indrones.com');
+const rowAfterStaff = fresh('irs.json')['IR770'];
+r.ok('a non-Triage staff save writes section progress only',
+  staffPatch.status === 'ok' &&
+  JSON.stringify(rowAfterStaff.done) === JSON.stringify(['sec-b']) &&
+  JSON.stringify(rowAfterStaff.na) === JSON.stringify(['sec-c']), rowAfterStaff);
+r.ok('...and cannot overwrite Triage workflow fields through __IRS__',
+  rowAfterStaff.status === 'Production' && rowAfterStaff.assignee === 'alice@indrones.com' &&
+  rowAfterStaff.priority === 'High' && rowAfterStaff.category === 'Repair', rowAfterStaff);
+r.ok('...nor forge or overwrite the customer rating',
+  rowAfterStaff.rating === 5 && rowAfterStaff.ratedBy === 'buyer@acme.com' &&
+  rowAfterStaff.ratedAt === '2026-01-01', rowAfterStaff);
+ctx.saveSection('__IRS__', 'IR770', { status: 'Dispatch', done: ['sec-b'] }, [], ADMIN);
+const rowAfterAdmin = fresh('irs.json')['IR770'];
+r.ok('an admin save changes workflow state but still keeps an existing customer rating',
+  rowAfterAdmin.status === 'Dispatch' && rowAfterAdmin.rating === 5, rowAfterAdmin);
+
+ctx.saveSection('IR409', 'sec-b', {
+  b_remarks: 'with notes',
+  b_remarks_audio_links: 'javascript:alert(1), https://drive.google.com/file/d/abc123'
+}, [], ADMIN);
+ctx.saveSection('IR409', 'sec-c', {
+  c_note: 'second', c_note_audio_links: 'javascript:alert(2)'
+}, [], ADMIN);
+reexec();
+r.ok('audio-note links survive only when http(s); javascript: is dropped on write',
+  fresh('sections/IR409.json')['sec-b'].b_remarks_audio_links === 'https://drive.google.com/file/d/abc123' &&
+  !('c_note_audio_links' in (fresh('sections/IR409.json')['sec-c'] || {})),
+  { b: fresh('sections/IR409.json')['sec-b'], c: fresh('sections/IR409.json')['sec-c'] });
+
+r.ok('a comma-separated recipient list is refused by the mail allowlist',
+  !ctx.isMailRecipientAllowed('attacker@example.com, victim@indrones.com') &&
+  !ctx.isMailRecipientAllowed('a@b.com; victim@indrones.com') &&
+  ctx.isMailRecipientAllowed('victim@indrones.com'));
+mails.length = 0;
+let nudgeThrew = false;
+try {
+  ctx.sendNudgeEmail({ to: 'attacker@example.com, angad.kumbhar@indrones.com', irNumber: 'IR409', message: 'x' }, ADMIN);
+} catch (e) { nudgeThrew = /can only be sent/.test(e.message); }
+r.ok('sendNudgeEmail refuses a recipient-list smuggling attempt and sends nothing',
+  nudgeThrew && mails.length === 0, { nudgeThrew, mails: mails.length });
+
+ctx.createUserRow('codes.user@indrones.com', 'Codes User', ADMIN);
+setCodes(codeEntries().concat([{
+  email: 'codes.user@indrones.com', code: '654321', purpose: 'login',
+  createdAt: Date.now(), expiresAt: Date.now() + 3600000, attempts: 0, used: false
+}]));
+const liveBeforeDisable = (fresh('codes.json').entries || []).some(e => e.email === 'codes.user@indrones.com');
+ctx.setUserStatus({ email: 'codes.user@indrones.com', status: 'disabled' }, ADMIN);
+const codesAfterDisable = (fresh('codes.json').entries || []).filter(e => e.email === 'codes.user@indrones.com');
+r.ok('disabling an account revokes its live emailed sign-in code as well as sessions',
+  liveBeforeDisable && codesAfterDisable.length === 0, { liveBeforeDisable, codesAfterDisable });
+
+scriptPropStore['userquota:old:20000101-00:someone@example.com'] = '3';
+scriptPropStore['mailcount:2000-01-01'] = '9';
+ctx.perUserHourQuota('quota.test@indrones.com', 'unitq', 5);
+ctx.mailQuotaOk('auth');
+r.ok('expired per-hour quota and old daily mail counters are pruned',
+  !('userquota:old:20000101-00:someone@example.com' in scriptPropStore) &&
+  !('mailcount:2000-01-01' in scriptPropStore) &&
+  Object.keys(scriptPropStore).some(k => k.indexOf('userquota:unitq:') === 0),
+  Object.keys(scriptPropStore).filter(k => /quota|mailcount/.test(k)));
+
+// Portal disabled-by-admin accounts cannot be re-enabled by a customer.
+ctx.setUserStatus({ email: PTARGET, status: 'disabled' }, ADMIN);
+ctx.setUserStatus({ email: PACTOR, status: 'active' }, ADMIN);
+reexec();
+let reactivate = null;
+try {
+  reactivate = ctx.savePortalUser({ action: 'update', email: PTARGET, status: 'active' }, PACTOR);
+} catch (e) { reactivate = { status: 'error', message: e.message }; }
+r.ok('a customer cannot reactivate an account an admin disabled',
+  reactivate.status === 'error' && /administrator/i.test(reactivate.message || '') &&
+  fresh('users.json')[PTARGET].status === 'disabled', reactivate);
+
+// IR numbers keep growing past IR999 instead of wrapping and overwriting.
+r.ok('the next IR number after IR999 is IR1000, never IR000',
+  ctx.appNextIRNumber({ IR999: {} }) === 'IR1000' &&
+  ctx.appNextIRNumber({ IR998: {}, IR999: {} }) === 'IR1000' &&
+  ctx.appNextIRNumber({ IR409: {} }) === 'IR410');
+
+// A device registration racing logout must not mint a new persistent device token.
+const regUser = 'reg.race@indrones.com';
+ctx.createUserRow(regUser, 'Reg Race', ADMIN);
+const regTok = ctx.mintSession(regUser, false);
+const regOk = ctx.doDeviceRegister({}, regUser, regTok);
+r.ok('an authenticated device registration succeeds while the session is live',
+  regOk && regOk.status === 'ok' && !!regOk.deviceToken, regOk);
+ctx.revokeAllSessions(regUser);
+let regDenied = null;
+try { regDenied = ctx.doDeviceRegister({}, regUser, regTok); }
+catch (e) { regDenied = { status: 'error', message: e.message }; }
+r.ok('...and is refused when the session was revoked before the lock was taken',
+  regDenied && regDenied.status === 'error' && /Unauthorized/.test(regDenied.message || ''), regDenied);
+
+// Upload bounds + old public links lose sharing when removed.
+let tooManyFiles = null;
+try {
+  ctx.saveSection('IR780', 'sec-b', {}, Array.from({ length: 21 }, (_, i) => ({
+    fieldId: 'b_docs', name: 'f' + i + '.txt', mimeType: 'text/plain', base64: 'AA'
+  })), ADMIN);
+} catch (e) { tooManyFiles = e.message; }
+r.ok('a section save accepts at most 20 files', !!tooManyFiles && /at most 20/i.test(tooManyFiles), tooManyFiles);
+
+ctx.saveSection('IR780', 'sec-b', { b_remarks: 'upload one' },
+  [{ fieldId: 'b_docs', name: 'doc.pdf', mimeType: 'application/pdf', base64: 'AAA' }], ADMIN);
+const ir780Folder = ROOT.getFoldersByName('IR780').next()
+  .getFoldersByName('Section B - Inward Checklist').next();
+const ir780File = ir780Folder.files[0];
+r.ok('the section attachment starts public for its link', ir780File && ir780File.sharing === 'ANYONE_WITH_LINK/VIEW', ir780File && ir780File.sharing);
+ctx.saveSection('IR780', 'sec-b', { b_remarks: 'upload removed' }, [], ADMIN);
+r.ok('removing an attachment from the section revokes its public Drive sharing',
+  ir780File && ir780File.sharing === 'PRIVATE/NONE', ir780File && ir780File.sharing);
+
+const portalDoc1 = ctx.uploadPortalDocument({
+  fileName: 'manual.pdf', fileBase64: 'AAA', mimeType: 'application/pdf',
+  sku: 'UM-TEST', label: 'User Manual', category: 'Manual'
+}, ADMIN);
+const portalFile1 = allFiles.get(ctx.driveIdFromUrlForRevoke(portalDoc1.item.url));
+r.ok('a portal library document uploads and is public while listed',
+  portalDoc1.status === 'ok' && portalFile1 && portalFile1.sharing === 'ANYONE_WITH_LINK/VIEW',
+  portalFile1 && portalFile1.sharing);
+const portalDoc2 = ctx.uploadPortalDocument({
+  fileName: 'manual-v2.pdf', fileBase64: 'BBB', mimeType: 'application/pdf',
+  sku: 'UM-TEST', label: 'User Manual', category: 'Manual'
+}, ADMIN);
+r.ok('replacing a library document revokes the replaced file public sharing',
+  portalDoc2.status === 'ok' && portalFile1.sharing === 'PRIVATE/NONE', portalFile1.sharing);
 
 r.finish();

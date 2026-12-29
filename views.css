@@ -1108,11 +1108,14 @@
 .iqc-table-header,
 .iqc-row {
   display: grid;
-  grid-template-columns: 1.3fr 2.2fr 104px 1.5fr;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 2.2fr) 104px minmax(0, 1.5fr);
   gap: 8px;
   align-items: center;
   padding: 6px 9px;
 }
+.iqc-table-header > *,
+.iqc-row > * { min-width: 0; }
+.iqc-table-header > span { overflow-wrap: anywhere; word-break: break-word; }
 .iqc-table-header { padding: 6px 9px; }
 .iqc-zone-header {
   display: flex;
@@ -1130,11 +1133,12 @@
 .iqc-row:last-child { border-bottom: none; }
 .iqc-zone { display: flex; align-items: baseline; gap: 0.4rem; min-width: 0; }
 .iqc-zone .iqc-zone-code { font-weight: var(--weight-semibold); color: var(--ink-gray-5); font-size: var(--text-xs); white-space: nowrap; }
-.iqc-zone .iqc-zone-name { font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.iqc-zone .iqc-zone-name { font-size: var(--text-sm); font-weight: var(--weight-medium); min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
 .iqc-zone .iqc-name { flex: 1; min-width: 0; padding: 0 0.45rem; height: 28px; font-size: var(--text-sm); }
-.iqc-checks-cell { font-size: var(--text-xs); color: var(--ink-gray-5); min-width: 0; }
-.iqc-checks-text { line-height: 1.4; }
-.iqc-row .form-input { padding: 0 0.45rem; height: 28px; font-size: var(--text-sm); }
+.iqc-checks-cell { font-size: var(--text-xs); color: var(--ink-gray-5); min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.iqc-checks-text { display: block; line-height: 1.4; overflow-wrap: anywhere; word-break: break-word; }
+.iqc-row .form-input { width: 100%; min-width: 0; box-sizing: border-box; padding: 0 0.45rem; height: 28px; font-size: var(--text-sm); }
+.iqc-result { min-width: 0; }
 .iqc-result { cursor: pointer; }
 
 .iqc-cfg-rows-head,
@@ -3753,8 +3757,25 @@ details.ins-flag-group > summary.ins-flag-title { cursor: pointer; }
   .inward-row .form-input { font-size: var(--text-xs); }
   .inward-model-h, .inward-remark-h { font-size: var(--text-2xs); }
 
-  .iqc-table-header,
-  .iqc-row { grid-template-columns: 1.1fr 1.6fr 88px 1.2fr; gap: 5px; padding: 5px 7px; }
+  /* Section C stacks into cards on a phone: a four-track table cannot fit
+     without squeezing the visual-checks text into an unusable column. */
+  .iqc-table-header { display: none; }
+  .iqc-row {
+    grid-template-columns: minmax(0, 1fr) 92px;
+    grid-template-areas:
+      "zone result"
+      "checks checks"
+      "remark remark";
+    gap: 6px 8px;
+    align-items: start;
+    padding: 8px 9px;
+  }
+  .iqc-row > .iqc-zone { grid-area: zone; }
+  .iqc-row > .iqc-checks-cell { grid-area: checks; }
+  .iqc-row > .iqc-result { grid-area: result; width: 100%; }
+  .iqc-row > .iqc-remark { grid-area: remark; width: 100%; }
+  .iqc-zone { align-items: baseline; }
+  .iqc-zone .iqc-zone-code { line-height: 1.35; }
   .iqc-row .form-input { font-size: var(--text-xs); }
 
   .iqc-cfg-rows-head,

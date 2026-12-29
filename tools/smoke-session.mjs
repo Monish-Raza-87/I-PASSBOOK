@@ -147,11 +147,16 @@ r.ok('a JSON parse failure clears suspicion instead of ejecting',
   /catch \{ _authSuspect = false; return resp; \}/.test(appJs));
 r.ok('only a call that carried a token may eject',
   /if \(!resp \|\| !resp\.ok \|\| isAuthCall \|\| !sessionToken\) return resp;/.test(appJs));
-r.ok('the admin modal gets a retry, not a sign-out',
-  /renderAccessReconnect\(String\(data\.message \|\| ''\)\)/.test(appJs));
-r.ok('and the retry button reloads rather than signing out',
-  /access-reconnect-btn[\s\S]{0,200}loadAccessData\(\)/.test(appJs) ||
-  /rb\.addEventListener\('click', \(\) => \{ panels\.innerHTML[\s\S]{0,80}loadAccessData\(\)/.test(appJs));
+r.ok('confirmed expiry always tears down and shows sign-in, even with an admin modal open',
+  /clearLocalAuth\(\);\s*currentUser = null;\s*if \(typeof showAuth === 'function'\) showAuth\(\);/.test(appJs) &&
+  !/document\.getElementById\('access-modal'\)\)\s*\{\s*renderAccessReconnect/.test(appJs));
+r.ok('the roster cache is scoped to the signed-in account and cleared on session reset',
+  /c\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) !== owner/.test(appJs) &&
+  /function resetInMemorySessionState\(\)[\s\S]{0,800}removeItem\(ACCESS_CACHE_KEY\)/.test(appJs) &&
+  /const gen = sessionGeneration;/.test(appJs));
+r.ok('the retry panel remains available for an explicit listUsers failure',
+  /function renderAccessReconnect\(reason\)/.test(appJs) &&
+  /access-reconnect-btn[\s\S]{0,200}loadAccessData\(\)/.test(appJs));
 
 r.head('the login request is passwordless - no password field is ever sent');
 let reply = { status: 'ok', otpRequired: true, codeSent: true };

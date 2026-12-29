@@ -485,10 +485,19 @@ export function startChatServer(opts = {}) {
         const file = path.join(uploadsDir, attId);
         if (!fs.existsSync(file)) { send(404, { status: 'error', message: 'Attachment missing' }); return; }
         const stat = fs.statSync(file);
+        // Attachments are user-supplied bytes. Serve only the raster image types
+        // inline; everything else is an inert download and nothing may be sniffed
+        // into an executable type on the app's origin.
+        const rawMime = String(meta.mime || '').toLowerCase().trim();
+        const isRaster = /^image\/(png|jpe?g|webp|gif)$/.test(rawMime);
+        const safeMime = isRaster ? rawMime : 'application/octet-stream';
+        const safeFile = String(meta.name || 'attachment').replace(/[\r\n"\\]/g, '_');
         res.writeHead(200, {
-          'Content-Type': meta.mime || 'application/octet-stream',
+          'Content-Type': safeMime,
           'Content-Length': stat.size,
-          'Content-Disposition': 'inline; filename="' + meta.name.replace(/"/g, '\\"') + '"',
+          'Content-Disposition': (isRaster ? 'inline' : 'attachment') + '; filename="' + safeFile + '"',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
           'Access-Control-Allow-Origin': req.headers.origin || '*',
           'Cache-Control': 'private, max-age=60',
         });

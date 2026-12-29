@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v225';
+const APP_VERSION = 'v226';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -216,6 +216,23 @@ function hasStoredSession() {
 // remember a different subset of keys. Also stops the comment poll, which would
 // otherwise keep firing an unauthorized request every 90s and re-trigger the
 // ejection path for as long as the login screen is up.
+// Close authenticated body-mounted overlays (modals, drawers, dock, user menu)
+// that live outside #app-container and would otherwise remain visible above the
+// auth screen after sign-out / expiry / an in-page account switch.
+function closeSessionOverlays() {
+  try {
+    const ids = ['access-modal','portal-admin-modal','history-modal','postman-modal',
+      'triage-modal','legacy-modal','team-dir-modal','analyser-limits-modal',
+      'inward-options-modal','iqc-config-modal','nudge-modal','nudge-panel',
+      'user-menu','quick-unlock-offer','pp-overlay','ir-dock'];
+    ids.forEach(id => { const el = document.getElementById(id); if (el && el.remove) el.remove(); });
+    if (document.querySelectorAll) {
+      document.querySelectorAll('.inward-options-modal, #pp-overlay, #ir-dock, #user-menu, #nudge-panel, #nudge-modal, #quick-unlock-offer')
+        .forEach(el => { if (el && el.remove) el.remove(); });
+    }
+  } catch (e) { /* DOM unavailable */ }
+}
+
 function clearLocalAuth() {
   try {
     // The IR list copy goes WITH the profile it is named after, and it must be dropped
@@ -270,7 +287,16 @@ function clearLocalAuth() {
 // account signs in, so the next account (including a customer on a shared
 // browser) never sees the previous staff account's ticket list, open ticket,
 // correction ledger or access roster while the fresh fetch is in flight.
+let sessionGeneration = 0;
 function resetInMemorySessionState() {
+  sessionGeneration++;
+  // Remove every authenticated body-mounted overlay before the next account paints.
+  // These sit outside #app-container, so hiding the app alone left them above the
+  // sign-in screen on a shared device after sign-out or expiry.
+  closeSessionOverlays();
+  // The device-wide admin roster cache is not scoped by account; drop it on every
+  // session transition, not only on explicit sign-out.
+  try { localStorage.removeItem(ACCESS_CACHE_KEY); } catch (e) { /* storage blocked */ }
   // Reassign rather than mutating in place: tests (and any shared reference)
   // may still hold the array that was in allIRs.
   allIRs = [];
@@ -1136,12 +1162,10 @@ window.fetch = function (input, init) {
       _authToastShown = true;
       showToast('Session expired — please sign in again');
     }
-    // Inside the admin modal, a full sign-out would throw away unsaved edits and
-    // is what made this page feel like it was nagging. Offer a retry instead.
-    if (document.getElementById('access-modal')) {
-      renderAccessReconnect(String(data.message || ''));
-      return resp;
-    }
+    // Confirmed dead means dead: always tear the session down, remove every
+    // authenticated overlay (including an open User access modal) and show the
+    // sign-in screen. Keeping the shell alive here leaked the prior account's
+    // roster and rejected reads until somebody pressed Retry.
     clearLocalAuth();
     currentUser = null;
     if (typeof showAuth === 'function') showAuth();
@@ -1163,6 +1187,11 @@ const ADMIN_EMAILS = [
 function isAdmin() {
   const email = currentUser?.email?.toLowerCase().trim();
   if (!email) return false;
+  // Once the backend has confirmed this session's access, that role is the
+  // authority; a stale local profile cannot promote itself to admin chrome.
+  if (currentUser && currentUser.access && typeof currentUser.access.role === 'string' && currentUser.access.role) {
+    return currentUser.access.role === 'admin';
+  }
   if (ADMIN_EMAILS.includes(email)) return true;
   // The local dev user (?dev=1) needs admin UI to test the access modal. The guard
   // must match the bypass's own conditions EXACTLY — it used to be just the email,
@@ -6620,20 +6649,30 @@ function closeAccessModal() {
 // the admin sees the roster they knew about and the error says what failed.
 const ACCESS_CACHE_KEY = 'ipb_access_cache';
 
+function accessCacheOwner() {
+  return String((currentUser && currentUser.email) || '').trim().toLowerCase();
+}
+
 function readAccessCache() {
   try {
+    const owner = accessCacheOwner();
+    if (!owner) return null;
     const raw = localStorage.getItem(ACCESS_CACHE_KEY);
     if (!raw) return null;
     const c = JSON.parse(raw);
-    // Only a shape we can actually render counts as a cache hit.
+    // Only a shape we can actually render, written for THIS account, is a hit.
     if (!c || !Array.isArray(c.users) || !c.users.length) return null;
+    if (String(c.email || '').trim().toLowerCase() !== owner) return null;
     return c;
   } catch { return null; }
 }
 
 function writeAccessCache() {
   try {
+    const owner = accessCacheOwner();
+    if (!owner) return;
     localStorage.setItem(ACCESS_CACHE_KEY, JSON.stringify({
+      email: owner,
       users: accessCache.users || [],
       departments: accessCache.departments || [],
       companies: accessCache.companies || [],
@@ -6692,9 +6731,16 @@ function renderAccessReconnect(reason) {
 
 function loadAccessData() {
   // Returns the chain, so a test can await the same load the browser starts and forgets.
+  const gen = sessionGeneration;
+  const owner = accessCacheOwner();
+  const token = String((currentUser && currentUser.sessionToken) || '');
   return fetch(CONFIG.GAS_URL + (CONFIG.GAS_URL.indexOf('?') >= 0 ? '&' : '?') + 'action=listUsers')
     .then(r => r.json())
     .then(data => {
+      // A reply that outlives its session must never repopulate the roster cache
+      // or paint over the sign-in screen after sign-out/expiry.
+      if (gen !== sessionGeneration || owner !== accessCacheOwner() ||
+          token !== String((currentUser && currentUser.sessionToken) || '')) return;
       if (data && data.status === 'ok') {
         accessCache = {
           users: data.users || [],
@@ -9093,16 +9139,22 @@ function personKey(s) {
 // same surname), or the whole key is one or two edits apart. This is
 // deliberately conservative: two genuinely different names under one manager's email
 // are NOT a finding, because that is a team, not a misspelling.
-function editDistance(a, b) {
+function editDistance(a, b, maxDistance) {
   const s = String(a), t = String(b);
+  const limit = (maxDistance == null || !isFinite(maxDistance)) ? Infinity : maxDistance;
   if (s === t) return 0;
   if (!s.length || !t.length) return Math.max(s.length, t.length);
+  if (Math.abs(s.length - t.length) > limit) return limit + 1;
   let prev = Array.from({ length: t.length + 1 }, (_, i) => i);
   for (let i = 1; i <= s.length; i++) {
     const cur = [i];
+    let rowMin = i;
     for (let j = 1; j <= t.length; j++) {
       cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (s[i - 1] === t[j - 1] ? 0 : 1));
+      if (cur[j] < rowMin) rowMin = cur[j];
     }
+    // A full row already above the allowed distance can never come back down.
+    if (rowMin > limit) return limit + 1;
     prev = cur;
   }
   return prev[t.length];
@@ -9113,6 +9165,9 @@ function looksLikeSpellingVariant(a, b) {
   if (!ka || !kb) return false;
   if (ka === kb) return true;
   if (ka.indexOf(kb) >= 0 || kb.indexOf(ka) >= 0) return true;
+  // Reporter names come from a public form. Cap the expensive comparison on
+  // absurdly long strings; no legitimate person has a 120-character name.
+  if (ka.length > 120 || kb.length > 120) return false;
   const ta = ka.split(' '), tb = kb.split(' ');
   if (ta.length && tb.length) {
     const lastSame = ta[ta.length - 1] === tb[tb.length - 1];
@@ -9121,7 +9176,7 @@ function looksLikeSpellingVariant(a, b) {
     if (lastSame && prefix && Math.min(firstA.length, firstB.length) >= 4) return true;
   }
   // Full-key distance only for names long enough that two edits cannot be two people.
-  return Math.min(ka.length, kb.length) >= 6 && editDistance(ka, kb) <= 2;
+  return Math.min(ka.length, kb.length) >= 6 && editDistance(ka, kb, 2) <= 2;
 }
 
 // The identity key for one row: the NAME PAIRED WITH THE ADDRESS IT WAS FILED FROM
@@ -17660,9 +17715,10 @@ function _dictationT(en, hi) {
 }
 
 function _audioDirectUrl(link) {
-  const s = String(link || '');
-  const m = s.match(/\/file\/d\/([^/?#]+)/) || s.match(/[?&]id=([^&#]+)/);
-  return m ? 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(m[1]) : s;
+  const safe = safeUrl(link);
+  if (!safe) return '';
+  const m = safe.match(/\/file\/d\/([^/?#]+)/) || safe.match(/[?&]id=([^&#]+)/);
+  return m ? 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(m[1]) : safe;
 }
 
 function refreshAudioNote(fieldId) {
@@ -17679,7 +17735,8 @@ function refreshAudioNote(fieldId) {
     try { audio.load(); } catch (e) { /* ignore */ }
   }
   if (open) {
-    if (note.link) { open.href = note.link; open.hidden = false; }
+    const safeLink = safeUrl(note.link);
+    if (safeLink) { open.href = safeLink; open.hidden = false; }
     else { open.setAttribute('href', '#'); open.hidden = true; }
   }
   if (meta) meta.textContent = note.file
@@ -18972,7 +19029,7 @@ function populateFieldValue(sectionId, fieldId, value, isDraft = false) {
   // not a declared field; attach it to the field's player rather than dropping it.
   if (/_audio_links$/.test(fieldId)) {
     const base = fieldId.replace(/_audio_links$/, '');
-    const link = String(value || '').split(',')[0].trim();
+    const link = safeUrl(String(value || '').split(',')[0].trim());
     if (link) {
       audioNotes[base] = Object.assign(audioNotes[base] || {}, { link: link, file: null });
       refreshAudioNote(base);
@@ -21720,7 +21777,7 @@ async function refreshEvidenceLinksAfterSave(sectionId, irNumber) {
       const secFields = data.sections[sectionId] || {};
       allEvFields.forEach(f => mergeEvidenceLinks(f.id, secFields[f.id + '_links']));
       audioFields.forEach(f => {
-        const link = String(secFields[f.id + '_audio_links'] || '').split(',')[0].trim();
+        const link = safeUrl(String(secFields[f.id + '_audio_links'] || '').split(',')[0].trim());
         if (!link) return;
         audioNotes[f.id] = Object.assign(audioNotes[f.id] || {}, { link: link, file: null });
         refreshAudioNote(f.id);

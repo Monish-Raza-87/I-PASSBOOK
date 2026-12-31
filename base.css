@@ -2129,6 +2129,14 @@ html[data-sso="wait"] #sso-wait { display: flex; }
    wrap to three lines on a phone, and `1.5` keeps those lines from reading as a block.
    `overflow-wrap: anywhere` is not decoration: an address is one long unbreakable
    token, and a 40-character one would otherwise push this card wider than the screen. */
+.code-notice {
+  margin: 0.65rem 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink-gray-6);
+  text-align: center;
+}
+.code-notice[hidden] { display: none !important; }
 .code-sub {
   margin: 0.6rem 0 1.5rem;
   font-size: var(--text-sm);

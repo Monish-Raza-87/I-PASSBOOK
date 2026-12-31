@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v231';
+const APP_VERSION = 'v232';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -3915,11 +3915,17 @@ function setAuthMode(mode) {
   // The email field feeds the entry screen. Only the pattern canvas has none: that
   // screen knows the email from the device's own record.
   set('auth-email', mode !== 'pattern');
-  const gisOn = googleIdConfigured();
+  // An installed Android PWA must use the domain-scoped Google door because its
+  // existing new-tab handoff adopts the shared Chrome session back into the app.
+  // Google Identity Services popups can close silently in a standalone web app.
+  const installedMobile = isInstalledMobileApp();
+  const standaloneIOS = installedMobile && window.navigator.standalone === true;
+  const gisOn = googleIdConfigured() && !(installedMobile && !standaloneIOS);
   const googleOn = gisOn || !!CONFIG.SSO_URL;
   set('auth-google-option', entry && googleOn);
   set('auth-google-btn', entry && !gisOn && !!CONFIG.SSO_URL);
   set('auth-google-slot', entry && gisOn);
+  set('auth-google-chooser', entry && gisOn && !!CONFIG.SSO_URL);
   if (entry && gisOn) renderGoogleIdButton();
   const hint = document.getElementById('auth-hint-text');
   if (hint) { hint.textContent = ''; hint.style.display = 'none'; }
@@ -3947,16 +3953,6 @@ function showAuthErrorCard(message) {
   showAuth();
   try { if (typeof showDoorTab === 'function') showDoorTab('employee'); } catch (e) { /* ignore */ }
   setAuthError(message || '');
-  try {
-    if (CONFIG && CONFIG.SSO_URL) {
-      const fb = document.getElementById('auth-google-btn');
-      if (fb) {
-        fb.textContent = 'Try Google account chooser instead';
-        fb.style.display = '';
-        fb.disabled = false;
-      }
-    }
-  } catch (e) { /* ignore */ }
 }
 
 function wireAuthForm() {
@@ -3986,7 +3982,10 @@ function wireAuthForm() {
     currentUser.email = email;
     loginBackend(email).then(d => {
       setIdle(signInBtn, tFloor('auth.continue', 'Continue'));
-      if (d && d.status === 'ok' && d.otpRequired) { openCodeView('employee', email); return; }
+      if (d && d.status === 'ok' && d.otpRequired) {
+        openCodeView('employee', email, d.codeSent === false ? (d.message || '') : '');
+        return;
+      }
       showError((d && d.message) || 'Could not send a sign-in code.');
     });
   };
@@ -3997,6 +3996,8 @@ function wireAuthForm() {
   if (backLink) backLink.addEventListener('click', () => setAuthMode('email'));
   const googleBtn = document.getElementById('auth-google-btn');
   if (googleBtn) googleBtn.addEventListener('click', submitGoogleSignIn);
+  const googleChooser = document.getElementById('auth-google-chooser');
+  if (googleChooser) googleChooser.addEventListener('click', submitGoogleSignIn);
 
   // Quick unlock, on the sign-in screen. Option 3 is ALWAYS drawn (see setAuthMode),
   // so a tap has two possible meanings and the record decides which: open the door,
@@ -4109,7 +4110,10 @@ function wireCustomerForm() {
       // The address is the credential and the code is the proof. The screen that
       // takes the code is the SAME one the employee's email door leads to: an
       // employee at this step and a customer at this step are in one state.
-      if (d && d.status === 'ok' && d.otpRequired) { openCodeView('customer', email); return; }
+      if (d && d.status === 'ok' && d.otpRequired) {
+        openCodeView('customer', email, d.codeSent === false ? (d.message || '') : '');
+        return;
+      }
       showError((d && d.message) || 'Could not send a sign-in code.');
     });
   };
@@ -4483,7 +4487,7 @@ function setCodeError(message) {
 
 // Show the step. `door` is 'employee' | 'customer' (only for the way back and for which
 // request to make).
-function openCodeView(door, email) {
+function openCodeView(door, email, notice) {
   _codeDoor = (door === 'customer') ? 'customer' : 'employee';
   _codeEmail = (email || '').trim().toLowerCase();
   // Every arrival starts the server's 60-second gap. Even a code reused from earlier
@@ -4494,6 +4498,12 @@ function openCodeView(door, email) {
   if (_codeResendTimer) { clearTimeout(_codeResendTimer); _codeResendTimer = null; }
   const em = document.getElementById('code-email');
   if (em) em.textContent = _codeEmail;
+  const noticeEl = document.getElementById('code-notice');
+  if (noticeEl) {
+    const msg = String(notice || '').trim();
+    noticeEl.textContent = msg;
+    noticeEl.hidden = !msg;
+  }
   setCodeError('');
   codeBoxes().forEach(b => { b.value = ''; b.disabled = false; });
   const cv = document.getElementById('code-view');

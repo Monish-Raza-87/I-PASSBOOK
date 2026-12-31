@@ -13,6 +13,7 @@ import { loadApp, makeReporter } from './harness.mjs';
 
 const r = makeReporter();
 const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+const indexHtml = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const views = fs.readFileSync(new URL('../views.css', import.meta.url), 'utf8');
 const backend = fs.readFileSync(new URL('../backend.gs', import.meta.url), 'utf8');
 const chat = fs.readFileSync(new URL('../chat.js', import.meta.url), 'utf8');
@@ -106,9 +107,14 @@ r.ok('a failed Google sign-in opens the sign-in card and shows the real reason',
   /function handleGoogleCredential\(response\)[\s\S]{0,2200}showAuthErrorCard\(/.test(app) &&
   /function finishHandoff\(h\)[\s\S]{0,500}showAuthErrorCard\(h\.error\)/.test(app) &&
   /document\.body\.classList\.add\('login-open'\)/.test(app.match(/function showAuthErrorCard[\s\S]*?\n\}/)[0]) &&
-  /Try Google account chooser instead/.test(app) &&
+  /Use Google account chooser instead/.test(indexHtml) &&
+  /id="auth-google-chooser"/.test(indexHtml) &&
+  /set\('auth-google-chooser', entry && gisOn && !!CONFIG\.SSO_URL\)/.test(app) &&
   /Trying the Google account chooser instead/.test(app) &&
-  /submitGoogleSignIn\(\);[\s\S]{0,60}\}, 500\)/.test(app));
+  /submitGoogleSignIn\(\);[\s\S]{0,60}\}, 500\)/.test(app)) &&
+  // Installed Android PWA routes Option 2 through the account-chooser new-tab handoff.
+  /const installedMobile = isInstalledMobileApp\(\);/.test(app) &&
+  /const gisOn = googleIdConfigured\(\) && !\(installedMobile && !standaloneIOS\);/.test(app);
 r.ok('Google ID tokens are consumed once so a captured token cannot be replayed',
   /function consumeGoogleIdToken\(idToken, expSec\)/.test(backend) &&
   /if \(!consumeGoogleIdToken\(params\.idToken, v\.exp\)\)/.test(backend) &&

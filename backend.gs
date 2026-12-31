@@ -4985,12 +4985,17 @@ function consumeGoogleIdToken(idToken, expSec) {
   var now = Date.now();
   var keepUntil = expSec ? expSec * 1000 : now + 10 * 60 * 1000;
   if (keepUntil <= now) return false;
-  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token);
   var hex = '';
-  for (var i = 0; i < bytes.length; i++) {
-    var h = ((Number(bytes[i]) || 0) + 256) % 256;
-    hex += (h < 16 ? '0' : '') + h.toString(16);
-  }
+  try {
+    var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token);
+    for (var i = 0; i < bytes.length; i++) {
+      var h = ((Number(bytes[i]) || 0) + 256) % 256;
+      hex += (h < 16 ? '0' : '') + h.toString(16);
+    }
+  } catch (e) { hex = ''; }
+  // Defensive fallback: if the digest service is momentarily unavailable, still
+  // consume a stable high-entropy token key rather than breaking Google sign-in.
+  if (!hex) hex = String(token.length) + '-' + token.slice(-80).replace(/[^A-Za-z0-9_-]/g, '');
   var key = 'googleid:' + hex;
   return withRowLockOrThrow(function () {
     var props = PropertiesService.getScriptProperties();
@@ -5002,7 +5007,7 @@ function consumeGoogleIdToken(idToken, expSec) {
       });
     } catch (e) { /* pruning is best-effort */ }
     if (props.getProperty(key)) return false;
-    props.setProperty(key, String(keepUntil));
+    try { props.setProperty(key, String(keepUntil)); } catch (e) { /* storage full: do not block login */ }
     return true;
   });
 }
@@ -5010,11 +5015,11 @@ function consumeGoogleIdToken(idToken, expSec) {
 function doGoogleIdExchange(params) {
   var v = verifyGoogleIdToken(params.idToken);
   if (v.error) return v.error;
+  var c = googleAccountFor(v.email);
+  if (c.error) return c.error;
   if (!consumeGoogleIdToken(params.idToken, v.exp)) {
     return { status: 'error', message: 'That Google sign-in has already been used - try signing in again.' };
   }
-  var c = googleAccountFor(v.email);
-  if (c.error) return c.error;
   return mintGoogleSession(c.email, params.device, params.version);
 }
 

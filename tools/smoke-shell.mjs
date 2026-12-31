@@ -1381,7 +1381,8 @@ head('the landing page offers two doors, stacked, each of them collapsible');
   // passwordless email-code door with no password key at all.
   ok('...and its one request is the passwordless door, handing to the shared code screen',
     /customerAuth\('login', \{ email: email \}\)\.then\(d => \{/.test(appCode) &&
-    /openCodeView\('customer', email\); return; \}/.test(appCode));
+    /openCodeView\('customer', email[^;]*\);/.test(appCode) &&
+    /openCodeView\('employee', email[^;]*\);/.test(appCode));
   // A customer who already holds a session is not asked again — and it is read from the
   // CUSTOMER's key, never the staff one, so a staff session on this machine cannot open this
   // door and the customer's cannot open the app's.
@@ -1476,8 +1477,9 @@ head('the landing page offers two doors, stacked, each of them collapsible');
     /if \(resend\) fd\.append\('resend', 'true'\);/.test(appCode));
   // ── …and the machinery app.js owns, since six boxes means owning the caret ────
   ok('opening the step takes the WHOLE landing page down, and stops the wordmark typing',
-    /function openCodeView\(door, email\) \{[\s\S]{0,1800}?authCont\.style\.display = 'none';/.test(appCode) &&
-    /function openCodeView\(door, email\) \{[\s\S]{0,1800}?stopBrandTyping\(\);/.test(appCode));
+    /function openCodeView\(door, email(?:, notice)?\) \{[\s\S]{0,1800}?authCont\.style\.display = 'none';/.test(appCode) &&
+    /function openCodeView\(door, email(?:, notice)?\) \{[\s\S]{0,1800}?stopBrandTyping\(\);/.test(appCode) &&
+    /id="code-notice"/.test(htmlCode) && /d\.codeSent === false \? \(d\.message \|\| ''\) : ''/.test(appCode));
   ok('...and closing it puts back the door that ASKED, not the Employee’s by default',
     /function closeCodeView\(restore\) \{[\s\S]{0,900}?setDoor\(_codeDoor === 'customer' \? 'customer' : 'employee', true\);/.test(appCode));
   ok('...and a code arriving all at once always fills from the FIRST box',

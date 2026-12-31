@@ -312,6 +312,19 @@
   text-decoration: underline; text-underline-offset: 2px; white-space: nowrap;
 }
 .field-audio-open[hidden] { display: none !important; }
+.field-audio-delete {
+  border: 1px solid var(--outline-gray-1);
+  border-radius: var(--radius-4);
+  background: var(--surface-base);
+  color: var(--ink-gray-7);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  padding: 5px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.field-audio-delete:hover { border-color: var(--outline-gray-3); color: var(--ink-gray-9); }
 .form-input.is-dictating {
   border-color: #c33 !important;
   box-shadow: 0 0 0 3px rgba(204, 51, 51, 0.14) !important;

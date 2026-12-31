@@ -34,6 +34,7 @@ const { T } = loadApp(`
   inventoryItems, searchInventoryItems, exactInventoryItem,
   applyInventoryItemToCostRow, onCostRateInput,
   buildIqcRowsHTML, iqcZonesList, applyIqcConfig, loadIqcConfig, iqcDeriveResultFromArms,
+  iqcDeriveCountedResult, iqcZoneCountedLabel,
   get iqcZones() { return iqcZones; }, get iqcResultOptions() { return iqcResultOptions; },
   setIqcLocal: v => localStorage.setItem('ipb_iqc_config', v),
 `, { preload: catalogSrc, capture: true });
@@ -76,18 +77,52 @@ r.ok('overall arm result is FAIL if any arm fails, PASS only when all four are c
     const na = T.iqcDeriveResultFromArms({ 1: 'NA', 2: 'NA', 3: 'NA', 4: 'NA' }, 4) === 'NA';
     return ok && fail && partial && na;
   })());
-r.ok('D.2 is split into Drone Antennas, RC Antennas and Antenna Mount as separate rows',
+r.ok('D.2 is split into Drone Antennas, RC Antennas, Antenna Mount and Helical/PPK Antenna',
   (() => {
     const zs = T.iqcZonesList();
     const d2 = zs.find(z => z.id === 'D2');
     const rc = zs.find(z => z.id === 'D2b');
     const mount = zs.find(z => z.id === 'D2c');
+    const ppk = zs.find(z => z.id === 'D2d');
     return d2 && d2.name === 'Drone Antennas' && d2.code === 'D.2.' &&
       rc && rc.name === 'RC Antennas' && rc.code === 'D.3.' &&
       mount && mount.name === 'Antenna Mount' && mount.code === 'D.4.' &&
-      zs.find(z => z.id === 'D3').code === 'D.5.' &&
-      zs.find(z => z.id === 'D4').code === 'D.6.';
+      ppk && ppk.name === 'Helical/PPK Antenna' && ppk.code === 'D.5.' &&
+      zs.find(z => z.id === 'D3').code === 'D.6.' &&
+      zs.find(z => z.id === 'D4').code === 'D.7.' &&
+      zs.find(z => z.id === 'D5a').code === 'D.8.' &&
+      zs.find(z => z.id === 'D5b').code === 'D.9.' &&
+      zs.find(z => z.id === 'D5b').name === 'Payload';
   })(), T.iqcZonesList().filter(z => /^D/.test(z.id || '')).map(z => [z.id, z.code, z.name]));
+r.ok('D.5 ODS asks how many ODS are on the drone and hosts dynamic per-ODS items',
+  (() => {
+    const z = T.iqcZonesList().find(x => x.id === 'D5a');
+    const h = T.buildIqcRowsHTML();
+    const row = h.match(/<div class="iqc-row iqc-row-counted" data-id="D5a"[\s\S]*?<\/div>\s*<\/div>/);
+    return z && T.iqcZoneCountedLabel(z) === 'ODS' && !!row &&
+      /iqc-count-select/.test(row[0]) &&
+      /How many ODS are on this drone\?/.test(row[0]) &&
+      /onIqcCountChange\(this\)/.test(row[0]) &&
+      /<option value="0">0<\/option>/.test(row[0]) &&
+      /<option value="8">8<\/option>/.test(row[0]) &&
+      /iqc-count-items/.test(row[0]) &&
+      /iqc-count-summary/.test(row[0]);
+  })(), T.buildIqcRowsHTML().match(/<div class="iqc-row iqc-row-counted"[\s\S]{0,900}/));
+r.ok('per-ODS overall result reflects every selected ODS item, with 0 ODS treated as NA',
+  (() => {
+    const passTwo = T.iqcDeriveCountedResult(2, { 1: { result: 'PASS' }, 2: { result: 'PASS' } }) === 'PASS';
+    const failOne = T.iqcDeriveCountedResult(2, { 1: { result: 'PASS' }, 2: { result: 'FAIL' } }) === 'FAIL';
+    const partial = T.iqcDeriveCountedResult(2, { 1: { result: 'PASS' }, 2: { result: '' } }) === '';
+    const none = T.iqcDeriveCountedResult(0, {}) === 'NA';
+    const allNa = T.iqcDeriveCountedResult(2, { 1: { result: 'NA' }, 2: { result: 'NA' } }) === 'NA';
+    return passTwo && failOne && partial && none && allNa;
+  })());
+r.ok('ODS count/items are collected, restored, re-rendered and validated per item',
+  /cell\.count = countInfo\.count;/.test(appJs) &&
+  /renderIqcCountItems\(row, \{ items: cell\.countItems \|\| \{\} \}\);/.test(appJs) &&
+  /cell\.count = countInfo\.count;[\s\S]{0,160}cell\.items = countInfo\.count > 0 \? countInfo\.items : \{\};/.test(appJs) &&
+  /renderIqcCountItems\(row, \{ items: \(cell\.items && typeof cell\.items === 'object'\) \? cell\.items : \{\} \}\);/.test(appJs) &&
+  /for \(let i = 1; i <= n; i\+\+\) \{[\s\S]{0,140}each selected ODS|for \(let i = 1; i <= n; i\+\+\) \{/.test(appJs));
 r.ok('the checklist area tells the inspector to attach photos with the camera option below',
   /iqc-photo-hint/.test(T.buildField({ id: 'c_iqcTable', label: 'Visual inspection checklist', type: 'iqcTable' }, 'IR1', 'sec-c')) &&
   /Capture photo/.test(T.buildField({ id: 'c_iqcTable', label: 'Visual inspection checklist', type: 'iqcTable' }, 'IR1', 'sec-c')) &&
@@ -119,7 +154,7 @@ r.ok('IQC save/load and validation carry the per-arm map and require every arm',
   /cell\.arms\s*=\s*armInfo\.arms/.test(appJs) &&
   /armEls\.forEach\(el => \{\s*if \(el\.dataset\.arm\) el\.value = arms\[el\.dataset\.arm\] \|\| '';/.test(appJs) &&
   /for \(let i = 1; i <= armCount; i\+\+\) \{\s*if \(!String\(arms\[String\(i\)\] \|\| ''\)\.trim\(\)\) return true;/.test(appJs) &&
-  /Every IQC zone needs PASS, FAIL or NA \(and each arm of A\.1 needs its own result\)/.test(appJs));
+  /Every IQC zone needs PASS, FAIL or NA \(each arm of A\.1 and each selected ODS item needs its own result\)/.test(appJs));
 r.ok('an older saved IQC config migrates D.2 Antennas and gains the new rows once',
   (() => {
     T.applyIqcConfig({ zones: [
@@ -133,17 +168,55 @@ r.ok('an older saved IQC config migrates D.2 Antennas and gains the new rows onc
       { id: 'D5a', code: 'D.5.', name: 'ODS', checks: 'Damage, Scratch' },
       { id: 'D5b', code: 'D.5.', name: 'Sensor/Payload', checks: 'Damage, Scratch' },
       { id: 'D5I', code: 'D.5.I', name: '', editable: true },
+      { id: 'E', code: 'E', name: 'Accessories', header: true },
+      { id: 'E4', code: 'E.4', name: '', editable: true },
+      { id: 'E5', code: 'E.5.', name: '', editable: true },
     ] });
     const zs = T.iqcZones;
     const ids = zs.map(z => z.id);
     return ids.filter(x => x === 'D2b').length === 1 && ids.filter(x => x === 'D2c').length === 1 &&
+      ids.filter(x => x === 'D2d').length === 1 && ids.filter(x => x === 'E5').length === 0 &&
       zs.find(z => z.id === 'D2').name === 'Drone Antennas' &&
       zs.find(z => z.id === 'D2b').name === 'RC Antennas' &&
       zs.find(z => z.id === 'D2c').name === 'Antenna Mount' &&
-      zs.find(z => z.id === 'D3').code === 'D.5.' &&
-      zs.find(z => z.id === 'D5b').code === 'D.8.' &&
+      zs.find(z => z.id === 'D2d').name === 'Helical/PPK Antenna' &&
+      zs.find(z => z.id === 'D3').code === 'D.6.' &&
+      zs.find(z => z.id === 'D5b').code === 'D.9.' &&
+      zs.find(z => z.id === 'D5b').name === 'Payload' &&
+      zs.find(z => z.id === 'D5a').counted === 'ODS' &&
+      zs.find(z => z.id === 'E4').photoRequired === true &&
       zs.find(z => z.id === 'A1').arms === 4;
   })(), { zones: T.iqcZones });
+r.ok('E keeps one blank row (E.4) with a mandatory camera/photo control and an Add item button',
+  (() => {
+    const zs = T.iqcZonesList();
+    const eEditable = zs.filter(z => /^E\d+$/.test(z.id) && z.editable);
+    const h = T.buildIqcRowsHTML();
+    const row = h.match(/<div class="iqc-row iqc-row-custom" data-id="E4"[\s\S]*?<\/div>\s*<\/div>/);
+    return eEditable.length === 1 && eEditable[0].id === 'E4' &&
+      eEditable[0].photoRequired === true && !!row &&
+      /iqc-row-photo-panel/.test(row[0]) &&
+      /captureEvidenceImage\('c_iqcTable_photo_E4'\)/.test(row[0]) &&
+      /capture="environment"/.test(row[0]) &&
+      /Photo is mandatory/.test(row[0]) &&
+      /Checks to perform \(optional\)/.test(row[0]) &&
+      /iqc-add-row-btn/.test(h) && /onclick="addIqcCustomRow\(this\)"/.test(h) &&
+      /\+ Add another item/.test(h);
+  })(), { editableE: T.iqcZonesList().filter(z => /^E\d+$/.test(z.id) && z.editable) });
+r.ok('E custom rows validate photo + name + result, while checks and remarks stay optional',
+  /A photo is mandatory for each custom accessory item - use the Capture photo button on:/.test(appJs) &&
+  /Custom accessory rows need an item name and PASS, FAIL or NA result \(checks and remarks are optional\):/.test(appJs) &&
+  !/checks.*mandatory/i.test(appJs.match(/Custom accessory rows need[\s\S]{0,200}/)[0] || '') &&
+  /function addIqcCustomRow\(btn\)/.test(appJs) &&
+  /function removeIqcCustomRow\(btn\)/.test(appJs) &&
+  /function ensureIqcCustomRow\(wrapper, zoneId\)/.test(appJs));
+r.ok('custom accessory photos ride the IQC cell, upload, offline storage and link refresh',
+  /const photoKey = iqcRowPhotoKey\(zoneId\);/.test(appJs) &&
+  /fileFields\.push\(\{ id: photoKey, files: pendingPhotos \}\)/.test(appJs) &&
+  /\/\^c_iqcTable_photo_\/\.test\(fid\)/.test(appJs) &&
+  /const iqcPhotoFields = sectionId === 'sec-c'/.test(appJs) &&
+  /cell\.photos/.test(appJs) &&
+  /savedEvidenceEntries\(sectionId, photoKey, cell\.photos, isDraft\)/.test(appJs));
 
 // ── 2. Inventory catalog wiring and data ────────────────────────────────────
 r.head('Inventory catalog is wired, precached and sane');

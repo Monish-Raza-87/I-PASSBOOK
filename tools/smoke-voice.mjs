@@ -55,9 +55,25 @@ ok('dictation follows the app language', /_dictationLang/.test(app) && /'hi-IN'/
 ok('dictation is unmistakable while it runs', /dictation-indicator/.test(app) && /id="dictation-indicator"/.test(index) && /\.dictation-indicator/.test(components));
 ok('the dictation keeps a voice note with the field', /audioNotes/.test(app) && /_audio_links/.test(app) && /field-audio/.test(app));
 ok('the voice note is uploaded through the section save', /field\.id \+ '_audio'/.test(app) && /fileFields\.push/.test(app));
-ok('on-device recognition is preferred', /processLocally/.test(app) && /SR\.available/.test(app) && /SR\.install/.test(app));
+ok('on-device recognition is preferred when already available, without blocking on a pack install',
+  /processLocally/.test(app) && /SR\.available/.test(app) &&
+  /status === 'available'\) local = true/.test(app) &&
+  /Promise\.race\(/.test(app) && !/await SR\.install\(/.test(app));
 ok('the browser service remains the fallback', /rec\.processLocally = local/.test(app) && /rec\.start\(\)/.test(app));
 ok('a missing recogniser is explained, not a dead button', /Voice input is not available in this browser/.test(app));
+ok('audio recording starts only after speech recognition starts',
+  /rec\.onstart = \(\) => \{[\s\S]{0,650}startRecording\(\);/.test(app) &&
+  !/showDictationIndicator\(\);\s*\n\s*startFieldAudio\(id, sectionId\)\.then/.test(app) &&
+  /const startRecording = \(\) => \{/.test(app));
+ok('a voice note has a Delete audio control',
+  /field-audio-delete/.test(app) && /deleteAudioNote\('/.test(app) &&
+  /function deleteAudioNote\(fieldId, sectionId\)/.test(app) &&
+  /\.field-audio-delete/.test(components));
+ok('deleting audio clears the saved _audio_links on the next save and survives drafts',
+  /audioNotes\[fieldId\] = \{ deleted: true \}/.test(app) &&
+  /const deleted = !!\(note && note\.deleted\)/.test(app) &&
+  /fieldValues\[field\.id \+ '_audio_links'\] = ''/.test(app) &&
+  /if \(!rawLink\)/.test(app) && /note\.deleted/.test(app));
 
 head('no paid AI, no key, no token budget');
 const banned = [

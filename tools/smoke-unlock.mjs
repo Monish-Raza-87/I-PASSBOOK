@@ -146,6 +146,23 @@ function drive(record, counters, fetchImpl, extraGlobals) {
 }
 const errorText = byId => ((byId.get('auth-error') || {}).textContent || '').trim();
 
+r.head('a cold app start asks quick unlock instead of resuming the stored session');
+r.ok('routeBoot gates a stored session behind quick unlock',
+  /if \(stored && storedSession\) \{[\s\S]{0,1200}if \(quickUnlockReadyFor\(stored\.email\)\) \{\s*showAuth\(\);\s*return;\s*\}/.test(appJs) &&
+  /function quickUnlockReadyFor\(email\)/.test(appJs));
+{
+  const U = loadApp('quickUnlockReadyFor, saveUnlock, clearUnlock', { splitStorage: true });
+  U.clearUnlock();
+  r.ok('no unlock record means no quick-unlock gate', U.quickUnlockReadyFor('a@b.com') === '');
+  U.saveUnlock({ email: 'a@b.com', deviceToken: 'tok', mode: 'fingerprint', credentialId: 'cred' });
+  r.ok('a fingerprint record gates the matching account only',
+    U.quickUnlockReadyFor('a@b.com') === 'unlock' &&
+    U.quickUnlockReadyFor('other@b.com') === '');
+  U.saveUnlock({ email: 'a@b.com', deviceToken: 'tok', mode: 'pattern', patternHash: 'hash' });
+  r.ok('a pattern-only record gates with the pattern door',
+    U.quickUnlockReadyFor('a@b.com') === 'pattern');
+}
+
 const FP_ONLY = { email: 'monish.raza@indrones.com', mode: 'fingerprint',
                   deviceToken: 'a'.repeat(32), credentialId: 'ZmFrZQ' };
 

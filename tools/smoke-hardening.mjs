@@ -39,7 +39,8 @@ r.ok('renderer opens only a safeUrl and hides the link otherwise',
   /const safeLink = safeUrl\(note\.link\);\s*if \(safeLink\) \{ open\.href = safeLink; open\.hidden = false; \}\s*else \{ open\.setAttribute\('href', '#'\); open\.hidden = true; \}/.test(app));
 r.ok('audio source URL helper and stored-link loaders pass through safeUrl',
   /function _audioDirectUrl\(link\) \{\s*const safe = safeUrl\(link\);/.test(app) &&
-  /const link = safeUrl\(String\(value \|\| ''\)\.split\(','\)\[0\]\.trim\(\)\);/.test(app) &&
+  /const rawLink = String\(value \|\| ''\)\.split\(','\)\[0\]\.trim\(\);/.test(app) &&
+  /const link = safeUrl\(rawLink\);/.test(app) &&
   /const link = safeUrl\(String\(secFields\[f\.id \+ '_audio_links'\] \|\| ''\)\.split\(','\)\[0\]\.trim\(\)\);/.test(app));
 r.ok('backend drops non-http(s) *_audio_links on save',
   /function sanitizeAudioLinksIn\(fields\)[\s\S]*?filter\(function \(x\) \{ return \/\^https\?:\\\/\\\/\/i\.test\(x\); \}\);[\s\S]*?delete fields\[k\];/.test(backend) &&

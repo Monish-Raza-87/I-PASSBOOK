@@ -1896,4 +1896,5 @@ body.has-dock #toast.show { transform: translateX(-50%) translateY(0); }
 .auth-google-slot { display: flex; justify-content: center; width: 100%; min-height: 44px; }
 .auth-google-slot > div { display: flex; justify-content: center; width: 100%; }
 .auth-google-chooser { align-self: center; margin-top: 2px; font-size: var(--text-xs); }
+.auth-google-loading { align-self: center; font-size: var(--text-xs); color: var(--ink-gray-5); }
 

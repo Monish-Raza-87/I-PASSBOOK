@@ -2111,7 +2111,7 @@ r.ok('...and the picked account\'s credential is posted to the new action',
   /postAuth\('googleIdExchange'/.test(appCode));
 r.ok('...while the old domain-scoped button stays as the unconfigured fallback',
   /function submitGoogleSignIn/.test(appCode) &&
-  /entry && !gisOn && !!CONFIG\.SSO_URL/.test(appCode));
+  /entry && !gisOn && chooserOn/.test(appCode));
 r.ok('...and the exchange is an auth call, so no session token is attached to it',
   /googleExchange\|googleIdExchange\|deviceUnlock/.test(appCode));
 r.ok('...and the slot is styled where the custom button used to sit',

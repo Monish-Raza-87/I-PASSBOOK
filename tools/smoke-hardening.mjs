@@ -109,12 +109,18 @@ r.ok('a failed Google sign-in opens the sign-in card and shows the real reason',
   /document\.body\.classList\.add\('login-open'\)/.test(app.match(/function showAuthErrorCard[\s\S]*?\n\}/)[0]) &&
   /Use Google account chooser instead/.test(indexHtml) &&
   /id="auth-google-chooser"/.test(indexHtml) &&
-  /set\('auth-google-chooser', entry && gisOn && !!CONFIG\.SSO_URL\)/.test(app) &&
+  /set\('auth-google-chooser', entry && gisOn && chooserOn\)/.test(app) &&
   /Trying the Google account chooser instead/.test(app) &&
   /submitGoogleSignIn\(\);[\s\S]{0,60}\}, 500\)/.test(app)) &&
-  // Installed Android PWA routes Option 2 through the account-chooser new-tab handoff.
-  /const installedMobile = isInstalledMobileApp\(\);/.test(app) &&
-  /const gisOn = googleIdConfigured\(\) && !\(installedMobile && !standaloneIOS\);/.test(app);
+  // GIS is the primary Google door on every device; the account chooser is always
+  // a visible fallback, and GIS failure promotes it instead of leaving an empty slot.
+  /const gisOn = googleIdConfigured\(\);/.test(app) &&
+  /function showGoogleChooserFallback\(message\)/.test(app) &&
+  /showGoogleChooserFallback\('Google button could not load/.test(app) &&
+  /Continue with Google account chooser/.test(app) &&
+  /opened = window\.open\(googleStartUrl\(\), '_blank'\)/.test(app) &&
+  /if \(opened\)/.test(app) &&
+  /location\.href = googleStartUrl\(\);/.test(app);
 r.ok('Google ID tokens are consumed once so a captured token cannot be replayed',
   /function consumeGoogleIdToken\(idToken, expSec\)/.test(backend) &&
   /if \(!consumeGoogleIdToken\(params\.idToken, v\.exp\)\)/.test(backend) &&

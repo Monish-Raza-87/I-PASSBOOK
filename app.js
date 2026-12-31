@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v235';
+const APP_VERSION = 'v236';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -2763,36 +2763,73 @@ function loadGis() {
   return _gisLoading;
 }
 
+// If GIS cannot load or render (blocked script, unsupported browser, transient
+// network), promote the account-chooser button to the visible primary Google action
+// instead of leaving an empty slot. Every device therefore always has a Google path.
+function showGoogleChooserFallback(message) {
+  const btn = document.getElementById('auth-google-btn');
+  const slot = document.getElementById('auth-google-slot');
+  const chooser = document.getElementById('auth-google-chooser');
+  if (slot) {
+    slot.style.display = 'none';
+    slot.dataset.rendered = '';
+  }
+  if (chooser) chooser.style.display = 'none';
+  if (btn && CONFIG && CONFIG.SSO_URL) {
+    btn.textContent = 'Continue with Google account chooser';
+    btn.style.display = '';
+    btn.disabled = false;
+  }
+  if (message) setAuthError(message);
+}
+
 function renderGoogleIdButton() {
   if (!googleIdConfigured()) return;
   const slot = document.getElementById('auth-google-slot');
   if (!slot || slot.dataset.rendered === '1') return;
+  if (!slot.innerHTML) {
+    slot.innerHTML = '<span class="auth-google-loading">Loading Google sign-in...</span>';
+  }
   loadGis().then(ok => {
     if (!ok || !(window.google && window.google.accounts && window.google.accounts.id)) {
-      setAuthError('Google sign-in could not load. Check your connection and try again.');
+      _gisLoading = null;
+      if (CONFIG.SSO_URL) {
+        showGoogleChooserFallback('Google button could not load - use the Google account chooser below.');
+      } else {
+        setAuthError('Google sign-in could not load. Check your connection and try again.');
+      }
       return;
     }
-    const width = Math.min(400, Math.max(220, Math.round(slot.getBoundingClientRect().width) || 320));
-    google.accounts.id.initialize({
-      client_id: CONFIG.GOOGLE_CLIENT_ID,
-      callback: handleGoogleCredential,
-      auto_select: false,
-      cancel_on_tap_outside: true,
-      ux_mode: 'popup',
-    });
-    slot.innerHTML = '';
-    google.accounts.id.renderButton(slot, {
-      type: 'standard',
-      // The sign-in card is dark glass on every theme, so Google's own white outline
-      // pill would be the one surface on the page lit from nowhere. `filled_black` is
-      // Google's dark treatment and keeps its mark and wording untouched.
-      theme: 'filled_black',
-      size: 'large',
-      text: 'continue_with',
-      shape: 'rectangular',
-      width: width,
-    });
-    slot.dataset.rendered = '1';
+    try {
+      const width = Math.min(400, Math.max(220, Math.round(slot.getBoundingClientRect().width) || 320));
+      google.accounts.id.initialize({
+        client_id: CONFIG.GOOGLE_CLIENT_ID,
+        callback: handleGoogleCredential,
+        auto_select: false,
+        cancel_on_tap_outside: true,
+        ux_mode: 'popup',
+      });
+      slot.innerHTML = '';
+      google.accounts.id.renderButton(slot, {
+        type: 'standard',
+        // The sign-in card is dark glass on every theme, so Google's own white outline
+        // pill would be the one surface on the page lit from nowhere. `filled_black` is
+        // Google's dark treatment and keeps its mark and wording untouched.
+        theme: 'filled_black',
+        size: 'large',
+        text: 'continue_with',
+        shape: 'rectangular',
+        width: width,
+      });
+      slot.dataset.rendered = '1';
+    } catch (e) {
+      _gisLoading = null;
+      if (CONFIG.SSO_URL) {
+        showGoogleChooserFallback('Google button could not render - use the Google account chooser below.');
+      } else {
+        setAuthError('Google sign-in could not start. Check your connection and try again.');
+      }
+    }
   });
 }
 
@@ -2885,12 +2922,17 @@ function submitGoogleSignIn() {
       setAuthError('On iPhone, Google sign-in cannot return into the installed app. Sign in with your email and the code we send, or open I-PASSBOOK in Safari to use Google.');
       return Promise.resolve();
     }
-    try { window.open(googleStartUrl(), '_blank', 'noopener'); }
-    catch (e) { location.href = googleStartUrl(); return Promise.resolve(); }
-    if (btn) btn.disabled = false;
-    if (hint) hint.style.display = '';
-    if (hint) hint.textContent = 'Continue at Google in the new tab, then come back to the app.';
-    return Promise.resolve();
+    // Android installed app: try a new tab first (Chrome shares storage with the
+    // app); if the browser blocks the window, fall back to same-tab navigation
+    // instead of silently doing nothing.
+    let opened = null;
+    try { opened = window.open(googleStartUrl(), '_blank'); } catch (e) { opened = null; }
+    if (opened) {
+      try { opened.opener = null; } catch (e) { /* cross-origin handles may refuse */ }
+      if (btn) btn.disabled = false;
+      if (hint) { hint.style.display = ''; hint.textContent = 'Continue at Google in the new tab, then come back to the app.'; }
+      return Promise.resolve();
+    }
   }
 
   location.href = googleStartUrl();
@@ -3866,17 +3908,17 @@ function setAuthMode(mode) {
   // The email field feeds the entry screen. Only the pattern canvas has none: that
   // screen knows the email from the device's own record.
   set('auth-email', mode !== 'pattern');
-  // An installed Android PWA must use the domain-scoped Google door because its
-  // existing new-tab handoff adopts the shared Chrome session back into the app.
-  // Google Identity Services popups can close silently in a standalone web app.
-  const installedMobile = isInstalledMobileApp();
-  const standaloneIOS = installedMobile && window.navigator.standalone === true;
-  const gisOn = googleIdConfigured() && !(installedMobile && !standaloneIOS);
-  const googleOn = gisOn || !!CONFIG.SSO_URL;
+  // GIS is the primary Google door on every device (browser and installed PWA):
+  // Google's own button opens the real account picker and returns an ID token to
+  // this same page. The legacy account-chooser stays as a visible fallback button
+  // and takes over automatically if GIS cannot load.
+  const gisOn = googleIdConfigured();
+  const chooserOn = !!CONFIG.SSO_URL;
+  const googleOn = gisOn || chooserOn;
   set('auth-google-option', entry && googleOn);
-  set('auth-google-btn', entry && !gisOn && !!CONFIG.SSO_URL);
+  set('auth-google-btn', entry && !gisOn && chooserOn);
   set('auth-google-slot', entry && gisOn);
-  set('auth-google-chooser', entry && gisOn && !!CONFIG.SSO_URL);
+  set('auth-google-chooser', entry && gisOn && chooserOn);
   if (entry && gisOn) renderGoogleIdButton();
   const hint = document.getElementById('auth-hint-text');
   if (hint) { hint.textContent = ''; hint.style.display = 'none'; }

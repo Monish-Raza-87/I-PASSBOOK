@@ -450,44 +450,37 @@ order are deliberately different things.
 | `b_inwardDate` | Inward Date | date | |
 | `b_inwardBy` | Inward By (Name) | text | Person who performed the inward |
 | `b_stNo` | Stock Transfer (ST) No. | text | Assigned by Inventory |
-| `b_inwardTable` | Particulars Received | inwardTable | 11-row table: Particular, Model/Value (dropdown or free text), Qty |
+| `b_inwardTable` | Particulars Received | inwardTable | Inventory-driven rows: Particulars (item name) + Item ID + Qty + Remark |
 | `b_inwardPhotos` | Inward Photos (Image or PDF) | imageEvidence | 📷 Capture photo / + Add image / PDF |
 | `b_remarks` | Remarks | textarea | |
 
 ### Particulars table (`b_inwardTable`)
-Saved as an object keyed by particular name: `{ "Air Vehicle": { model, qty, remark }, ... }`.
-Each row has Model/Value, Qty, and a per-row Remark (an overall `b_remarks`
-textarea is also at the bottom). 11 particulars from the IDS master Inward Checklist:
+The particulars selector is driven by the bundled Inventory item master
+(`inventory-catalog.js`, generated from the Inventory "Product Price and Inventory
+Report" - 2,410 SKUs, offline-safe because it is precached). Each row shows the
+Inventory item **Name** and **Item ID** side by side, followed by **Qty** and
+**Remark**, in a clean aligned table. Typing in either the Particulars or Item ID
+box suggests matching Inventory SKUs; choosing one fills both boxes. A custom item
+with no Inventory match can still be typed manually. Rows are added with
+**+ Add Row** and removed with the row's remove button.
 
-| # | Particular | Input | Option group |
-|---|---|---|---|
-| 1 | Air Vehicle | dropdown | `airframe` |
-| 2 | Battery | dropdown | `battery` |
-| 3 | Charger | dropdown | `charger` |
-| 4 | Radio Controller | dropdown | `rc` |
-| 5 | Payload | dropdown | `payload` |
-| 6 | Propeller | dropdown | `airframe` |
-| 7 | Base | dropdown | `base` |
-| 8 | Bag With Foam | dropdown | `airframe` |
-| 9 | Tripod/Bipod | free text | — |
-| 10 | Center Pole | free text | — |
-| 11 | Toolkit-Box And Accessories | free text | — |
-
-### Dropdown option groups (admin-customizable)
-Defaults defined in `INWARD_OPTIONS_DEFAULTS` (`app.js`); admins
-(`ADMIN_EMAILS` — currently just `monish.raza@indrones.com`) edit them via the
-**⚙ Manage Dropdown Options** button shown on the inward table. Overrides persist
-to GAS under irNumber `__CONFIG__` / sectionId `inward-options` (shared) and to
-`localStorage` (per-device fallback). `loadInwardOptions()` runs at app start.
-
-| Group | Used by | Default options |
+| Column (displayed) | Stored key | Behaviour |
 |---|---|---|
-| `airframe` | Air Vehicle, Propeller, Bag With Foam | Sigma 25 Geo (S25G), Sigma 25 Pro (S25P), Sigma 75 (S75), Sigma 100 (S100), Fujin, Fighter, Talon, Striver, DID NOT COME |
-| `battery` | Battery | 4S3P, 6S3P, 6S2P, 4S4P, LiPo 22000 mAh, LiPo 16000 mAh, 6S4P, DID NOT COME |
-| `charger` | Charger | D2, Ultra Power, Hota, Sky RC, ISDT K2, DID NOT COME |
-| `rc` | Radio Controller | Skydroid T12, Siyi MK15, Siyi MK32, DID NOT COME |
-| `payload` | Payload | ADTI 24 mp, View Pro A609, Siyi A8 Mini, Share 5 Angle, Sony A6000, DID NOT COME |
-| `base` | Base | Emlid RS2, Spectra SP85, Spectra SP60, DID NOT COME |
+| `#` | - | Read-only serial number (auto, re-numbered on row delete) |
+| Particulars | `itemName` | Type-ahead / free text - Inventory item name or custom description |
+| Item ID | `itemId` | Type-ahead / free text - Inventory SKU (auto-filled with the name on pick) |
+| Qty | `qty` | Number (>=0) |
+| Remark | `remark` | Free text |
+| remove | - | Remove row |
+
+**Saved value** is an array `[{ itemId, itemName, qty, remark }, ...]`; blank rows
+are dropped on save. Legacy records stored as an object keyed by particular name
+(`{ "Air Vehicle": { model, qty, remark }, ... }`) still load and export: the old
+key becomes the Particulars name and the old Model/Value answer is kept as
+`model` until the row is edited. On a phone each row restacks into labelled fields
+(Particulars, Item ID, Qty, Remark, Remove row) so the table stays readable without
+horizontal scrolling. The PDF/CSV export uses the displayed names -
+`EXPORT_TABLES.inwardTable` (`Particulars | Item ID | Qty | Remark`).
 
 ### A note on digital signatures
 Every section used to carry `esignature` fields (`b_signInward`, `b_signInventory`,

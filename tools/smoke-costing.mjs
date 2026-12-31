@@ -30,8 +30,9 @@ vm.runInContext(catalogSrc, cctx, { filename: 'inventory-catalog.js' });
 const CATALOG = cctx.INVENTORY_CATALOG;
 
 const { T } = loadApp(`
-  buildField, buildCostRow, SECTIONS, EXPORT_TABLES, sectionPdfModel,
+  buildField, buildCostRow, buildInwardRowHTML, SECTIONS, EXPORT_TABLES, sectionPdfModel,
   inventoryItems, searchInventoryItems, exactInventoryItem,
+  normalizeInwardRows, inwardRowKey, applyInventoryItemToInwardRow,
   applyInventoryItemToCostRow, onCostRateInput,
   buildIqcRowsHTML, iqcZonesList, applyIqcConfig, loadIqcConfig, iqcDeriveResultFromArms,
   iqcDeriveCountedResult, iqcZoneCountedLabel,
@@ -373,6 +374,75 @@ r.ok('saved row data now stores itemId/itemName while exports keep old particula
   })());
 
 // ── 5. Section footer: status + four action buttons ─────────────────────────
+r.head('Section A inward particulars use the Inventory item master, with Item ID and Qty/Remark columns');
+r.ok('inward table header lists Particulars, Item ID, Qty, Remark in order and drops the old Model column',
+  (() => {
+    const h = T.buildField({ id: 'b_inwardTable', type: 'inwardTable' }, 'IR1', 'sec-b');
+    const names = ['Particulars', 'Item ID', 'Qty', 'Remark'];
+    const at = names.map(n => h.indexOf('>' + n + '<'));
+    return at.every(i => i > 0) && at.every((v, i) => i === 0 || v > at[i - 1]) &&
+      !/Model \/ Value/.test(h) && !/inward-model/.test(h) &&
+      !/Manage Dropdown Options/.test(h) &&
+      (h.match(/class="inward-row"/g) || []).length === 1 &&
+      /\+ Add Row/.test(h) && /onclick="addInwardRow\(this\)"/.test(h) &&
+      /Inventory suggestions/.test(h);
+  })(), T.buildField({ id: 'b_inwardTable', type: 'inwardTable' }, 'IR1', 'sec-b').slice(0, 1200));
+r.ok('an inward row has searchable Particulars and Item ID inputs, Qty, Remark and remove',
+  (() => {
+    const h = T.buildInwardRowHTML(3);
+    return h.includes('inward-item-name') && h.includes('inward-item-id') &&
+      /class="form-input inward-item-name"/.test(h) &&
+      /class="form-input inward-item-id"/.test(h) &&
+      /class="form-input inward-qty"/.test(h) &&
+      /class="form-input inward-remark"/.test(h) &&
+      /oninput="onInwardItemInput\(this\)"/.test(h) &&
+      /onclick="removeInwardRow\(this\)"/.test(h) &&
+      /value="3"/.test(h);
+  })(), T.buildInwardRowHTML(3).slice(0, 1100));
+r.ok('picking an Inventory item fills both Item Name and Item ID and clears the legacy model',
+  (() => {
+    const row = fakeInwardRow();
+    row.dataset.legacyModel = 'Old Model';
+    T.applyInventoryItemToInwardRow(row, T.exactInventoryItem('VT-001'));
+    return row.fields['.inward-item-name'].value === 'Vector 001' &&
+      row.fields['.inward-item-id'].value === 'VT-001' &&
+      row.dataset.legacyModel === '' &&
+      row.removedLegacy === true;
+  })());
+r.ok('normalizeInwardRows reads the new array and migrates the legacy keyed object without loss',
+  (() => {
+    const modern = T.normalizeInwardRows([
+      { itemId: 'VT-001', itemName: 'Vector 001', qty: '2', remark: 'ok' },
+      { itemId: '', itemName: '', qty: '', remark: '' },
+    ]);
+    const legacy = T.normalizeInwardRows({
+      'Air Vehicle': { model: 'Sigma 25 Geo (S25G)', qty: '1', remark: 'arrived' },
+    });
+    return modern.length === 1 && modern[0].itemId === 'VT-001' &&
+      modern[0].itemName === 'Vector 001' && modern[0].qty === '2' &&
+      legacy.length === 1 && legacy[0].itemName === 'Air Vehicle' &&
+      legacy[0].model === 'Sigma 25 Geo (S25G)' && legacy[0].qty === '1' &&
+      legacy[0].remark === 'arrived' &&
+      T.normalizeInwardRows(null).length === 0 &&
+      T.normalizeInwardRows('nonsense').length === 0;
+  })());
+r.ok('a legacy inward row still renders its old Particular and Model answer',
+  (() => {
+    const h = T.buildInwardRowHTML(1, T.normalizeInwardRows({
+      'Air Vehicle': { model: 'Sigma 25 Geo (S25G)', qty: '1', remark: 'arrived' },
+    })[0]);
+    return h.includes('value="Air Vehicle"') &&
+      h.includes('value="1"') && h.includes('value="arrived"') &&
+      h.includes('data-legacy-model="Sigma 25 Geo (S25G)"') &&
+      h.includes('Model: Sigma 25 Geo (S25G)');
+  })());
+r.ok('inward rows are saved as an array and section validation checks entered rows only',
+  /fieldValues\[field\.id\] = rows;/.test(appJs) &&
+  /normalizeInwardRows\(fieldValues\.b_inwardTable \|\| \{\}\)/.test(appJs) &&
+  /Inward rows still need an item selected/.test(appJs) &&
+  /Inward rows need a quantity \(or DID NOT COME\)/.test(appJs) &&
+  /body\.innerHTML = rows\.length/.test(appJs));
+
 r.head('Status + four actions are centred, wrap cleanly, and alternate yellow/black');
 r.ok('every section footer wraps its close row and export row together',
   (() => {
@@ -413,6 +483,22 @@ r.ok('long phone labels can wrap inside their button instead of overflowing',
   /@media \(max-width: 639px\) \{[\s\S]*?\.sec-footer \.btn \{ white-space: normal; \}/.test(viewsCss));
 
 r.finish();
+
+// A minimal inward-row stand-in for applyInventoryItemToInwardRow.
+function fakeInwardRow() {
+  const row = {
+    dataset: {},
+    fields: {},
+    removedLegacy: false,
+    querySelector(sel) { return this.fields[sel] || null; },
+    closest() { return null; },
+  };
+  for (const cls of ['.inward-item-name', '.inward-item-id']) {
+    row.fields[cls] = { value: '' };
+  }
+  row.fields['.inward-legacy-model'] = { remove() { row.removedLegacy = true; } };
+  return row;
+}
 
 // A minimal cost-row stand-in for applyInventoryItemToCostRow / recalcCostRow.
 function fakeCostRow() {

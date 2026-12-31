@@ -164,12 +164,20 @@ r.ok('the photo field produces an images block, keyed for its bytes',
     return !!im && im.items.length === 1 && im.items[0].key === 'b_inwardPhotos#0' &&
            im.items[0].caption === 'Box as received' && im.label === 'Inward photos (image or PDF)';
   })(), bModel.blocks.filter(b => b.kind === 'images'));
-r.ok('the inward table produces a table block with its four columns',
+r.ok('the inward table produces a table block with Particulars, Item ID, Qty and Remark',
   (() => {
     const t = bModel.blocks.find(b => b.kind === 'table');
-    return !!t && t.columns.join('|') === 'Particulars|Model|Qty|Remark' &&
-           t.rows[0].join('|') === 'Flight Controller|Pixhawk 6X|1|ok';
+    return !!t && t.columns.join('|') === 'Particulars|Item ID|Qty|Remark' &&
+           t.rows[0].join('|') === 'Flight Controller (Pixhawk 6X)||1|ok';
   })(), bModel.blocks.filter(b => b.kind === 'table'));
+r.ok('an Inventory-picked inward row exports item name and Item ID side by side',
+  (() => {
+    const t = T.sectionPdfModel('sec-b', { b_inwardTable: [
+      { itemId: 'VT-001', itemName: 'Vector 001', qty: '2', remark: 'received' },
+    ] }, null).blocks.find(b => b.kind === 'table');
+    return !!t && t.columns.join('|') === 'Particulars|Item ID|Qty|Remark' &&
+      t.rows[0].join('|') === 'Vector 001|VT-001|2|received';
+  })(), T.sectionPdfModel('sec-b', { b_inwardTable: [{ itemId: 'VT-001', itemName: 'Vector 001', qty: '2' }] }, null).blocks);
 r.ok('Remarks comes through as a field block',
   (() => {
     const f = bModel.blocks.find(b => b.kind === 'field' && b.label === 'Remarks');

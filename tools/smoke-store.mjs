@@ -3567,6 +3567,29 @@ r.ok('a customer cannot reactivate an account an admin disabled',
   reactivate.status === 'error' && /administrator/i.test(reactivate.message || '') &&
   fresh('users.json')[PTARGET].status === 'disabled', reactivate);
 
+// Employee OTP is Indrones-domain only; the customer portal keeps external emails.
+ctx.withRowLockOrThrow(function () { ctx.writeJsonLocked('codes.json', { entries: [] }); });
+ctx.createUserRow('external.customer@example.test', 'External Customer', ADMIN);
+ctx.setCustomerCompany({ email: 'external.customer@example.test', company: 'External Co' }, ADMIN);
+mails.length = 0;
+const refusedExternal = ctx.doLoginPassword({ email: 'unregistered.person@gmail.com' });
+r.ok('employee OTP refuses a non-Indrones email with the exact message and sends no mail',
+  refusedExternal.status === 'error' &&
+  refusedExternal.message === 'This is not a registered INDRONES email.' &&
+  mails.length === 0, { refusedExternal, mails: mails.length });
+const refusedExternalCode = ctx.doLoginPassword({ email: 'unregistered.person@gmail.com', code: '123456' });
+r.ok('...and stage 2 refuses it the same way',
+  refusedExternalCode.status === 'error' &&
+  refusedExternalCode.message === 'This is not a registered INDRONES email.', refusedExternalCode);
+const portalExternal = ctx.doLoginPassword({ email: 'external.customer@example.test', portal: 'customer' });
+r.ok('customer portal login still mails an OTP to a non-Indrones customer account',
+  portalExternal.status === 'ok' && portalExternal.otpRequired === true && portalExternal.codeSent === true &&
+  mails.length === 1 && mails[0].to === 'external.customer@example.test',
+  { portalExternal, mails: mails.map(m => m.to) });
+const legacyExternal = ctx.doLoginPassword({ email: 'external.customer@example.test' });
+r.ok('a cached customer client without the portal flag still works for an existing customer account',
+  legacyExternal.status === 'ok' && legacyExternal.otpRequired === true, legacyExternal);
+
 // IR numbers keep growing past IR999 instead of wrapping and overwriting.
 r.ok('the next IR number after IR999 is IR1000, never IR000',
   ctx.appNextIRNumber({ IR999: {} }) === 'IR1000' &&

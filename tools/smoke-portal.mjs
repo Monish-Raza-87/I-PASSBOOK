@@ -421,6 +421,9 @@ r.ok('the header wears the chosen Full Cool Dark theme and keeps the silver-yell
   /id="home-context"/.test(portal) &&
   /--bg:\s*#070a0d/.test(portalCss) &&
   /\.home-hero-band\s*\{[\s\S]*?#090d11/.test(portalCss));
+r.ok('both customer portal login calls carry portal=customer, keeping external customer OTP working',
+  (portal.match(/apiPost\('login',\s*\{[^}]*portal:\s*'customer'/g) || []).length === 1 &&
+  /const fields = \{ email: email, device: deviceLabel\(\), portal: 'customer' \};[\s\S]{0,220}apiPost\('login', fields\)/.test(portal));
 r.ok('Support history keeps Refresh on the heading line, and its status line is not justified',
   /\.reports-head\s*\{[^}]*flex-wrap:\s*nowrap/.test(portalCss) &&
   /\.reports-head h2\s*\{[^}]*font-size:\s*clamp\(18px, 5\.4vw, 28px\)/.test(portalCss) &&

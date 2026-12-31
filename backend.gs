@@ -4362,8 +4362,24 @@ function lockoutRemaining(email) {
 var PWLESS_GENERIC_STAGE1 =
   'If this email has an onboarded account, a 6-digit sign-in code is on its way. ' +
   'Otherwise no code will arrive - ask your admin to check that your account is set up.';
+var EMPLOYEE_EMAIL_DOMAIN = String(CONFIG.ALLOWED_DOMAIN || 'indrones.com').toLowerCase();
 
-function passwordlessLogin(email, suppliedCode, device, version, wantResend, persistent) {
+function isIndronesDomainEmail(email) {
+  var k = usersKey(email);
+  var at = k.lastIndexOf('@');
+  return at > 0 && k.slice(at + 1) === EMPLOYEE_EMAIL_DOMAIN;
+}
+
+function passwordlessLogin(email, suppliedCode, device, version, wantResend, persistent, portal) {
+  var emailKey = usersKey(email);
+  var fromCustomerPortal = String(portal || '').trim().toLowerCase() === 'customer';
+  // The employee OTP door is restricted to @indrones.com addresses. The customer
+  // portal sends portal=customer so its external addresses keep working. Older
+  // cached customer pages may omit the flag; an existing customer-scoped account is
+  // still treated as customer traffic until those clients pick up the new build.
+  if (!isIndronesDomainEmail(emailKey) && !fromCustomerPortal && !customerCompany(emailKey)) {
+    return { status: 'error', message: 'This is not a registered INDRONES email.' };
+  }
   var locked = lockoutRemaining(email);
   if (locked) return locked;
 
@@ -4428,7 +4444,7 @@ function doLoginPassword(params) {
   var email    = usersKey(params.email);
   var supplied = (params.code || '').toString().trim();
   if (!email) return { status: 'error', message: 'Enter your email.' };
-  return passwordlessLogin(email, supplied, params.device, params.version, params.resend, params.persistent);
+  return passwordlessLogin(email, supplied, params.device, params.version, params.resend, params.persistent, params.portal);
 }
 
 // ── GOOGLE SIGN-IN — A SECOND DOOR, NEVER A REPLACEMENT ───────────────────────

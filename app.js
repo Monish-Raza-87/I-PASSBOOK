@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v228';
+const APP_VERSION = 'v229';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -688,11 +688,23 @@ function isInstalledMobileApp() {
   } catch (e) { return false; }
 }
 
+const INDRONES_EMPLOYEE_DOMAIN = String((CONFIG && CONFIG.ALLOWED_DOMAIN) || 'indrones.com').toLowerCase();
+function isIndronesEmployeeEmail(email) {
+  const e = String(email || '').trim().toLowerCase();
+  const at = e.lastIndexOf('@');
+  return at > 0 && e.slice(at + 1) === INDRONES_EMPLOYEE_DOMAIN;
+}
+
 function loginBackend(email, code, resend) {
   // Passwordless only: stage 1 (no code) asks for a code and stage 2 (code) redeems
   // it. Only the email is mandatory everywhere. `resend` asks for the LIVE code to
   // be mailed again; it is the one flag that does not issue a second code.
   if (!email) return Promise.resolve({ status: 'error', message: 'Enter your email.' });
+  // The employee OTP door is for Indrones staff only. Never mail a code to an
+  // external address from this door; customers use the separate customer login.
+  if (!isIndronesEmployeeEmail(email)) {
+    return Promise.resolve({ status: 'error', message: 'This is not a registered INDRONES email.' });
+  }
   const fd = new FormData();
   fd.append('action', 'login');
   fd.append('email', email);
@@ -3929,6 +3941,7 @@ function wireAuthForm() {
   const submitLogin = () => {
     const email = emailOf();
     if (!email) { showError('Enter your email.'); return; }
+    if (!isIndronesEmployeeEmail(email)) { showError('This is not a registered INDRONES email.'); return; }
     setBusy(signInBtn, tFloor('auth.sending', 'Sending.'));
     showError('');
     currentUser = currentUser || {};
@@ -4008,7 +4021,7 @@ function wireAuthForm() {
 // route on either door.
 
 function customerAuth(action, fields) {
-  return postAuth(action, Object.assign({ device: deviceLabel(), version: APP_VERSION }, fields));
+  return postAuth(action, Object.assign({ device: deviceLabel(), version: APP_VERSION, portal: 'customer' }, fields));
 }
 // The customer's state is now ONE state. There used to be `_custStage` ('form' |
 // 'code') and a code block inside this panel; the code lives on its own screen now

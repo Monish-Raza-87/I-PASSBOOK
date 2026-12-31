@@ -561,6 +561,18 @@ const invited = JSON.parse(trap.call("JSON.stringify(passwordlessLogin('new@acme
 r.ok('a freshly invited account is NOT treated as a temp-password account',
   invited.status === 'ok' && invited.otpRequired === true && invited.codeSent === true,
   JSON.stringify(invited));
+const externalEmployeeAttempt = JSON.parse(trap.call("JSON.stringify(doLoginPassword({email:'someone@gmail.com'}))"));
+r.ok('employee OTP refuses an external email with the INDRONES-only message and sends no code',
+  externalEmployeeAttempt.status === 'error' &&
+  externalEmployeeAttempt.message === 'This is not a registered INDRONES email.' &&
+  trap.mails.length === 2, { externalEmployeeAttempt, mails: trap.mails.length });
+const portalUnknown = JSON.parse(trap.call("JSON.stringify(doLoginPassword({email:'unknown@example.com', portal:'customer'}))"));
+r.ok('customer portal login keeps its generic stage-1 response for external emails without mailing',
+  portalUnknown.status === 'ok' && portalUnknown.otpRequired === true && portalUnknown.codeSent === false &&
+  trap.mails.length === 2, portalUnknown);
+const portalInvited = JSON.parse(trap.call("JSON.stringify(doLoginPassword({email:'new@acme.example', portal:'customer'}))"));
+r.ok('an existing external customer can still use the portal OTP door with portal=customer',
+  portalInvited.status === 'ok' && portalInvited.otpRequired === true, JSON.stringify(portalInvited));
 r.ok('...and the code door mails the sign-in code directly',
   trap.mails.length === 2 && trap.mails[1].to === 'new@acme.example' &&
   /\b\d{6}\b/.test(trap.mails[1].body),

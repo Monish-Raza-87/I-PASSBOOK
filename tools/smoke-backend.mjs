@@ -668,8 +668,14 @@ r.ok('doLoginPassword never reads or verifies a password',
   !/hashPassword|verifyPassword|tempPasswordExpired|isTempPasswordAccount|mustChangePassword/.test(dlp),
   (dlp.match(/[^\n]*password[^\n]*/i) || [''])[0]);
 r.ok('it ignores any password field and delegates to passwordlessLogin',
-  /passwordlessLogin\(email, supplied, params\.device, params\.version, params\.resend, params\.persistent\)/.test(dlp));
+  /passwordlessLogin\(email, supplied, params\.device, params\.version, params\.resend, params\.persistent, params\.portal\)/.test(dlp));
 r.ok('passwordlessLogin exists', pl.length > 400, pl.length);
+r.ok('employee OTP is restricted to @indrones.com emails; customer portal is exempted by portal=customer',
+  /function isIndronesDomainEmail\(email\)/.test(src) &&
+  /isIndronesDomainEmail\(emailKey\)/.test(pl) &&
+  /fromCustomerPortal/.test(pl) &&
+  /This is not a registered INDRONES email\./.test(pl) &&
+  /params\.portal/.test(dlp));
 r.ok('it checks the disabled status', /disabled/i.test(pl));
 r.ok('stage 1 without a code is its own branch before any verification',
   pl.indexOf('if (!suppliedCode)') > -1 && pl.indexOf('if (!suppliedCode)') < pl.lastIndexOf('loginOtpStep('));
@@ -2614,7 +2620,7 @@ r.ok('device unlock ignores params.persistent and mints a normal session',
   /mintSession\(email,\s*false\)/.test(fnBody('doDeviceUnlock')) &&
   !/params\.persistent/.test(fnBody('doDeviceUnlock')));
 r.ok('passwordlessLogin ignores any client persistent flag and mints a normal session',
-  /function passwordlessLogin\(email, suppliedCode, device, version, wantResend, persistent\)/.test(src) &&
+  /function passwordlessLogin\(email, suppliedCode, device, version, wantResend, persistent, portal\)/.test(src) &&
   /mintSession\(email, false\)/.test(fnBody('passwordlessLogin')) &&
   !/mintSession\(email, persistent\)/.test(fnBody('passwordlessLogin')));
 r.ok('the Google minters ignore any client persistent flag too',

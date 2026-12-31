@@ -186,6 +186,24 @@ r.ok('loginBackend never appends a password field', !/fd\.append\('password'/.te
 r.ok('...and sends the email plus the optional code only',
   /fd\.append\('email'/.test(lb) && /fd\.append\('code'/.test(lb));
 
+let externalLoginCalls = 0;
+const E = loadApp('loginBackend, isIndronesEmployeeEmail, setUser: u => { currentUser = u; }', {
+  fetch: () => { externalLoginCalls++; return Promise.resolve({ text: () => Promise.resolve('{}') }); },
+});
+E.setUser({ email: 'someone@indrones.com' });
+const badEmail = await E.loginBackend('someone@gmail.com');
+r.ok('employee OTP refuses a non-Indrones email with the clear message and makes no backend call',
+  badEmail.status === 'error' && badEmail.message === 'This is not a registered INDRONES email.' &&
+  externalLoginCalls === 0, { badEmail, externalLoginCalls });
+r.ok('the employee domain check accepts @indrones.com only (case-insensitive)',
+  E.isIndronesEmployeeEmail('Satish.Dhanawade@indrones.com') === true &&
+  E.isIndronesEmployeeEmail('satish@gmail.com') === false &&
+  E.isIndronesEmployeeEmail('x@sub.indrones.com') === false);
+r.ok('the staff sign-in screen blocks the same email before starting a request',
+  /if \(!isIndronesEmployeeEmail\(email\)\) \{ showError\('This is not a registered INDRONES email\.'\); return; \}/.test(appJs));
+r.ok('customer login carries the separate portal flag so external customers still work',
+  /function customerAuth\(action, fields\) \{[\s\S]{0,220}portal: 'customer'/.test(appJs));
+
 reply = { status: 'error', message: 'Enter a valid sign-in code.' };
 const refused1 = await L.loginBackend('monish.raza@indrones.com', '000000');
 r.ok('a rejected code still reports the backend message',

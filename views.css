@@ -1083,8 +1083,8 @@
 .inward-table-header,
 .inward-row {
   display: grid;
-  grid-template-columns: 24px 1.3fr 1.5fr 52px 1.1fr;
-  gap: 8px;
+  grid-template-columns: 30px minmax(130px, 1.6fr) minmax(96px, 1fr) 62px minmax(110px, 1.3fr) 28px;
+  gap: 7px;
   align-items: center;
   padding: 6px 9px;
 }
@@ -1098,10 +1098,36 @@
   color: var(--ink-gray-5);
 }
 .inward-row { border-top: 1px solid var(--outline-gray-1); }
-.inward-sn { font-size: var(--text-xs); color: var(--ink-gray-5); text-align: center; font-variant-numeric: tabular-nums; }
-.inward-particular { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--ink-gray-8); }
-.inward-qty { text-align: center; }
-.inward-row .form-input { padding: 0 0.45rem; height: 28px; font-size: var(--text-sm); }
+.inward-cell { display: block; min-width: 0; }
+.inward-cell .form-input { width: 100%; padding: 0 0.45rem; height: 28px; font-size: var(--text-sm); }
+.inward-cell-label { display: none; }
+.inward-name-wrap { display: block; min-width: 0; }
+.inward-table-header .inward-cell { font-size: var(--text-2xs); }
+.inward-row .inward-sn {
+  text-align: center;
+  color: var(--ink-gray-6);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border-color: transparent;
+}
+.inward-table-header .inward-cell-sn { text-align: center; }
+.inward-row .inward-item-id { font-family: var(--font-mono); }
+.inward-row .inward-qty { text-align: center; }
+.inward-legacy-model {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-2xs);
+  line-height: 1.3;
+  color: var(--ink-gray-5);
+}
+.inward-table-wrapper .btn-add-row {
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+.inward-table-wrapper .cost-table-hint { padding: 0 9px 8px; margin: 0; }
 
 /* ── Section B — Visual inspection / IQC (id `sec-c`) ───── */
 .iqc-table-body { display: flex; flex-direction: column; }
@@ -3879,10 +3905,31 @@ details.ins-flag-group > summary.ins-flag-title { cursor: pointer; }
    PHONE ADJUSTMENTS
    ══════════════════════════════════════════════════════════ */
 @media (max-width: 639px) {
-  .inward-table-header,
-  .inward-row { grid-template-columns: 20px 1.2fr 1.3fr 44px 1fr; gap: 5px; padding: 5px 7px; }
-  .inward-row .form-input { font-size: var(--text-xs); }
-  .inward-model-h, .inward-remark-h { font-size: var(--text-2xs); }
+  .inward-table-header { display: none; }
+  .inward-row {
+    grid-template-columns: 1fr;
+    gap: 7px;
+    padding: 10px 9px;
+  }
+  .inward-cell {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .inward-cell-label {
+    display: block;
+    flex: 0 0 6rem;
+    padding-top: 4px;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    color: var(--ink-gray-6);
+    letter-spacing: 0.01em;
+  }
+  .inward-cell > .form-input,
+  .inward-name-wrap { flex: 1 1 auto; min-width: 0; width: auto; }
+  .inward-cell .form-input { width: 100%; }
+  .inward-cell-sn .form-input { text-align: left; }
+  .inward-cell-del { align-items: center; justify-content: space-between; }
 
   /* Section C stacks into cards on a phone: a four-track table cannot fit
      without squeezing the visual-checks text into an unusable column. */

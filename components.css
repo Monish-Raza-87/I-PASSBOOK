@@ -172,6 +172,7 @@
 
 /* Small square destructive controls in the repeating tables. */
 .cost-del,
+.inward-del,
 .iqc-cfg-del,
 .team-dir-del {
   width: 28px;
@@ -190,6 +191,7 @@
   transition: background 0.12s var(--ease), border-color 0.12s var(--ease), color 0.12s var(--ease);
 }
 .cost-del:hover,
+.inward-del:hover,
 .iqc-cfg-del:hover,
 .team-dir-del:hover {
   background: var(--surface-red-2);

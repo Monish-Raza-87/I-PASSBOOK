@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v232';
+const APP_VERSION = 'v233';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -17604,34 +17604,19 @@ function buildField(field, irNumber, sectionId) {
       </div>
     `;
   } else if (field.type === 'inwardTable') {
-    const rows = INWARD_PARTICULARS.map((p, i) => {
-      const opts = p.options ? (inwardOptions[p.options] || []) : null;
-      const modelControl = opts
-        ? `<select class="form-input inward-model" data-particular="${esc(p.name)}"><option value=""></option>${opts.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`
-        : `<input type="text" class="form-input inward-model" data-particular="${esc(p.name)}" placeholder="Enter value" />`;
-      return `
-        <div class="inward-row">
-          <span class="inward-sn">${i + 1}</span>
-          <span class="inward-particular">${esc(p.name)}</span>
-          ${modelControl}
-          <input type="number" min="0" class="form-input inward-qty" data-particular="${esc(p.name)}" placeholder="Qty" />
-          <input type="text" class="form-input inward-remark" data-particular="${esc(p.name)}" placeholder="Remark" />
-        </div>`;
-    }).join('');
-    const adminBtn = isInwardAdmin()
-      ? `<button type="button" class="btn-inward-options" onclick="openInwardOptionsModal()">&#9881; Manage Dropdown Options</button>`
-      : '';
     control = `
       <div class="inward-table-wrapper" id="${id}">
         <div class="inward-table-header">
-          <span class="inward-sn">#</span>
-          <span class="inward-particular">Particulars</span>
-          <span class="inward-model-h">Model / Value</span>
-          <span class="inward-qty">Qty</span>
-          <span class="inward-remark-h">Remark</span>
+          <span class="inward-cell inward-cell-sn">#</span>
+          <span class="inward-cell inward-cell-name">Particulars</span>
+          <span class="inward-cell inward-cell-id">Item ID</span>
+          <span class="inward-cell inward-cell-qty">Qty</span>
+          <span class="inward-cell inward-cell-remark">Remark</span>
+          <span class="inward-cell inward-cell-del"></span>
         </div>
-        <div class="inward-table-body">${rows}</div>
-        ${adminBtn}
+        <div class="inward-table-body">${buildInwardRowHTML(1)}</div>
+        <button type="button" class="btn-add-row" onclick="addInwardRow(this)">+ Add Row</button>
+        <p class="cost-table-hint">Type Item Name or Item ID for Inventory suggestions. Picking a suggestion fills both columns; a custom item can still be typed.</p>
       </div>
     `;
   } else if (field.type === 'iqcTable') {
@@ -18607,25 +18592,9 @@ function applyInwardOptions(saved) {
   if (!saved || !saved.options || typeof saved.options !== 'object') return;
   inwardOptions = Object.assign({}, INWARD_OPTIONS_DEFAULTS, saved.options);
   try { localStorage.setItem('ipb_inward_options', JSON.stringify(saved.options)); } catch {}
-  // Re-render any visible inward table, preserving already-entered values
-  document.querySelectorAll('.inward-table-wrapper').forEach(w => {
-    const tbody = w.querySelector('.inward-table-body');
-    if (!tbody) return;
-    const prior = {};
-    tbody.querySelectorAll('.inward-row').forEach(row => {
-      const m = row.querySelector('.inward-model');
-      const q = row.querySelector('.inward-qty');
-      if (m?.dataset.particular) prior[m.dataset.particular] = { model: m.value, qty: q?.value };
-    });
-    tbody.innerHTML = buildInwardRowsHTML();
-    Object.entries(prior).forEach(([p, cell]) => {
-      if (!cell) return;
-      const m = tbody.querySelector(`.inward-model[data-particular="${p}"]`);
-      const q = tbody.querySelector(`.inward-qty[data-particular="${p}"]`);
-      if (m) m.value = cell.model || '';
-      if (q) q.value = cell.qty || '';
-    });
-  });
+  // The legacy per-category model option lists are retained only for old records
+  // and the retired options modal; the live inward table is driven by the bundled
+  // Inventory item master, so there is nothing in the table to re-render here.
 }
 
 function saveInwardOptions() {
@@ -18637,21 +18606,322 @@ function saveInwardOptions() {
       : 'Saved locally (backend unreachable)'));
 }
 
-function buildInwardRowsHTML() {
-  return INWARD_PARTICULARS.map((p, i) => {
-    const opts = p.options ? (inwardOptions[p.options] || []) : null;
-    const modelControl = opts
-      ? `<select class="form-input inward-model" data-particular="${escHtml(p.name)}"><option value=""></option>${opts.map(o => `<option value="${escHtml(o)}">${escHtml(o)}</option>`).join('')}</select>`
-      : `<input type="text" class="form-input inward-model" data-particular="${escHtml(p.name)}" placeholder="Enter value" />`;
-    return `
-      <div class="inward-row">
-        <span class="inward-sn">${i + 1}</span>
-        <span class="inward-particular">${escHtml(p.name)}</span>
-        ${modelControl}
-        <input type="number" min="0" class="form-input inward-qty" data-particular="${escHtml(p.name)}" placeholder="Qty" />
-        <input type="text" class="form-input inward-remark" data-particular="${escHtml(p.name)}" placeholder="Remark" />
-      </div>`;
-  }).join('');
+// ── Section A inward particulars: Inventory-driven rows ──────────────────────
+// Rows are picked from the bundled Inventory item master (inventory-catalog.js),
+// so both the item Name and Item ID are reflected, followed by Qty and Remark.
+// New records store an array of { itemId, itemName, qty, remark }. Legacy records
+// were an object keyed by particular name ({ "Air Vehicle": { model, qty, remark }});
+// normalizeInwardRows() reads both so no saved inward table is lost.
+function inwardRowFromRaw(raw) {
+  const r = (raw && typeof raw === 'object') ? raw : {};
+  return {
+    itemId: String(r.itemId == null ? '' : r.itemId).trim(),
+    itemName: String((r.itemName != null ? r.itemName : (r.particular != null ? r.particular : '')) || '').trim(),
+    model: String(r.model == null ? '' : r.model).trim(),
+    qty: String(r.qty == null ? '' : r.qty).trim(),
+    remark: String(r.remark == null ? '' : r.remark).trim(),
+  };
+}
+
+function inwardRowHasData(r) {
+  return !!(r && (r.itemId || r.itemName || r.model || r.qty || r.remark));
+}
+
+function normalizeInwardRows(value) {
+  if (Array.isArray(value)) {
+    return value.filter(r => r && typeof r === 'object')
+      .map(inwardRowFromRaw)
+      .filter(inwardRowHasData);
+  }
+  if (value && typeof value === 'object') {
+    return Object.keys(value).map(key => {
+      const cell = (value[key] && typeof value[key] === 'object') ? value[key] : {};
+      const row = inwardRowFromRaw(cell);
+      // Old records used the keyed particular as the row name and stored the
+      // selected Model/Value separately. Keep both, so the old answer still shows
+      // and exports until somebody edits that row.
+      if (!row.itemName) row.itemName = String(key || '').trim();
+      return row;
+    }).filter(inwardRowHasData);
+  }
+  return [];
+}
+
+function inwardRowKey(r) {
+  const id = String((r && r.itemId) || '').trim();
+  if (id) return id;
+  const name = String((r && r.itemName) || '').trim();
+  if (name) return name;
+  return String((r && r.model) || '').trim();
+}
+
+function buildInwardRowHTML(sn, row) {
+  const r = inwardRowFromRaw(row);
+  const legacyModel = r.model
+    ? ` data-legacy-model="${escHtml(r.model)}"`
+    : '';
+  return `
+    <div class="inward-row"${legacyModel}>
+      <label class="inward-cell inward-cell-sn">
+        <span class="inward-cell-label">Row</span>
+        <input type="text" class="form-input inward-sn" value="${escHtml(sn == null ? '' : sn)}" readonly aria-label="Row number" tabindex="-1" />
+      </label>
+      <label class="inward-cell inward-cell-name">
+        <span class="inward-cell-label">Particulars</span>
+        <span class="inward-name-wrap">
+          <input type="text" class="form-input inward-item-name" value="${escHtml(r.itemName)}" placeholder="Search item name" autocomplete="off" spellcheck="false" oninput="onInwardItemInput(this)" onkeydown="onInwardItemKeydown(event, this)" onfocus="onInwardItemFocus(this)" onblur="onInwardItemBlur(this)" />
+          ${r.model ? `<span class="inward-legacy-model">Model: ${escHtml(r.model)}</span>` : ''}
+        </span>
+      </label>
+      <label class="inward-cell inward-cell-id">
+        <span class="inward-cell-label">Item ID</span>
+        <input type="text" class="form-input inward-item-id" value="${escHtml(r.itemId)}" placeholder="Search item ID" autocomplete="off" spellcheck="false" oninput="onInwardItemInput(this)" onkeydown="onInwardItemKeydown(event, this)" onfocus="onInwardItemFocus(this)" onblur="onInwardItemBlur(this)" />
+      </label>
+      <label class="inward-cell inward-cell-qty">
+        <span class="inward-cell-label">Qty</span>
+        <input type="number" min="0" step="any" class="form-input inward-qty" value="${escHtml(r.qty)}" placeholder="Qty" />
+      </label>
+      <label class="inward-cell inward-cell-remark">
+        <span class="inward-cell-label">Remark</span>
+        <input type="text" class="form-input inward-remark" value="${escHtml(r.remark)}" placeholder="Remark" />
+      </label>
+      <div class="inward-cell inward-cell-del">
+        <span class="inward-cell-label">Remove row</span>
+        <button type="button" class="inward-del" onclick="removeInwardRow(this)" title="Remove row" aria-label="Remove this row">&#10005;</button>
+      </div>
+    </div>`;
+}
+
+function notifyInwardRowEdited(node) {
+  try {
+    let sec = node && typeof node.closest === 'function' ? node.closest('.section-content') : null;
+    if (!sec && typeof document !== 'undefined') sec = document.querySelector('.section-content');
+    const secId = (sec && sec.id) || 'sec-b';
+    if (typeof markSectionDirty === 'function') markSectionDirty(secId);
+    if (typeof saveDraft === 'function') saveDraft(secId);
+    if (typeof refreshInspectorSoon === 'function') refreshInspectorSoon();
+    clearTimeout(dispatchRefreshTimer);
+    dispatchRefreshTimer = setTimeout(() => {
+      if (typeof renderDispatchChecklist === 'function') renderDispatchChecklist('h_dispatchChecklist');
+    }, 350);
+  } catch (e) { /* best effort outside the full app shell */ }
+}
+
+function renumberInwardRows(wrapper) {
+  if (!wrapper) return;
+  wrapper.querySelectorAll('.inward-row').forEach((row, i) => {
+    const sn = row.querySelector('.inward-sn');
+    if (sn) sn.value = String(i + 1);
+  });
+}
+
+function addInwardRow(btn) {
+  const wrapper = btn && typeof btn.closest === 'function'
+    ? btn.closest('.inward-table-wrapper')
+    : document.getElementById('b_inwardTable');
+  const body = wrapper && wrapper.querySelector('.inward-table-body');
+  if (!body) return null;
+  const n = body.querySelectorAll('.inward-row').length + 1;
+  if (body.insertAdjacentHTML) body.insertAdjacentHTML('beforeend', buildInwardRowHTML(n));
+  const rows = body.querySelectorAll('.inward-row');
+  const last = rows[rows.length - 1] || null;
+  if (last) {
+    const nameEl = last.querySelector('.inward-item-name');
+    if (nameEl && typeof nameEl.focus === 'function') nameEl.focus();
+    if (typeof last.scrollIntoView === 'function') {
+      try { last.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) { /* ignore */ }
+    }
+  }
+  renumberInwardRows(wrapper);
+  notifyInwardRowEdited(wrapper);
+  return last;
+}
+
+function removeInwardRow(btn) {
+  const row = btn && typeof btn.closest === 'function' ? btn.closest('.inward-row') : null;
+  const wrapper = row && typeof row.closest === 'function' ? row.closest('.inward-table-wrapper') : null;
+  if (!row || !wrapper) return;
+  row.remove();
+  const body = wrapper.querySelector('.inward-table-body');
+  if (body && !body.querySelectorAll('.inward-row').length) body.innerHTML = buildInwardRowHTML(1);
+  renumberInwardRows(wrapper);
+  notifyInwardRowEdited(wrapper);
+}
+
+let _inwardSuggestion = null;
+
+function inwardSuggestionListEl() {
+  let el = document.getElementById('inward-suggest-list');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'inward-suggest-list';
+    el.className = 'cost-suggest-list';
+    el.setAttribute('role', 'listbox');
+    el.dataset.open = '0';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+function hideInwardSuggestions() {
+  _inwardSuggestion = null;
+  const list = document.getElementById('inward-suggest-list');
+  if (list) {
+    list.dataset.open = '0';
+    list.innerHTML = '';
+  }
+}
+
+function renderInwardSuggestions(input) {
+  const q = String(input && input.value || '').trim();
+  if (!q) { hideInwardSuggestions(); return; }
+  if (typeof hideCostSuggestions === 'function') hideCostSuggestions();
+  const items = searchInventoryItems(q, 20);
+  const row = input && typeof input.closest === 'function' ? input.closest('.inward-row') : null;
+  const list = inwardSuggestionListEl();
+  _inwardSuggestion = { input: input, row: row, items: items, index: -1 };
+  if (!items.length) {
+    list.innerHTML = '<div class="cost-suggest-empty">No Inventory match. You can keep this as a custom item and type its name / ID.</div>';
+  } else {
+    list.innerHTML = items.map((it, i) => `
+      <div class="cost-suggest-item" role="option" data-index="${i}" onmousedown="event.preventDefault()" onclick="pickInwardSuggestion(${i})">
+        <span class="cost-suggest-id">${escHtml(it.id)}</span>
+        <span class="cost-suggest-name">${escHtml(it.name)}</span>
+        <span class="cost-suggest-meta">${it.uom ? escHtml(it.uom) : ''}</span>
+      </div>`).join('');
+  }
+  list.dataset.open = '1';
+  positionCostSuggestions(input, list);
+}
+
+function paintInwardSuggestionActive() {
+  const st = _inwardSuggestion;
+  if (!st) return;
+  const list = document.getElementById('inward-suggest-list');
+  if (!list || !list.querySelectorAll) return;
+  const els = list.querySelectorAll('.cost-suggest-item');
+  els.forEach((el, i) => {
+    if (el.classList) el.classList.toggle('is-active', i === st.index);
+  });
+  const active = els[st.index];
+  if (active && typeof active.scrollIntoView === 'function') {
+    try { active.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ }
+  }
+}
+
+function applyInventoryItemToInwardRow(row, item) {
+  if (!row || !item) return;
+  const idEl = row.querySelector('.inward-item-id');
+  const nameEl = row.querySelector('.inward-item-name');
+  if (idEl) idEl.value = item.id || '';
+  if (nameEl) nameEl.value = item.name || '';
+  if (row.dataset) row.dataset.legacyModel = '';
+  const legacyEl = row.querySelector('.inward-legacy-model');
+  if (legacyEl && typeof legacyEl.remove === 'function') legacyEl.remove();
+  notifyInwardRowEdited(row);
+}
+
+function pickInwardSuggestion(index) {
+  const st = _inwardSuggestion;
+  if (!st || !st.items || !st.items[index]) return;
+  const item = st.items[index];
+  const row = st.row;
+  hideInwardSuggestions();
+  applyInventoryItemToInwardRow(row, item);
+}
+
+function onInwardItemInput(input) {
+  renderInwardSuggestions(input);
+}
+
+function onInwardItemFocus(input) {
+  if (input && String(input.value || '').trim()) renderInwardSuggestions(input);
+}
+
+function onInwardItemBlur(input) {
+  const target = input;
+  setTimeout(() => {
+    hideInwardSuggestions();
+    if (!target) return;
+    const v = String(target.value || '').trim();
+    if (!v) return;
+    const row = typeof target.closest === 'function' ? target.closest('.inward-row') : null;
+    if (!row) return;
+    const exact = exactInventoryItem(v);
+    if (!exact) return;
+    const idEl = row.querySelector('.inward-item-id');
+    const nameEl = row.querySelector('.inward-item-name');
+    const isId = target.classList && target.classList.contains('inward-item-id');
+    if (isId) {
+      if (nameEl && String(nameEl.value || '').trim() !== exact.name) nameEl.value = exact.name;
+      else return;
+    } else {
+      if (idEl && String(idEl.value || '').trim() !== exact.id) idEl.value = exact.id;
+      else return;
+    }
+    if (row.dataset) row.dataset.legacyModel = '';
+    const legacyEl = row.querySelector('.inward-legacy-model');
+    if (legacyEl && typeof legacyEl.remove === 'function') legacyEl.remove();
+    notifyInwardRowEdited(row);
+  }, 180);
+}
+
+function onInwardItemKeydown(e, input) {
+  if (!e || !input) return;
+  const st = _inwardSuggestion;
+  if (!st || st.input !== input) {
+    if (e.key === 'ArrowDown' && String(input.value || '').trim()) {
+      renderInwardSuggestions(input);
+      e.preventDefault();
+    } else if (e.key === 'Enter' && String(input.value || '').trim()) {
+      const exact = exactInventoryItem(input.value);
+      if (exact) {
+        applyInventoryItemToInwardRow(input.closest('.inward-row'), exact);
+        hideInwardSuggestions();
+        e.preventDefault();
+      }
+    }
+    return;
+  }
+  const n = st.items.length;
+  if (e.key === 'ArrowDown' && n) {
+    st.index = (st.index + 1) % n;
+    paintInwardSuggestionActive();
+    e.preventDefault();
+  } else if (e.key === 'ArrowUp' && n) {
+    st.index = (st.index - 1 + n) % n;
+    paintInwardSuggestionActive();
+    e.preventDefault();
+  } else if (e.key === 'Enter') {
+    if (st.index >= 0 && st.items[st.index]) {
+      pickInwardSuggestion(st.index);
+      e.preventDefault();
+    } else {
+      const exact = exactInventoryItem(input.value);
+      if (exact) {
+        applyInventoryItemToInwardRow(st.row, exact);
+        hideInwardSuggestions();
+        e.preventDefault();
+      }
+    }
+  } else if (e.key === 'Escape') {
+    hideInwardSuggestions();
+    e.preventDefault();
+  } else if (e.key === 'Tab') {
+    hideInwardSuggestions();
+  }
+}
+
+function onInwardSuggestionViewportChange(e) {
+  if (!_inwardSuggestion) return;
+  const list = document.getElementById('inward-suggest-list');
+  if (e && e.target && list && (e.target === list || (list.contains && list.contains(e.target)))) return;
+  hideInwardSuggestions();
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('resize', hideInwardSuggestions);
+  window.addEventListener('scroll', onInwardSuggestionViewportChange, true);
 }
 
 // Build the IQC visual-inspection rows from the (admin-customizable) iqcZones.
@@ -18826,7 +19096,7 @@ function openInwardOptionsModal() {
       <div class="inward-options-body">${fields}</div>
       <div class="inward-options-foot">
         <button type="button" class="btn" onclick="closeInwardOptionsModal()">Cancel</button>
-        <button type="button" class="btn btn-primary" onclick="applyInwardOptions()">Save options</button>
+        <button type="button" class="btn btn-primary" onclick="applyInwardOptionsFromModal()">Save options</button>
       </div>
     </div>`;
   document.body.appendChild(modal);
@@ -18837,15 +19107,13 @@ function closeInwardOptionsModal() {
   if (m) m.remove();
 }
 
-function applyInwardOptions() {
+function applyInwardOptionsFromModal() {
   document.querySelectorAll('#inward-options-modal .opt-textarea').forEach(ta => {
     const g = ta.dataset.group;
     const list = ta.value.split('\n').map(s => s.trim()).filter(Boolean);
     inwardOptions[g] = list;
   });
   closeInwardOptionsModal();
-  // Re-render any visible inward table with the new option lists
-  document.querySelectorAll('.inward-table-body').forEach(tb => { tb.innerHTML = buildInwardRowsHTML(); });
   saveInwardOptions();
 }
 
@@ -19689,18 +19957,19 @@ function populateFieldValue(sectionId, fieldId, value, isDraft = false) {
     return;
   }
 
-  // Handle inwardTable type — value is { [particularName]: { model, qty, remark } }
-  if (field?.type === 'inwardTable' && value && typeof value === 'object') {
+  // Handle inwardTable type - value is either the current array of
+  // [{ itemId, itemName, qty, remark }] rows or the legacy object keyed by
+  // particular name ({ "Air Vehicle": { model, qty, remark } }). Both normalize
+  // into the same inventory-driven rows; an empty saved value seeds one blank row.
+  if (field?.type === 'inwardTable') {
     const wrapper = document.getElementById(fieldId);
     if (!wrapper) return;
-    Object.entries(value).forEach(([particular, cell]) => {
-      const modelEl  = wrapper.querySelector(`.inward-model[data-particular="${particular}"]`);
-      const qtyEl    = wrapper.querySelector(`.inward-qty[data-particular="${particular}"]`);
-      const remarkEl = wrapper.querySelector(`.inward-remark[data-particular="${particular}"]`);
-      if (modelEl && cell)  modelEl.value  = cell.model || '';
-      if (qtyEl && cell)    qtyEl.value    = cell.qty || '';
-      if (remarkEl && cell) remarkEl.value = cell.remark || '';
-    });
+    const body = wrapper.querySelector('.inward-table-body');
+    if (!body) return;
+    const rows = normalizeInwardRows(value);
+    body.innerHTML = rows.length
+      ? rows.map((r, i) => buildInwardRowHTML(i + 1, r)).join('')
+      : buildInwardRowHTML(1);
     return;
   }
 
@@ -19907,21 +20176,25 @@ function collectSectionValues(sectionId) {
       fieldValues[field.id] = rows;
     } else if (field.type === 'inwardTable') {
       const wrapper = document.getElementById(field.id);
-      const tableData = {};
+      const rows = [];
       if (wrapper) {
         wrapper.querySelectorAll('.inward-row').forEach(row => {
-          const modelEl   = row.querySelector('.inward-model');
-          const qtyEl     = row.querySelector('.inward-qty');
-          const remarkEl  = row.querySelector('.inward-remark');
-          const particular = modelEl?.dataset.particular;
-          if (!particular) return;
-          const model = modelEl?.value || '';
-          const qty   = qtyEl?.value || '';
-          const remark = remarkEl?.value || '';
-          if (model || qty || remark) tableData[particular] = { model, qty, remark };
+          const nameEl   = row.querySelector('.inward-item-name');
+          const idEl     = row.querySelector('.inward-item-id');
+          const qtyEl    = row.querySelector('.inward-qty');
+          const remarkEl = row.querySelector('.inward-remark');
+          const itemName = String(nameEl?.value || '').trim();
+          const itemId   = String(idEl?.value || '').trim();
+          const qty      = String(qtyEl?.value || '').trim();
+          const remark   = String(remarkEl?.value || '').trim();
+          const model    = String(row.dataset?.legacyModel || '').trim();
+          if (!itemName && !itemId && !qty && !remark && !model) return;
+          const out = { itemId, itemName, qty, remark };
+          if (model) out.model = model;
+          rows.push(out);
         });
       }
-      fieldValues[field.id] = tableData;
+      fieldValues[field.id] = rows;
     } else if (field.type === 'iqcTable') {
       const wrapper = document.getElementById(field.id);
       const tableData = {};
@@ -20548,26 +20821,25 @@ function inspectorSectionFindings(sectionId, ir) {
 
   // ── Block rules ────────────────────────────────────────────────────────────
   if (sectionId === 'sec-b') {
-    const table = fieldValues.b_inwardTable || {};
-    const missing = INWARD_PARTICULARS.filter(p => !table[p.name] || !String(table[p.name].model || '').trim());
+    const rows = normalizeInwardRows(fieldValues.b_inwardTable || {});
+    const missing = rows.filter(r => !String(r.itemName || '').trim());
     if (missing.length) {
       add('R-05a', 'block',
-        'Inward rows still have no answer: ' + missing.map(p => p.name).join(', ') + '.',
+        'Inward rows still need an item selected: ' + missing.map((r, i) => r.itemId || ('row ' + (rows.indexOf(r) + 1))).join(', ') + '.',
         'b_inwardTable');
     }
-    const noQty = INWARD_PARTICULARS.filter(p => {
-      const r = table[p.name];
-      const model = String(r && r.model || '').trim();
-      return model && !/^did\s+not\s+come$/i.test(model) &&
-             (!String(r.qty || '').trim() || Number(r.qty) <= 0);
+    const noQty = rows.filter(r => {
+      const label = [r.itemName, r.model, r.remark].join(' ');
+      const didNotCome = /did\s+not\s+come/i.test(label);
+      return !didNotCome && (!String(r.qty || '').trim() || Number(r.qty) <= 0);
     });
     if (noQty.length) {
       add('R-05a', 'block',
-        'Inward rows need a quantity (or DID NOT COME): ' + noQty.map(p => p.name).join(', ') + '.',
+        'Inward rows need a quantity (or DID NOT COME): ' + noQty.map(r => r.itemName || r.itemId || 'row').join(', ') + '.',
         'b_inwardTable');
     }
     const photos = Array.isArray(fieldValues.b_inwardPhotos) ? fieldValues.b_inwardPhotos : [];
-    const applies = Object.keys(table).length > 0 ||
+    const applies = rows.length > 0 ||
       String(fieldValues.b_inwardDate || '').trim() || String(fieldValues.b_inwardBy || '').trim();
     if (applies && photos.length === 0) {
       add('R-137', 'block', 'Inward photos are required when Section A applies.', 'b_inwardPhotos');
@@ -21794,8 +22066,11 @@ function analysisNoteText(ir) {
 // Row builders are defensive: a half-filled row is a row, not a crash.
 const EXPORT_TABLES = {
   inwardTable: {
-    columns: ['Particulars', 'Model', 'Qty', 'Remark'],
-    rows: v => Object.keys(v || {}).map(k => [k, (v[k] || {}).model || '', (v[k] || {}).qty || '', (v[k] || {}).remark || '']),
+    columns: ['Particulars', 'Item ID', 'Qty', 'Remark'],
+    rows: v => normalizeInwardRows(v).map(r => {
+      const particular = r.model ? (r.itemName ? r.itemName + ' (' + r.model + ')' : r.model) : r.itemName;
+      return [particular, r.itemId || '', r.qty || '', r.remark || ''];
+    }),
   },
   iqcTable: {
     columns: ['Zone / Item', 'Result', 'Remark'],
@@ -22371,24 +22646,28 @@ function renderDispatchChecklist(fieldId) {
   if (!wrap) return;
 
   // Source goods from Section A — live DOM first, then saved data.
-  let inward = null;
+  // Both the new array rows and the legacy keyed object normalize to the same shape.
+  let items = [];
   const bWrap = document.getElementById('b_inwardTable');
   if (bWrap) {
-    const live = {};
     bWrap.querySelectorAll('.inward-row').forEach(row => {
-      const modelEl = row.querySelector('.inward-model');
-      const qtyEl   = row.querySelector('.inward-qty');
-      const particular = modelEl?.dataset.particular;
-      if (!particular) return;
-      const model = modelEl?.value || '';
-      const qty   = qtyEl?.value || '';
-      if (model || qty) live[particular] = { model, qty };
+      const nameEl   = row.querySelector('.inward-item-name');
+      const idEl     = row.querySelector('.inward-item-id');
+      const qtyEl    = row.querySelector('.inward-qty');
+      const remarkEl = row.querySelector('.inward-remark');
+      const itemName = String(nameEl?.value || '').trim();
+      const itemId   = String(idEl?.value || '').trim();
+      const qty      = String(qtyEl?.value || '').trim();
+      const remark   = String(remarkEl?.value || '').trim();
+      const model    = String(row.dataset?.legacyModel || '').trim();
+      if (!itemName && !itemId && !model && !qty) return;
+      items.push({ itemId, itemName, model, qty, remark });
     });
-    if (Object.keys(live).length) inward = live;
   }
-  if (!inward) inward = (currentSectionData?.['sec-b']?.b_inwardTable) || {};
-
-  const items = Object.entries(inward).filter(([, c]) => c && (c.model || c.qty));
+  if (!items.length) {
+    items = normalizeInwardRows(currentSectionData?.['sec-b']?.b_inwardTable || {})
+      .filter(c => c.itemName || c.itemId || c.model || c.qty);
+  }
   const saved = dispatchChecklistState[fieldId] || {};
 
   if (!items.length) {
@@ -22398,10 +22677,27 @@ function renderDispatchChecklist(fieldId) {
   // Tabular failsafe: each received particular (with model + qty received) sits
   // beside a "packed for dispatch?" dropdown. The operator confirms each line so
   // the dispatch matches the inward — nothing less, nothing more.
-  const rows = items.map(([particular, cell]) => {
+  const usedKeys = {};
+  const keyed = items.map((it, idx) => {
+    const base = inwardRowKey(it);
+    let key = base || ('row-' + (idx + 1)).trim();
+    if (usedKeys[key]) {
+      let n = 2;
+      while (usedKeys[key + ' #' + n]) n++;
+      key = key + ' #' + n;
+    }
+    usedKeys[key] = true;
+    return { key, it };
+  });
+  const rows = keyed.map(({ key: particular, it: cell }) => {
     const model = cell.model || '';
     const qty   = cell.qty || '';
-    const particularCell = `${escHtml(particular)}${model ? '<br><span class="cc-sub">' + escHtml(model) + '</span>' : ''}`;
+    const title = cell.itemName || cell.itemId || model || 'Item';
+    const details = [];
+    if (cell.itemId && cell.itemId !== title) details.push(cell.itemId);
+    if (model) details.push(model);
+    const detailHtml = details.length ? '<br><span class="cc-sub">' + escHtml(details.join(' - ')) + '</span>' : '';
+    const particularCell = `${escHtml(title)}${detailHtml}`;
     return `
       <tr class="cc-row" data-particular="${escHtml(particular)}">
         <td class="cc-particular">${particularCell}</td>

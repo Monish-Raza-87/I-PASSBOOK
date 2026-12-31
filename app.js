@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v234';
+const APP_VERSION = 'v235';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -1221,40 +1221,23 @@ function isAdmin() {
 // Kept as an alias so existing Section A (inward) code reads naturally.
 const isInwardAdmin = isAdmin;
 
-// ─── ACCESS CONTROL (edit for everyone; a department can switch it off) ───────
+// ACCESS CONTROL (every staff account edits every section; departments are labels)
 // `currentUser.access` is populated by loginBackend / refreshMyAccess:
-//   { role: 'admin'|'user', permissions: { 'sec-b':'edit', … }, departments: [],
-//     triage: bool, revokedBy: { 'sec-f': ['Production'] } }
+//   { role: 'admin'|'user', permissions: { 'sec-b':'edit', ... }, departments: [],
+//     triage: bool, revokedBy: {} }
 //
-// ⚠ EDIT IS THE DEFAULT (v95). Every staff account edits every section, and a
-// department UNTICKS a box to take that away — see docs/10. So `permissions` reads
-// 'view' for a section a department switched off, and every existing canEditSection()
-// call site is already correct with no change: the switch is folded into the map on
-// the server, and the map is the single seam.
+// EDIT IS FOR EVERY STAFF ACCOUNT (v235): departments no longer restrict section
+// editing. Every staff account gets edit on every section; legacy revokedBy is
+// always empty and ignored. Departments only carry TRIAGE (Allot CAPS) and CR
+// membership for correction approval.
 //
-// `revokedBy` is EXPLANATORY ONLY and gates nothing — it exists so the affected person
-// can be told who did it, because an admin bypasses canEdit and can never see the pane.
-//
-// `triage` is a SEPARATE axis, not a seventh permission key: a department can hold
-// it without revoking anything (CR and Management do). `permissions[OVERVIEW_KEY]`
-// still exists so the Overview's inputs gate through the ordinary canEdit() seam.
+// `triage` is a SEPARATE axis, not a seventh permission key. `permissions[OVERVIEW_KEY]`
+// still exists so the Overview inputs gate through the ordinary canEdit() seam.
 //
 // The fallback below must fail CLOSED on writes and OPEN on reads: view+comment
-// everywhere, edit nowhere. If access hasn't arrived yet (first paint, a
-// transient getMyAccess failure) the worst case is a disabled Save button the
-// user retries — never an unauthorised write, and never a locked-out screen.
-// The backend enforces independently, so a wrong guess here costs a button. That
-// trade got MORE lopsided in v95, not less: the real profile is now edit-everywhere,
-// so a fallback that guessed 'edit' would be guessing the wide-open answer.
-// The six LIVE sections, in the order their tabs are read. ⚠ The IDS ARE PERMISSION
-// KEYS, so they do NOT match the letters shown to a person: the letters were renumbered
-// A–G on 2026-10-13, and `sec-cost` was split out of `sec-d`. Use sectionLetter() for
-// anything a person reads — see SECTION_LABELS.
-//
-// There is no Section A here: the Overview panel carries it, and its data still lives
-// under the `sec-a` key in APP_DATA (see OVERVIEW_KEY below). `sec-h` and `sec-i` no
-// longer exist either — they were merged into `sec-f` (Quality Test Report) and `sec-g`
-// (PDI Report/Dispatch Record), and backend.gs migrated their rows.
+// everywhere, edit nowhere, until real access arrives. The backend enforces
+// independently, so a wrong guess here costs a button, never a bad write.
+
 const SECTION_IDS = ['sec-b','sec-c','sec-d','sec-cost','sec-e','sec-f','sec-g'];
 // The Overview panel is not a section — it has no tab, no letter and no
 // completion state — but it is still a record in APP_DATA, still gated, and
@@ -1335,38 +1318,6 @@ function paintSectionServerNote(pane, show) {
   note.textContent = t('section.serverStale');
 }
 
-// Which departments switched edit OFF on this section, from the server's own answer —
-// `{ 'sec-f': ['Production'] }` in getMyAccess. EXPLANATORY, never the gate: the gate
-// is `permissions`, and the section is already 'view' there. Empty array means nobody
-// said, which is the answer for an admin, a customer, a staff member whose backend
-// predates v95, and the synthetic fallback profile — and for all of those the note
-// stays silent rather than guessing.
-function sectionRevokedBy(secId) {
-  const a = myAccess();
-  const r = a.revokedBy && a.revokedBy[secId];
-  return Array.isArray(r) ? r : [];
-}
-
-// The one-line explanation painted into a section whose edit rights a department has
-// switched off. A DISTINCT class from the server note above, because two painters that
-// looked each other up by the same class would delete each other's element.
-//
-// ⚠ Why this exists at all: an ADMIN bypasses canEdit entirely (backend.gs saveSection),
-// so the person who flips the switch can never see the pane it changed. If the affected
-// person is not told in words — naming the department — the only symptom is a Save
-// button that does nothing, which is the failure this repo keeps being bitten by.
-function paintSectionEditOffNote(pane, show, deptNames) {
-  let note = pane.querySelector('.section-edit-off-note');
-  if (!show) { if (note) note.remove(); return; }
-  if (!note) {
-    note = document.createElement('p');
-    note.className = 'section-edit-off-note';
-    const title = pane.querySelector('.section-title');
-    if (title && title.parentNode === pane) title.insertAdjacentElement('afterend', note);
-    else pane.insertBefore(note, pane.firstChild);
-  }
-  note.textContent = t('section.editOff', { dept: (deptNames || []).join(', ') });
-}
 
 // ─── SENTINEL STORES ─────────────────────────────────────────────────────────
 // App-owned records that live outside the 9 workflow sections. They are saved
@@ -6608,9 +6559,9 @@ function credentialsTxt(email, name) {
     '',
     'What you can do',
     '---------------',
-    ' You can VIEW every IR and COMMENT on any section right away.',
-    ' You can EDIT the sections your department owns. If you need edit',
-    '  access somewhere else, ask the admin - it is a department setting.',
+    ' You can VIEW, COMMENT on and EDIT every IR and every section.',
+    ' Allot CAPS (status, assignee, priority, category and Overview) is',
+    '  given by the admin to the relevant departments.',
     '',
     'Keep this safe and do not forward it.',
   ].filter(l => l !== '').join('\n');
@@ -7030,7 +6981,7 @@ function renderPeopleTab() {
   panels.innerHTML = `
     <div class="access-section">
       <h3>Which employee is in which department</h3>
-      <p class="access-hint">Tick the departments an employee belongs to. <strong>Everyone</strong> signed in can edit every section by default, and a department takes edit <em>away</em> on the sections its box is unticked in the <em>Departments</em> tab — so a tick here can remove rights as well as add them. Customers are managed separately in the <em>Customers</em> tab.</p>
+      <p class="access-hint">Tick the departments each employee belongs to. These are <strong>labels only</strong> - every signed-in employee can edit every section. Use the <strong>TR</strong> switch in the <em>Departments</em> tab to give a department Allot CAPS (status, assignee, priority, category and Overview). Customers are managed separately in the <em>Customers</em> tab.</p>
       <div class="acc-matrix-wrap">
         <table class="acc-matrix">
           <thead><tr><th>Person</th>${head}</tr></thead>
@@ -7096,29 +7047,17 @@ function renderDepartmentsTab() {
   if (!panels) return;
   const depts = accessCache.departments || [];
   const cards = depts.map(d => {
-    const ticks = SECTION_IDS.map(s => `
-      <label class="acc-sec" title="${escHtml(SECTION_SHORT[s])}">
-        <input type="checkbox" class="acc-grant" data-key="${escHtml(d.key)}" data-sec="${s}"${d.revokes && d.revokes[s] ? '' : ' checked'} />
-        <span>${SECTION_LABELS[s]}</span>
-        <span class="acc-sec-name">${escHtml(SECTION_SHORT[s])}</span>
-      </label>`).join('');
-    // The admin's only view of the switch they just flipped. An admin bypasses
-    // canEdit entirely, so a revoked section looks perfectly normal when THEY open
-    // it — this sub-line is the one place the state is visible to them at all, and
-    // it says nothing when nothing is off rather than printing "edit off: none".
-    const off = SECTION_IDS.filter(s => d.revokes && d.revokes[s]).map(s => `Section ${SECTION_LABELS[s]}`);
     return `<div class="access-user-card" data-key="${escHtml(d.key)}">
       <div class="access-user-top">
         <div>
           <div class="access-email-line">${escHtml(d.name || d.key)}</div>
-          <div class="acc-matrix-sub">${d.members || 0} ${d.members === 1 ? 'person' : 'people'}${d.active ? '' : ' · inactive'}${off.length ? ' · edit off: ' + escHtml(off.join(', ')) : ''}</div>
+          <div class="acc-matrix-sub">${d.members || 0} ${d.members === 1 ? 'person' : 'people'}${d.active ? '' : ' - inactive'}</div>
         </div>
         <div class="access-user-controls">
           <button type="button" class="btn btn-sm acc-save-dept" data-key="${escHtml(d.key)}">Save</button>
           <button type="button" class="btn btn-sm btn-danger acc-del-dept" data-key="${escHtml(d.key)}">Delete</button>
         </div>
       </div>
-      <div class="access-perms-grid">${ticks}</div>
       <div class="access-perms-grid access-perms-triage">
         <label class="acc-sec" title="${escHtml(TRIAGE_SHORT)}">
           <input type="checkbox" class="acc-grant" data-key="${escHtml(d.key)}" data-sec="triage"${d.triage ? ' checked' : ''} />
@@ -7131,10 +7070,9 @@ function renderDepartmentsTab() {
 
   panels.innerHTML = `
     <div class="access-section">
-      <h3>What each department may edit</h3>
-      <p class="access-hint"><strong>Everyone</strong> can already edit every section, and read and comment on everything. So a ticked box is the normal state — <strong>untick</strong> a box to take edit away from the people in this department.</p>
-      <div class="access-hint"><strong>TR</strong> is a separate switch, not a section: it lets a department change an IR's <em>status, assignee, priority and category</em>, and edit the Overview panel. That is what Customer Relations and Management hold.</div>
-      <div class="access-hint">Need edit switched off for just one person? Put them in a department of their own and untick the section there. When two departments disagree, the one that switches a section <em>off</em> wins.</div>
+      <h3>Departments</h3>
+      <p class="access-hint">Departments are <strong>labels only</strong> - every signed-in employee can edit every section, and departments do not restrict editing. Tick departments for each employee on the <em>Employees &amp; departments</em> tab.</p>
+      <div class="access-hint"><strong>TR</strong> (Allot CAPS) lets everyone in the department change an IR's <em>status, assignee, priority and category</em>, and edit the Overview panel. Customer Relations (CR) also approves Inspector corrections.</div>
       <div id="access-dept-list">${cards || '<div class="access-empty">No departments yet.</div>'}</div>
       <div class="access-add-row" style="margin-top:0.75rem;">
         <input type="text" id="access-new-dept" class="form-input" placeholder="New department name" />
@@ -7151,10 +7089,6 @@ function renderDepartmentsTab() {
     if (!name) { showToast('Enter a department name'); return; }
     const existing = (accessCache.departments || []).find(d => (d.name || '').toLowerCase() === name.toLowerCase());
     if (existing) { showToast('That department already exists'); return; }
-    // A NEW department revokes nothing — edit stays on everywhere, which is the
-    // default. `revokes: '{}'` is posted explicitly rather than omitted: the backend
-    // refuses a body that does not mention the field, because absent is how a stale
-    // shell announces itself and guessing there could clear a real revoke.
     adminPost('saveDepartment', { name: name, revokes: '{}', triage: 'false' }).then(d => {
       showToast((d && d.message) || 'Created');
       loadAccessData();
@@ -7162,17 +7096,15 @@ function renderDepartmentsTab() {
   });
 }
 
-// What the grid says, turned back into what is stored: the COMPLEMENT of the ticks,
-// because a tick means "edit is ON". Triage is its own field and rides along.
+// Triage is the only thing a department still switches. `revokes` stays empty.
 function readDeptState(key) {
-  const revokes = {};
   let triage = false;
   document.querySelectorAll(`.acc-grant[data-key="${key}"]`).forEach(t => {
-    if (t.dataset.sec === 'triage') { triage = t.checked; return; }
-    if (!t.checked) revokes[t.dataset.sec] = true;
+    if (t.dataset.sec === 'triage') triage = t.checked;
   });
-  return { revokes: revokes, triage: triage };
+  return { revokes: {}, triage: triage };
 }
+
 function saveDepartmentAction(key) {
   const d = (accessCache.departments || []).find(x => x.key === key);
   const state = readDeptState(key);
@@ -7185,7 +7117,7 @@ function saveDepartmentAction(key) {
   }).then(r => { showToast((r && r.message) || 'Saved'); loadAccessData(); });
 }
 function deleteDepartmentAction(key) {
-  if (!confirm('Delete the department "' + key + '"?\n\nAnyone who was in it gets edit back on any section it had switched off. This cannot be undone.')) return;
+  if (!confirm('Delete the department "' + key + '"?\n\nIts members stay signed in and keep edit access to every section; they just lose this department label (and TR if it gave it). This cannot be undone.')) return;
   adminPost('deleteDepartment', { key: key }).then(d => { showToast((d && d.message) || 'Deleted'); loadAccessData(); });
 }
 
@@ -17344,26 +17276,15 @@ function applySectionAccessGating() {
     // looks lost. The notice is painted below.
     const unknown = !backendKnowsSection(secId);
     const canEditHere = edit && !unknown;
-    // WHO took edit away on this section, from the server's own attribution. Only asked
-    // when edit is actually off, so the common case costs nothing. An admin gets [] here
-    // — getMyAccess hands an admin an empty map — and therefore never sees the note, which
-    // is correct rather than a gap: an admin bypasses canEdit entirely and cannot feel the
-    // switch they just flipped.
-    const revokedBy = edit ? [] : sectionRevokedBy(secId);
-    // ⚠ NEVER BOTH NOTES. "The server predates this section" is the more actionable of
-    // the two — nothing the person does in the pane helps until it is pasted — so it wins
-    // the space and the revoke note stands down.
+    // The only read-only explanation left is a backend that predates the section
+    // (or the brief fail-closed window before access lands). Department edit
+    // restrictions were removed: every staff account edits every section.
     paintSectionServerNote(pane, view && unknown);
-    paintSectionEditOffNote(pane, view && !unknown && revokedBy.length > 0, revokedBy);
 
-    // ONE sentence for every tooltip on this pane, naming which of the two causes it is.
-    // A view-only screen with no explanation is the failure this whole block exists to
-    // prevent: the control does nothing when pressed and the person has no way to find out
-    // why, so they report it as a broken button.
+    // ONE sentence for every tooltip on this pane.
     const why = unknown
       ? t('section.serverStale')
-      : (revokedBy.length ? t('section.editOffTooltip', { dept: revokedBy.join(', ') })
-                          : 'You have view-only access to this section');
+      : 'You have view-only access to this section';
 
     // Tab + pane visibility
     if (tab) tab.style.display = view ? '' : 'none';

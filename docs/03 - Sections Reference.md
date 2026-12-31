@@ -456,8 +456,7 @@ order are deliberately different things.
 
 ### Particulars table (`b_inwardTable`)
 The particulars selector is driven by the bundled Inventory item master
-(`inventory-catalog.js`, generated from the Inventory "Product Price and Inventory
-Report" - 2,410 SKUs, offline-safe because it is precached). Each row shows the
+(`inventory-catalog.js`, generated from the Inventory "Daily Product Price and Inventory" sheet (updated SKU list) - 2,446 SKUs, offline-safe because it is precached). Each row shows the
 Inventory item **Name** and **Item ID** side by side, followed by **Qty** and
 **Remark**, in a clean aligned table. Typing in either the Particulars or Item ID
 box suggests matching Inventory SKUs; choosing one fills both boxes. A custom item
@@ -745,7 +744,7 @@ is closed, and **names the reason**. Triage remains the deliberate override.
 A repeatable repair/replace line-item table for D. Costing's Production step. The
 Item ID and Item Name boxes are both free text **and** type-ahead fields backed by
 the bundled Inventory item master (`inventory-catalog.js`, generated from the
-Inventory "Product Price and Inventory Report" — 2,410 SKUs, offline-safe because
+Inventory "Product Price and Inventory Report" — 2,446 SKUs, offline-safe because
 it is precached). Typing in either box suggests matching Inventory SKUs; choosing
 one fills both fields and pre-fills Unit cost when the report has a price. Unit
 cost stays editable (Inventory can change it), and a custom item that has no

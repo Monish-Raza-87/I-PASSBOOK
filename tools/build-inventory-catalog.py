@@ -42,7 +42,26 @@ def clean(value):
 def main():
     src = sys.argv[1] if len(sys.argv) > 1 else DEFAULT
     wb = openpyxl.load_workbook(src, read_only=True, data_only=True)
-    ws = wb["Sheet1"] if "Sheet1" in wb.sheetnames else wb.worksheets[0]
+    # The older workbook used a single Sheet1. The live Google Sheet export has
+    # many tabs; its SKU+pricing master is "Daily Product Price and Inventory"
+    # (truncated to 31 chars by Excel). Prefer that tab, then Sheet1, then scan.
+    names = list(wb.sheetnames)
+    ws = None
+    for name in names:
+        if "daily product price" in name.lower():
+            ws = wb[name]
+            break
+    if ws is None and "Sheet1" in names:
+        ws = wb["Sheet1"]
+    if ws is None:
+        for name in names:
+            cand = wb[name]
+            probe = list(cand.iter_rows(min_row=1, max_row=30, values_only=True))
+            if any([clean(v).lower() for v in row[:2]] == ["item id", "item description"] for row in probe):
+                ws = cand
+                break
+    if ws is None:
+        raise SystemExit("Could not find a sheet with the Item ID / Item Description header row")
 
     rows = list(ws.iter_rows(values_only=True))
     header_at = None
@@ -59,7 +78,12 @@ def main():
     for row in rows[header_at:]:
         iid = clean(row[0]) if len(row) > 0 else ""
         name = clean(row[1]) if len(row) > 1 else ""
-        if not iid or not name or iid.lower() == "report ends":
+        if not iid or not name:
+            continue
+        low = iid.lower()
+        # Footer / export marker rows (older xlsx: "Report Ends"; live sheet:
+        # "Last Updated At :" with the timestamp in the description column).
+        if low == "report ends" or low.startswith("last updated"):
             continue
         if iid in seen:
             continue
@@ -81,7 +105,7 @@ def main():
 
     lines = [
         "// I-PASSBOOK Inventory item master (offline snapshot).",
-        f"// Source: {src.replace(chr(92), '/').split('/')[-1]}, Sheet1, from the Item ID header row.",
+        f"// Source: {src.replace(chr(92), '/').split('/')[-1]}, {ws.title}, from the Item ID header row.",
         f"// {len(items)} items. Each entry: [Item ID, Item Name, Pre-filled unit cost (0 = not available), UOM].",
         "// Cost priority in the report: Price -> Default Price -> Average Price -> In Last Price",
         "//   -> Regular Buying Price -> Wholesale Buying Price -> Out Average -> Out Last.",

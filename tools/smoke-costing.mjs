@@ -239,8 +239,8 @@ r.ok('sw.js precaches it, deploy serves it, and the raw xlsx is not shipped',
   /^\s*'inventory-catalog\.js',\s*$/m.test(deployJs) &&
   !/Product Price and Inventory/i.test(deployJs) &&
   !/Product Price and Inventory/i.test(swJs));
-r.ok('the catalog is a classic script with 2,410 unique items',
-  Array.isArray(CATALOG) && CATALOG.length === 2410 &&
+r.ok('the catalog is a classic script with 2,446 unique items',
+  Array.isArray(CATALOG) && CATALOG.length === 2446 &&
   new Set(CATALOG.map(x => x[0])).size === CATALOG.length,
   Array.isArray(CATALOG) ? CATALOG.length : typeof CATALOG);
 r.ok('every item has an ID, a name, a finite non-negative cost and a UOM',
@@ -248,20 +248,26 @@ r.ok('every item has an ID, a name, a finite non-negative cost and a UOM',
     String(x[0] || '').trim() && String(x[1] || '').trim() &&
     Number.isFinite(Number(x[2])) && Number(x[2]) >= 0 &&
     typeof x[3] === 'string'));
-r.ok('footer marker is not an item and price coverage matches the report',
+r.ok('footer marker is not an item and price coverage matches the updated sheet',
   !CATALOG.some(x => /^report ends$/i.test(x[0])) &&
-  CATALOG.filter(x => Number(x[2]) > 0).length === 2156 &&
-  CATALOG.filter(x => Number(x[2]) === 0).length === 254);
-r.ok('sample IDs/names/costs come from the report as expected',
+  !CATALOG.some(x => /^last updated/i.test(x[0])) &&
+  CATALOG.filter(x => Number(x[2]) > 0).length === 2213 &&
+  CATALOG.filter(x => Number(x[2]) === 0).length === 233);
+r.ok('sample IDs/names/costs come from the updated sheet as expected',
   (() => {
     const by = id => CATALOG.find(x => x[0] === id);
     return by('VT-001')[1] === 'Vector 001' && by('VT-001')[2] === 500000 &&
       by('TOOL0051')[1] === 'Soldering Station Soldron 938' && by('TOOL0051')[2] === 6500 &&
       by('RM-WR-1635')[2] === 67 && by('vents')[2] === 0 &&
-      by('ME-TL-2390')[2] === 315;
+      by('ME-TL-2390')[2] === 365 &&
+      by('EL-BT-2514')[1] === 'Panasonic NCR 18650 GA NCR 18650 GA Battery' &&
+      by('EL-BT-2514')[2] === 472.5 &&
+      by('EX-SN-2256')[1] === 'Geomate Surveying System VA9' &&
+      by('EX-SN-2256')[2] === 1050000 &&
+      by('EX-CM-2528')[2] === 370 && !by('EL-SN-2256');
   })());
 r.ok('app inventoryItems() resolves the same catalog through the classic global',
-  T.inventoryItems().length === 2410 && T.inventoryItems()[0].idKey.length > 0);
+  T.inventoryItems().length === 2446 && T.inventoryItems()[0].idKey.length > 0);
 
 // ── 3. Autocomplete search (either Item ID or Item Name) ────────────────────
 r.head('Inventory suggestions answer both Item ID and Item Name typing');

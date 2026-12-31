@@ -33,7 +33,7 @@ const { T } = loadApp(`
   buildField, buildCostRow, SECTIONS, EXPORT_TABLES, sectionPdfModel,
   inventoryItems, searchInventoryItems, exactInventoryItem,
   applyInventoryItemToCostRow, onCostRateInput,
-  buildIqcRowsHTML, iqcZonesList, applyIqcConfig, loadIqcConfig,
+  buildIqcRowsHTML, iqcZonesList, applyIqcConfig, loadIqcConfig, iqcDeriveResultFromArms,
   get iqcZones() { return iqcZones; }, get iqcResultOptions() { return iqcResultOptions; },
   setIqcLocal: v => localStorage.setItem('ipb_iqc_config', v),
 `, { preload: catalogSrc, capture: true });
@@ -53,21 +53,56 @@ r.ok('a fresh table renders all five group headers and every check row',
   (() => {
     const h = T.buildIqcRowsHTML();
     return (h.match(/class="iqc-zone-header"/g) || []).length === 5 &&
-      (h.match(/class="iqc-row"/g) || []).length === 23 &&
+      (h.match(/class="iqc-row(?:\s|")/g) || []).length === 25 &&
       h.includes('Airframe') && h.includes('All Four Arms') &&
       h.includes('iqc-result') && h.includes('PASS');
   })(), { zones: T.iqcZonesList().length });
+r.ok('A.1 All Four Arms has per-arm PASS/FAIL/NA selects and a derived overall summary',
+  (() => {
+    const h = T.buildIqcRowsHTML();
+    const a1 = h.match(/<div class="iqc-row iqc-row-arms" data-id="A1">[\s\S]*?<\/div>\s*<\/div>/);
+    return !!a1 &&
+      (a1[0].match(/class="form-input iqc-arm-result"/g) || []).length === 4 &&
+      ['Arm 1', 'Arm 2', 'Arm 3', 'Arm 4'].every(x => a1[0].includes(x)) &&
+      a1[0].includes('data-arm="1"') && a1[0].includes('data-arm="4"') &&
+      a1[0].includes('iqc-arm-summary') &&
+      a1[0].includes('onIqcArmResultChange(this)');
+  })(), T.buildIqcRowsHTML().slice(0, 900));
+r.ok('overall arm result is FAIL if any arm fails, PASS only when all four are complete',
+  (() => {
+    const ok = T.iqcDeriveResultFromArms({ 1: 'PASS', 2: 'PASS', 3: 'PASS', 4: 'PASS' }, 4) === 'PASS';
+    const fail = T.iqcDeriveResultFromArms({ 1: 'PASS', 2: 'FAIL', 3: 'PASS', 4: 'PASS' }, 4) === 'FAIL';
+    const partial = T.iqcDeriveResultFromArms({ 1: 'PASS', 2: 'PASS', 3: '', 4: 'PASS' }, 4) === '';
+    const na = T.iqcDeriveResultFromArms({ 1: 'NA', 2: 'NA', 3: 'NA', 4: 'NA' }, 4) === 'NA';
+    return ok && fail && partial && na;
+  })());
+r.ok('D.2 is split into Drone Antennas, RC Antennas and Antenna Mount as separate rows',
+  (() => {
+    const zs = T.iqcZonesList();
+    const d2 = zs.find(z => z.id === 'D2');
+    const rc = zs.find(z => z.id === 'D2b');
+    const mount = zs.find(z => z.id === 'D2c');
+    return d2 && d2.name === 'Drone Antennas' && d2.code === 'D.2.' &&
+      rc && rc.name === 'RC Antennas' && rc.code === 'D.3.' &&
+      mount && mount.name === 'Antenna Mount' && mount.code === 'D.4.' &&
+      zs.find(z => z.id === 'D3').code === 'D.5.' &&
+      zs.find(z => z.id === 'D4').code === 'D.6.';
+  })(), T.iqcZonesList().filter(z => /^D/.test(z.id || '')).map(z => [z.id, z.code, z.name]));
+r.ok('the checklist area tells the inspector to attach photos with the camera option below',
+  /iqc-photo-hint/.test(T.buildField({ id: 'c_iqcTable', label: 'Visual inspection checklist', type: 'iqcTable' }, 'IR1', 'sec-c')) &&
+  /Capture photo/.test(T.buildField({ id: 'c_iqcTable', label: 'Visual inspection checklist', type: 'iqcTable' }, 'IR1', 'sec-c')) &&
+  /Inspection photos section below/.test(T.buildField({ id: 'c_iqcTable', label: 'Visual inspection checklist', type: 'iqcTable' }, 'IR1', 'sec-c')));
 r.ok('an empty saved config never wipes the checklist (falls back to shipped defaults)',
   (() => {
     T.applyIqcConfig({ zones: [] });
-    return T.iqcZones.length === 28 && T.buildIqcRowsHTML().includes('Airframe') &&
+    return T.iqcZones.length === 30 && T.buildIqcRowsHTML().includes('Airframe') &&
       T.buildIqcRowsHTML().includes('All Four Arms');
   })(), { zones: T.iqcZones.length });
 r.ok('an invalid local cache with zones:[] is ignored too',
   (() => {
     T.setIqcLocal(JSON.stringify({ zones: [] }));
     T.loadIqcConfig();
-    return T.iqcZones.length === 28 && T.buildIqcRowsHTML().includes('Propulsion');
+    return T.iqcZones.length === 30 && T.buildIqcRowsHTML().includes('Propulsion');
   })(), { zones: T.iqcZones.length });
 r.ok('a valid custom config still applies normally',
   (() => {
@@ -78,8 +113,37 @@ r.ok('a valid custom config still applies normally',
 r.ok('blank rows in a config are dropped and an all-blank config restores defaults',
   (() => {
     T.applyIqcConfig({ zones: [{ id: '', code: '', name: '', checks: '' }] });
-    return T.iqcZones.length === 28;
+    return T.iqcZones.length === 30;
   })(), { zones: T.iqcZones.length });
+r.ok('IQC save/load and validation carry the per-arm map and require every arm',
+  /cell\.arms\s*=\s*armInfo\.arms/.test(appJs) &&
+  /armEls\.forEach\(el => \{\s*if \(el\.dataset\.arm\) el\.value = arms\[el\.dataset\.arm\] \|\| '';/.test(appJs) &&
+  /for \(let i = 1; i <= armCount; i\+\+\) \{\s*if \(!String\(arms\[String\(i\)\] \|\| ''\)\.trim\(\)\) return true;/.test(appJs) &&
+  /Every IQC zone needs PASS, FAIL or NA \(and each arm of A\.1 needs its own result\)/.test(appJs));
+r.ok('an older saved IQC config migrates D.2 Antennas and gains the new rows once',
+  (() => {
+    T.applyIqcConfig({ zones: [
+      { id: 'A', code: 'A', name: 'Airframe', header: true },
+      { id: 'A1', code: 'A.1.', name: 'All Four Arms', checks: 'Cracks' },
+      { id: 'D', code: 'D', name: 'Avionics And Sensors', header: true },
+      { id: 'D1', code: 'D.1.', name: 'GPS', checks: 'Damage, Scratch' },
+      { id: 'D2', code: 'D.2.', name: 'Antennas', checks: 'Missing, Damage, Scratch' },
+      { id: 'D3', code: 'D.3.', name: 'Dampeners', checks: 'Damage, Scratch' },
+      { id: 'D4', code: 'D.4.', name: 'Radio Controller', checks: 'Damage, Scratch' },
+      { id: 'D5a', code: 'D.5.', name: 'ODS', checks: 'Damage, Scratch' },
+      { id: 'D5b', code: 'D.5.', name: 'Sensor/Payload', checks: 'Damage, Scratch' },
+      { id: 'D5I', code: 'D.5.I', name: '', editable: true },
+    ] });
+    const zs = T.iqcZones;
+    const ids = zs.map(z => z.id);
+    return ids.filter(x => x === 'D2b').length === 1 && ids.filter(x => x === 'D2c').length === 1 &&
+      zs.find(z => z.id === 'D2').name === 'Drone Antennas' &&
+      zs.find(z => z.id === 'D2b').name === 'RC Antennas' &&
+      zs.find(z => z.id === 'D2c').name === 'Antenna Mount' &&
+      zs.find(z => z.id === 'D3').code === 'D.5.' &&
+      zs.find(z => z.id === 'D5b').code === 'D.8.' &&
+      zs.find(z => z.id === 'A1').arms === 4;
+  })(), { zones: T.iqcZones });
 
 // ── 2. Inventory catalog wiring and data ────────────────────────────────────
 r.head('Inventory catalog is wired, precached and sane');

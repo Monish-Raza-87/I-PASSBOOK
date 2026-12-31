@@ -221,6 +221,17 @@ r.ok('an IQC row with no name falls back to its zone id', (() => {
   const t = T.sectionPdfModel('sec-c', { c_iqcTable: { z1: { result: 'Pass' } } }, null).blocks.find(b => b.kind === 'table');
   return !!t && t.rows[0][0] === 'z1' && t.rows[0][1] === 'Pass';
 })(), T.sectionPdfModel('sec-c', { c_iqcTable: { z1: { result: 'Pass' } } }, null).blocks.filter(b => b.kind === 'table'));
+r.ok('an IQC row with per-arm results exports the overall result and each arm', (() => {
+  const t = T.sectionPdfModel('sec-c', { c_iqcTable: { A1: {
+    name: 'All Four Arms', result: 'FAIL', remark: 'arm 2 bent',
+    arms: { 1: 'PASS', 2: 'FAIL', 3: 'PASS', 4: 'PASS' }
+  } } }, null).blocks.find(b => b.kind === 'table');
+  return !!t && t.rows[0][1] === 'FAIL (Arm 1: PASS, Arm 2: FAIL, Arm 3: PASS, Arm 4: PASS)' &&
+    t.rows[0][2] === 'arm 2 bent';
+})(), (T.sectionPdfModel('sec-c', { c_iqcTable: { A1: {
+  name: 'All Four Arms', result: 'FAIL', remark: 'arm 2 bent',
+  arms: { 1: 'PASS', 2: 'FAIL', 3: 'PASS', 4: 'PASS' }
+} } }, null).blocks.find(b => b.kind === 'table') || {}).rows);
 r.ok('the cost table renders Item ID and Item Name columns in order', (() => {
   // Costing is its own section since 2026-10-13; d_repairTable resolves to
   // sec-cost through the registry. New saved rows carry itemId/itemName.

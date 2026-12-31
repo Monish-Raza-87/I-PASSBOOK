@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v227';
+const APP_VERSION = 'v228';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -1887,19 +1887,19 @@ const IQC_ZONES_DEFAULTS = [
   { id: 'D2',     code: 'D.2.',  name: 'Drone Antennas',     checks: 'Missing, Damage, Scratch' },
   { id: 'D2b',    code: 'D.3.',  name: 'RC Antennas',        checks: 'Missing, Damage, Scratch' },
   { id: 'D2c',    code: 'D.4.',  name: 'Antenna Mount',      checks: 'Missing, Damage, Crack, Loose Mount' },
-  { id: 'D3',     code: 'D.5.',  name: 'Dampeners',          checks: 'Damage, Scratch' },
-  { id: 'D4',     code: 'D.6.',  name: 'Radio Controller',   checks: 'Damage, Scratch, Charging Port, Loose Objects Inside, Power On Test and Screen Test' },
-  { id: 'D5a',    code: 'D.7.',  name: 'ODS',                checks: 'Damage, Scratch' },
-  { id: 'D5b',    code: 'D.8.',  name: 'Sensor/Payload',     checks: 'Damage, Scratch, Loose Objects Inside, SD Card Availability, Payload Cable And Connectors Are Intact' },
-  { id: 'D5I',    code: 'D.8.I',  name: '', editable: true },
-  { id: 'D5II',   code: 'D.8.II', name: '', editable: true },
-  { id: 'D5III',  code: 'D.8.III', name: '', editable: true },
+  { id: 'D2d',    code: 'D.5.',  name: 'Helical/PPK Antenna', checks: 'Missing, Damage, Scratch' },
+  { id: 'D3',     code: 'D.6.',  name: 'Dampeners',          checks: 'Damage, Scratch' },
+  { id: 'D4',     code: 'D.7.',  name: 'Radio Controller',   checks: 'Damage, Scratch, Charging Port, Loose Objects Inside, Power On Test and Screen Test' },
+  { id: 'D5a',    code: 'D.8.',  name: 'ODS',                checks: 'Damage, Scratch', counted: 'ODS' },
+  { id: 'D5b',    code: 'D.9.',  name: 'Payload',            checks: 'Damage, Scratch, Loose Objects Inside, SD Card Availability, Payload Cable And Connectors Are Intact' },
+  { id: 'D5I',    code: 'D.9.I',  name: '', editable: true },
+  { id: 'D5II',   code: 'D.9.II', name: '', editable: true },
+  { id: 'D5III',  code: 'D.9.III', name: '', editable: true },
   { id: 'E',      code: 'E',      name: 'Accessories',        header: true },
   { id: 'E1',     code: 'E.1.',  name: 'Base With Bag',      checks: 'Damage, Scratch, Missing Part (Antenna, Charging Cable), Power On Test' },
   { id: 'E2',     code: 'E.2.',  name: 'Tripod/BiPod, Center Pole', checks: 'Damage, Missing Part' },
   { id: 'E3',     code: 'E.3.',  name: 'Drone Bag With Foam', checks: 'Damage' },
-  { id: 'E4',     code: 'E.4',   name: '', editable: true },
-  { id: 'E5',     code: 'E.5.',  name: '', editable: true },
+  { id: 'E4',     code: 'E.4.',  name: '', editable: true, photoRequired: true },
 ];
 
 // Runtime, admin-customizable copies (defaults merged with any saved overrides).
@@ -2115,6 +2115,14 @@ window.addEventListener('load', () => {
     const stored = loadStoredUser();
     const storedSession = loadSession();
     if (stored && storedSession) {
+      // A device that enrolled Quick unlock must ask for the fingerprint or
+      // pattern on every cold app start. The stored session resumes the data, it
+      // must never bypass this local lock. This used to go straight to showApp(),
+      // so closing and reopening the installed app never asked for unlock.
+      if (quickUnlockReadyFor(stored.email)) {
+        showAuth();
+        return;
+      }
       currentUser = stored;
       // Restore the server session token so backend calls are authorized with no
       // sign-in prompt. localStorage, so this survives a full app close.
@@ -3022,6 +3030,17 @@ const UNLOCK_KEY = 'ipb_unlock';
 
 function loadUnlock() {
   try { return JSON.parse(localStorage.getItem(UNLOCK_KEY) || 'null'); } catch (e) { return null; }
+}
+// The quick-unlock door (if any) that this device must show on a cold start for
+// this account. Returns 'unlock' for fingerprint/passkey, 'pattern' for a pattern
+// record, or '' when the device has no usable quick unlock for this account.
+function quickUnlockReadyFor(email) {
+  const rec = loadUnlock();
+  if (!rec || !rec.deviceToken || !rec.email) return '';
+  if (email && String(rec.email).toLowerCase() !== String(email).toLowerCase()) return '';
+  if (rec.credentialId || rec.mode === 'fingerprint') return 'unlock';
+  if (rec.patternHash) return 'pattern';
+  return '';
 }
 function saveUnlock(rec) {
   const myEmail = (currentUser && currentUser.email) || '';
@@ -17691,6 +17710,7 @@ function buildField(field, irNumber, sectionId) {
          <audio id="${id}-audio-el" controls preload="metadata"></audio>
          <span class="field-audio-meta" id="${id}-audio-meta"></span>
          <a class="field-audio-open" id="${id}-audio-open" href="#" target="_blank" rel="noopener noreferrer" hidden>Open in Drive</a>
+         <button type="button" class="field-audio-delete" id="${id}-audio-delete" onclick="deleteAudioNote('${escJsAttr(id)}','${escJsAttr(sectionId || '')}')" title="Delete this voice note">Delete audio</button>
        </div>`
     : '';
   const labelHtml = field.label
@@ -17728,8 +17748,14 @@ function refreshAudioNote(fieldId) {
   const wrap = document.getElementById(fieldId + '-audio');
   if (!wrap) return;
   const note = audioNotes[fieldId];
-  if (!note || (!note.url && !note.link)) { wrap.hidden = true; return; }
   const audio = document.getElementById(fieldId + '-audio-el');
+  if (!note || note.deleted || (!note.url && !note.link)) {
+    if (audio) { try { audio.pause(); } catch (e) { /* ignore */ } audio.removeAttribute('src'); }
+    const hiddenOpen = document.getElementById(fieldId + '-audio-open');
+    if (hiddenOpen) hiddenOpen.hidden = true;
+    wrap.hidden = true;
+    return;
+  }
   const open = document.getElementById(fieldId + '-audio-open');
   const meta = document.getElementById(fieldId + '-audio-meta');
   const src = note.url || _audioDirectUrl(note.link);
@@ -17746,6 +17772,23 @@ function refreshAudioNote(fieldId) {
     ? _dictationT('Voice note · just recorded', 'आवाज़ नोट · अभी रिकॉर्ड हुआ')
     : _dictationT('Saved voice note', 'सहेजा हुआ आवाज़ नोट');
   wrap.hidden = false;
+}
+
+function deleteAudioNote(fieldId, sectionId) {
+  const note = audioNotes[fieldId];
+  if (!note) return;
+  if (note.url) { try { URL.revokeObjectURL(note.url); } catch (e) { /* ignore */ } }
+  // Mark the deletion so collectSectionValues sends an explicit empty
+  // `_audio_links` value and a restored draft cannot resurrect the old note.
+  audioNotes[fieldId] = { deleted: true };
+  refreshAudioNote(fieldId);
+  const secId = sectionId || sectionIdFromFieldId(fieldId);
+  if (secId) {
+    if (typeof markSectionDirty === 'function') markSectionDirty(secId);
+    saveDraft(secId);
+    if (typeof refreshInspectorSoon === 'function') refreshInspectorSoon();
+  }
+  showToast('Audio deleted - save the section to finish removing it.');
 }
 
 function showDictationIndicator(detail) {
@@ -17813,12 +17856,14 @@ function startFieldAudio(id, sectionId) {
       const blob = new Blob(state.chunks, { type: state.mime });
       const ext = /mp4|m4a|aac/i.test(state.mime) ? 'm4a' : (/ogg/i.test(state.mime) ? 'ogg' : 'webm');
       const file = new File([blob], 'voice-note-' + state.id + '-' + Date.now() + '.' + ext, { type: state.mime });
-      audioNotes[state.id] = Object.assign(audioNotes[state.id] || {}, {
+      // A new recording replaces any previous note for this field (and clears a
+      // pending delete marker from an earlier delete press).
+      audioNotes[state.id] = {
         file: file,
         url: URL.createObjectURL(blob),
         name: file.name,
         mime: state.mime
-      });
+      };
       refreshAudioNote(state.id);
       if (state.sectionId) {
         saveDraft(state.sectionId);
@@ -17912,16 +17957,22 @@ function toggleFieldDictation(id, sectionId) {
   }
   ta.classList.add('is-dictating');
   showDictationIndicator();
-  startFieldAudio(id, sectionId).then(ok => {
-    if (_fieldDictation !== state) { stopFieldAudio(); return; }
-    if (!ok) {
-      const d = document.getElementById('dictation-detail');
-      if (d) d.textContent = _dictationT(
-        'Audio recording is not available here — your words are still transcribed.',
-        'यहाँ ऑडियो रिकॉर्डिंग उपलब्ध नहीं है — आपके शब्द फिर भी टाइप हो रहे हैं।'
-      );
-    }
-  });
+  // Start the audio recorder only once speech recognition is listening, so the
+  // recorder does not grab the shared microphone first and starve recognition.
+  const startRecording = () => {
+    if (state.audioStarted || _fieldDictation !== state) return;
+    state.audioStarted = true;
+    startFieldAudio(id, sectionId).then(ok => {
+      if (_fieldDictation !== state) { stopFieldAudio(); return; }
+      if (!ok) {
+        const d = document.getElementById('dictation-detail');
+        if (d) d.textContent = _dictationT(
+          'Voice input is active, but audio recording is not available here - your words are still transcribed.',
+          'वॉइस इनपुट सक्रिय है, लेकिन यहाँ ऑडियो रिकॉर्डिंग उपलब्ध नहीं है - आपके शब्द फिर भी टाइप हो रहे हैं।'
+        );
+      }
+    });
+  };
   const write = () => {
     if (!document.body.contains(ta)) { stopFieldDictation(); return; }
     const sep = (state.before && !/\s$/.test(state.before)) ? ' ' : '';
@@ -17948,6 +17999,7 @@ function toggleFieldDictation(id, sectionId) {
       btn.title = 'Stop dictation';
     }
     showDictationIndicator();
+    startRecording();
   };
   rec.onerror = e => {
     const code = (e && e.error) || '';
@@ -17973,27 +18025,21 @@ function toggleFieldDictation(id, sectionId) {
       try { ta.focus(); } catch (e) { /* ignore */ }
     }
   };
-  // ON-DEVICE FIRST. Chrome (139+) can run recognition locally after a one-time
-  // language-pack download managed by the browser: no account, no API key, no token,
-  // and audio never leaves the device. If the pack is not available or cannot be
-  // installed, the same recogniser falls back to the browser's normal service.
+  // ON-DEVICE FIRST when the language pack is already available: no account, no
+  // API key, no token, audio never leaves the device. Never block recognition start
+  // on a multi-second pack download/install - that left the mic looking active
+  // while no transcript ever arrived. Otherwise use the browser recogniser now.
   const begin = async () => {
     let local = false;
     try {
-      if (typeof SR.available === 'function' && typeof SR.install === 'function') {
+      if (typeof SR.available === 'function') {
         const opts = { langs: [rec.lang], processLocally: true, quality: 'dictation' };
-        const status = await SR.available(opts);
+        const status = await Promise.race([
+          SR.available(opts),
+          new Promise(resolve => setTimeout(() => resolve('timeout'), 900)),
+        ]);
         if (_fieldDictation !== state) return;
-        if (status === 'available') {
-          local = true;
-        } else if (status === 'downloadable' || status === 'downloading') {
-          showToast('Preparing the one-time offline voice pack for ' +
-            (rec.lang === 'hi-IN' ? 'हिंदी' : 'English') + '…');
-          const installed = await SR.install(opts);
-          if (_fieldDictation !== state) return;
-          local = !!installed;
-          if (!local) showToast('Offline voice pack did not install. Using the browser voice instead.');
-        }
+        if (status === 'available') local = true;
       }
     } catch (e) { local = false; }
     if (_fieldDictation !== state) return;
@@ -18548,41 +18594,153 @@ function buildInwardRowsHTML() {
 }
 
 // Build the IQC visual-inspection rows from the (admin-customizable) iqcZones.
-function buildIqcRowsHTML() {
-  return iqcZonesList().map(z => {
-    if (z.header) {
-      return `<div class="iqc-zone-header"><span class="iqc-zone-code">${escHtml(z.code)}</span><span class="iqc-zone-name">${escHtml(z.name)}</span></div>`;
-    }
-    const resultOpts = iqcResultOptions.map(o => `<option value="${escHtml(o)}">${escHtml(o)}</option>`).join('');
-    const zoneCell = z.editable
-      ? `<div class="iqc-zone"><span class="iqc-zone-code">${escHtml(z.code)}</span><input type="text" class="form-input iqc-name" data-id="${escHtml(z.id)}" placeholder="Item name" /></div>`
-      : `<div class="iqc-zone"><span class="iqc-zone-code">${escHtml(z.code)}</span><span class="iqc-zone-name">${escHtml(z.name)}</span></div>`;
-    const checksCell = z.editable
-      ? `<input type="text" class="form-input iqc-checks" data-id="${escHtml(z.id)}" placeholder="Checks to perform" />`
-      : `<span class="iqc-checks-text">${escHtml(z.checks || '')}</span>`;
-    const armCount = iqcZoneArmCount(z);
-    const resultControl = armCount
-      ? `<div class="iqc-arm-summary" data-id="${escHtml(z.id)}"><span class="iqc-arm-summary-label">Overall</span><span class="iqc-arm-summary-value">-</span></div>`
-      : `<select class="form-input iqc-result" data-id="${escHtml(z.id)}"><option value=""></option>${resultOpts}</select>`;
-    const armPanel = armCount ? (() => {
-      const arms = Array.from({ length: armCount }, (_, i) => String(i + 1));
-      return `
-        <div class="iqc-arm-panel" role="group" aria-label="Result for each arm">
-          <span class="iqc-arm-panel-title">Select result for each arm</span>
-          <div class="iqc-arm-grid">
-            ${arms.map(n => `<label class="iqc-arm-field"><span class="iqc-arm-label">Arm ${n}</span><select class="form-input iqc-arm-result" data-id="${escHtml(z.id)}" data-arm="${n}" aria-label="Arm ${n} result" onchange="onIqcArmResultChange(this)"><option value=""></option>${resultOpts}</select></label>`).join('')}
-          </div>
-        </div>`;
-    })() : '';
+function iqcRowPhotoKey(zoneId) {
+  return 'c_iqcTable_photo_' + String(zoneId || '').replace(/[^A-Za-z0-9_]/g, '_');
+}
+
+function buildIqcRowHTML(z, opts) {
+  if (z.header) {
+    return `<div class="iqc-zone-header"><span class="iqc-zone-code">${escHtml(z.code)}</span><span class="iqc-zone-name">${escHtml(z.name)}</span></div>`;
+  }
+  const isCustom = !!(opts && opts.custom);
+  const resultOpts = iqcResultOptions.map(o => `<option value="${escHtml(o)}">${escHtml(o)}</option>`).join('');
+  const zoneCell = z.editable
+    ? `<div class="iqc-zone"><span class="iqc-zone-code">${escHtml(z.code)}</span><input type="text" class="form-input iqc-name" data-id="${escHtml(z.id)}" placeholder="Item name" />${isCustom ? `<button type="button" class="iqc-row-remove" onclick="removeIqcCustomRow(this)" title="Remove added item" aria-label="Remove added item">&times;</button>` : ''}</div>`
+    : `<div class="iqc-zone"><span class="iqc-zone-code">${escHtml(z.code)}</span><span class="iqc-zone-name">${escHtml(z.name)}</span></div>`;
+  const checksCell = z.editable
+    ? `<input type="text" class="form-input iqc-checks" data-id="${escHtml(z.id)}" placeholder="Checks to perform (optional)" />`
+    : `<span class="iqc-checks-text">${escHtml(z.checks || '')}</span>`;
+  const armCount = iqcZoneArmCount(z);
+  const countedLabel = iqcZoneCountedLabel(z);
+  const derived = armCount > 0 || !!countedLabel;
+  const resultControl = derived
+    ? `<div class="iqc-arm-summary${countedLabel ? ' iqc-count-summary' : ''}" data-id="${escHtml(z.id)}"><span class="iqc-arm-summary-label">Overall</span><span class="iqc-arm-summary-value">-</span></div>`
+    : `<select class="form-input iqc-result" data-id="${escHtml(z.id)}"><option value=""></option>${resultOpts}</select>`;
+  const armPanel = armCount ? (() => {
+    const arms = Array.from({ length: armCount }, (_, i) => String(i + 1));
     return `
-      <div class="iqc-row${armCount ? ' iqc-row-arms' : ''}" data-id="${escHtml(z.id)}">
-        ${zoneCell}
-        <div class="iqc-checks-cell">${checksCell}</div>
-        ${resultControl}
-        <input type="text" class="form-input iqc-remark" data-id="${escHtml(z.id)}" placeholder="Remark" />
-        ${armPanel}
+      <div class="iqc-arm-panel" role="group" aria-label="Result for each arm">
+        <span class="iqc-arm-panel-title">Select result for each arm</span>
+        <div class="iqc-arm-grid">
+          ${arms.map(n => `<label class="iqc-arm-field"><span class="iqc-arm-label">Arm ${n}</span><select class="form-input iqc-arm-result" data-id="${escHtml(z.id)}" data-arm="${n}" aria-label="Arm ${n} result" onchange="onIqcArmResultChange(this)"><option value=""></option>${resultOpts}</select></label>`).join('')}
+        </div>
       </div>`;
-  }).join('');
+  })() : '';
+  const countPanel = countedLabel ? (() => {
+    const countOpts = Array.from({ length: IQC_COUNT_MAX + 1 }, (_, n) => `<option value="${n}">${n}</option>`).join('');
+    return `
+      <div class="iqc-arm-panel iqc-count-panel" role="group" aria-label="Inspect each ${escHtml(countedLabel)}">
+        <div class="iqc-count-head">
+          <span class="iqc-arm-panel-title">How many ${escHtml(countedLabel)} are on this drone?</span>
+          <select class="form-input iqc-count-select" data-id="${escHtml(z.id)}" aria-label="Number of ${escHtml(countedLabel)} on this drone" onchange="onIqcCountChange(this)"><option value=""></option>${countOpts}</select>
+        </div>
+        <div class="iqc-count-items"></div>
+      </div>`;
+  })() : '';
+  const photoPanel = z.editable && z.photoRequired ? (() => {
+    const key = iqcRowPhotoKey(z.id);
+    return `
+      <div class="iqc-row-photo-panel" data-photo-for="${escHtml(z.id)}">
+        <div class="iqc-row-photo-head">
+          <button type="button" class="btn-add-evidence iqc-row-photo-btn" onclick="captureEvidenceImage('${escJsAttr(key)}')">${iconSvg('camera')} Capture photo <span class="iqc-photo-required-tag">Required</span></button>
+          <span class="iqc-row-photo-note">Photo is mandatory for this added item. Checks and remarks are optional.</span>
+        </div>
+        <input type="file" id="${escHtml(key)}-capture" accept="image/*" capture="environment" style="display:none;" onchange="onEvidencePicked('${escHtml(key)}', this)" />
+        <div class="image-evidence-list iqc-row-photo-list" id="${escHtml(key)}-list"></div>
+      </div>`;
+  })() : '';
+  const rowClass = 'iqc-row' +
+    (armCount ? ' iqc-row-arms' : '') +
+    (countedLabel ? ' iqc-row-counted' : '') +
+    (z.editable && z.photoRequired ? ' iqc-row-custom' : '');
+  return `
+    <div class="${rowClass}" data-id="${escHtml(z.id)}"${countedLabel ? ` data-counted-label="${escHtml(countedLabel)}"` : ''}${isCustom ? ' data-custom="1"' : ''}>
+      ${zoneCell}
+      <div class="iqc-checks-cell">${checksCell}</div>
+      ${resultControl}
+      <input type="text" class="form-input iqc-remark" data-id="${escHtml(z.id)}" placeholder="Remark" />
+      ${armPanel || countPanel}
+      ${photoPanel}
+    </div>`;
+}
+
+function buildIqcRowsHTML() {
+  const zones = iqcZonesList();
+  const rows = zones.map(z => buildIqcRowHTML(z)).join('');
+  const hasExtraRows = zones.some(z => z.editable && z.photoRequired);
+  const addBar = hasExtraRows
+    ? `<div class="iqc-add-row-bar">
+        <button type="button" class="btn-add-evidence iqc-add-row-btn" onclick="addIqcCustomRow(this)">+ Add another item</button>
+        <span class="iqc-add-row-note">For any extra accessory not listed above. Each added item needs a captured photo; checks and remarks are optional.</span>
+      </div>`
+    : '';
+  return rows + addBar;
+}
+
+function iqcNextCustomRowId(body) {
+  let max = 4;
+  if (body) {
+    body.querySelectorAll('.iqc-row[data-id]').forEach(row => {
+      const m = /^E(\d+)$/.exec(String(row.dataset.id || ''));
+      if (m) max = Math.max(max, Number(m[1]));
+    });
+  }
+  return 'E' + (max + 1);
+}
+
+function ensureIqcCustomRow(wrapper, zoneId) {
+  if (!wrapper || !/^E\d+$/.test(String(zoneId || ''))) return null;
+  const body = wrapper.querySelector('.iqc-table-body');
+  if (!body) return null;
+  const existing = body.querySelector(`.iqc-row[data-id="${zoneId}"]`);
+  if (existing) return existing;
+  const n = Number(String(zoneId).slice(1));
+  const zone = { id: zoneId, code: 'E.' + n + '.', name: '', editable: true, photoRequired: true };
+  const tmp = document.createElement('div');
+  tmp.innerHTML = buildIqcRowHTML(zone, { custom: true });
+  const row = tmp.firstElementChild;
+  if (!row) return null;
+  row.dataset.custom = '1';
+  const bar = body.querySelector('.iqc-add-row-bar');
+  if (bar) body.insertBefore(row, bar);
+  else body.appendChild(row);
+  const key = iqcRowPhotoKey(zoneId);
+  if (!evidenceState[key]) evidenceState[key] = [];
+  renderImageEvidence(key);
+  return row;
+}
+
+function addIqcCustomRow(btn) {
+  const wrapper = btn && btn.closest ? btn.closest('.iqc-table-wrapper') : document.querySelector('.iqc-table-wrapper');
+  if (!wrapper) return null;
+  const body = wrapper.querySelector('.iqc-table-body');
+  if (!body) return null;
+  // Any visible add button means Section E is present; pick the next free E id so
+  // each added row keeps its data across saves and config re-renders.
+  const zoneId = iqcNextCustomRowId(body);
+  const row = ensureIqcCustomRow(wrapper, zoneId);
+  if (row) {
+    if (typeof markSectionDirty === 'function') markSectionDirty('sec-c');
+    saveDraft('sec-c');
+    if (typeof refreshInspectorSoon === 'function') refreshInspectorSoon();
+    const nameInput = row.querySelector('.iqc-name');
+    if (nameInput && nameInput.focus) nameInput.focus();
+  }
+  return row;
+}
+
+function removeIqcCustomRow(btn) {
+  const row = btn && btn.closest ? btn.closest('.iqc-row') : null;
+  if (!row || row.dataset.custom !== '1') return;
+  const zoneId = row.dataset.id || '';
+  const key = iqcRowPhotoKey(zoneId);
+  const entries = evidenceState[key] || [];
+  entries.forEach(e => { if (e && e.url) { try { URL.revokeObjectURL(e.url); } catch (_) {} } });
+  delete evidenceState[key];
+  row.remove();
+  if (typeof markSectionDirty === 'function') markSectionDirty('sec-c');
+  saveDraft('sec-c');
+  if (typeof refreshInspectorSoon === 'function') refreshInspectorSoon();
 }
 
 function openInwardOptionsModal() {
@@ -18659,44 +18817,63 @@ function cleanIqcZones(list) {
     const o = { id: id || ('z' + out.length), code, name, checks };
     if (z.header) o.header = true;
     if (z.editable) o.editable = true;
-    // Per-arm result rows (A.1 All Four Arms). If an older saved config predates
-    // the `arms` property, restore the default by id so existing deployments get
-    // the four arm dropdowns without re-saving the admin config.
+    const def = IQC_ZONES_DEFAULTS.find(d => d.id === o.id);
+    // Per-arm result rows (A.1 All Four Arms) and the counted ODS row (D.8)
+    // restore their defaults by id so older saved configs get them too.
     if (!o.header && !o.editable) {
-      const def = IQC_ZONES_DEFAULTS.find(d => d.id === o.id);
       const rawArms = Number(z.arms || (def && def.arms) || 0);
       const arms = Math.round(rawArms);
       if (arms >= 2) o.arms = Math.min(8, arms);
+      const counted = String(z.counted || (def && def.counted) || '').trim();
+      if (counted) o.counted = counted.slice(0, 24);
     }
+    if (o.editable && (z.photoRequired || (def && def.photoRequired))) o.photoRequired = true;
     out.push(o);
   });
   if (!out.length) return null;
-  // D.2 Antennas was split into Drone Antennas, RC Antennas and Antenna Mount.
-  // Migrate an older saved config once, detected by the legacy single-row label,
-  // without discarding any other customisations in the config.
-  const oldAntennas = out.find(z => !z.header && !z.editable &&
-    (z.id === 'D2' || z.code === 'D.2.') && /^antennas$/i.test(String(z.name || '').trim()));
+
+  // D.2 Antennas was expanded into Drone Antennas, RC Antennas, Antenna Mount and
+  // Helical/PPK Antenna. Migrate older saved configs once, keeping all other rows.
+  const oldAntennas = out.find(z => !z.header && !z.editable && z.id === 'D2' &&
+    /antennas/i.test(String(z.name || '').trim()) && !/drone|rc/i.test(String(z.name || '')));
   if (oldAntennas) {
     oldAntennas.code = 'D.2.';
     oldAntennas.name = 'Drone Antennas';
     if (!oldAntennas.checks) oldAntennas.checks = 'Missing, Damage, Scratch';
-    const di = out.indexOf(oldAntennas);
-    if (!out.some(z => z.id === 'D2b')) {
-      const rc = IQC_ZONES_DEFAULTS.find(d => d.id === 'D2b');
-      if (rc) out.splice(di + 1, 0, JSON.parse(JSON.stringify(rc)));
-    }
-    if (!out.some(z => z.id === 'D2c')) {
-      const mount = IQC_ZONES_DEFAULTS.find(d => d.id === 'D2c');
-      if (mount) out.splice(di + 2, 0, JSON.parse(JSON.stringify(mount)));
-    }
-    const renumber = {
-      D3: 'D.5.', D4: 'D.6.', D5a: 'D.7.', D5b: 'D.8.',
-      D5I: 'D.8.I', D5II: 'D.8.II', D5III: 'D.8.III',
-    };
-    out.forEach(z => {
-      if (renumber[z.id]) z.code = renumber[z.id];
-    });
   }
+  const d2row = out.find(z => !z.header && !z.editable && z.id === 'D2');
+  const hasDHeader = out.some(z => z.header && (z.id === 'D' || String(z.code || '').trim().toUpperCase() === 'D'));
+  const missingD = ['D2b', 'D2c', 'D2d'].filter(id => !out.some(z => z.id === id));
+  if (d2row && hasDHeader && (oldAntennas || missingD.length)) {
+    let anchor = d2row;
+    ['D2b', 'D2c', 'D2d'].forEach(id => {
+      const existing = out.find(z => z.id === id);
+      if (existing) { anchor = existing; return; }
+      const def = IQC_ZONES_DEFAULTS.find(d => d.id === id);
+      if (!def) return;
+      const at = out.indexOf(anchor) + 1;
+      out.splice(at, 0, JSON.parse(JSON.stringify(def)));
+      anchor = out[at];
+    });
+    const finalCodes = {
+      D1: 'D.1.', D2: 'D.2.', D2b: 'D.3.', D2c: 'D.4.', D2d: 'D.5.',
+      D3: 'D.6.', D4: 'D.7.', D5a: 'D.8.', D5b: 'D.9.',
+      D5I: 'D.9.I', D5II: 'D.9.II', D5III: 'D.9.III',
+    };
+    out.forEach(z => { if (finalCodes[z.id]) z.code = finalCodes[z.id]; });
+  }
+  // Sensor/Payload was renamed to Payload; migrate older saved configs in place.
+  out.forEach(z => {
+    if (z.id === 'D5b' && /^sensor\s*\/\s*payload$/i.test(String(z.name || '').trim())) z.name = 'Payload';
+  });
+
+  // E.4/E.5 were two fixed blank rows; now one blank row plus a per-inspection
+  // "+ Add item" button. Drop the old second blank row from saved configs.
+  const e5idx = out.findIndex(z => z.id === 'E5' && z.editable && !String(z.name || '').trim());
+  if (e5idx > -1) out.splice(e5idx, 1);
+  out.forEach(z => {
+    if (z.id === 'E4' && z.editable) z.photoRequired = true;
+  });
   return out;
 }
 
@@ -18705,23 +18882,136 @@ function iqcZoneArmCount(z) {
   return n >= 2 ? Math.min(8, n) : 0;
 }
 
+function iqcZoneCountedLabel(z) {
+  const s = String((z && z.counted) || '').trim();
+  return s ? s.slice(0, 24) : '';
+}
+
+const IQC_COUNT_MAX = 8;
+
+function iqcDeriveResultFromVals(vals) {
+  const cleaned = (vals || []).map(v => String(v == null ? '' : v).trim());
+  if (!cleaned.length || cleaned.some(v => !v)) return '';
+  const fail = cleaned.find(v => /^(fail|nok|no|defect|damaged)$/i.test(v));
+  if (fail) return fail;
+  const na = cleaned.find(v => /^(na|n\/a|not applicable)$/i.test(v));
+  if (na && cleaned.every(v => /^(na|n\/a|not applicable)$/i.test(v))) return na;
+  const pass = cleaned.find(v => /^(pass|ok|yes|good)$/i.test(v));
+  if (pass) return pass;
+  return cleaned.every(v => v.toLowerCase() === cleaned[0].toLowerCase()) ? cleaned[0] : '';
+}
+
 // Overall row result derived from the per-arm results. Any failing arm fails the
 // whole item; all-NA is NA; otherwise a complete non-failing set is PASS.
 function iqcDeriveResultFromArms(arms, count) {
   const vals = [];
-  for (let i = 1; i <= count; i++) {
-    const v = String((arms && arms[String(i)]) || '').trim();
-    if (!v) return '';
-    vals.push(v);
+  for (let i = 1; i <= count; i++) vals.push((arms && arms[String(i)]) || '');
+  return iqcDeriveResultFromVals(vals);
+}
+
+function iqcDeriveCountedResult(count, items) {
+  const n = Math.floor(Number(count) || 0);
+  if (n <= 0) {
+    return iqcResultOptions.find(o => /^(na|n\/a|not applicable)$/i.test(String(o).trim())) || '';
   }
-  if (!vals.length) return '';
-  const fail = vals.find(v => /^(fail|nok|no|defect|damaged)$/i.test(v));
-  if (fail) return fail;
-  const na = vals.find(v => /^(na|n\/a|not applicable)$/i.test(v));
-  if (na && vals.every(v => /^(na|n\/a|not applicable)$/i.test(v))) return na;
-  const pass = vals.find(v => /^(pass|ok|yes|good)$/i.test(v));
-  if (pass) return pass;
-  return vals.every(v => v.toLowerCase() === vals[0].toLowerCase()) ? vals[0] : '';
+  const vals = [];
+  for (let i = 1; i <= n; i++) {
+    const rec = items && items[String(i)];
+    vals.push(rec && typeof rec === 'object' ? (rec.result || '') : (rec || ''));
+  }
+  return iqcDeriveResultFromVals(vals);
+}
+
+function iqcCountItemsFromRow(row) {
+  if (!row) return { count: null, items: {} };
+  const countEl = row.querySelector('.iqc-count-select');
+  const raw = countEl ? String(countEl.value == null ? '' : countEl.value).trim() : '';
+  const count = raw === '' ? null : Math.max(0, Math.min(IQC_COUNT_MAX, Math.floor(Number(raw) || 0)));
+  const items = {};
+  row.querySelectorAll('.iqc-count-item').forEach(item => {
+    const k = String(item.dataset.item || '');
+    if (!k) return;
+    const sel = item.querySelector('.iqc-count-item-result');
+    items[k] = { result: sel ? sel.value || '' : '' };
+  });
+  return { count, items };
+}
+
+function updateIqcCountSummary(row) {
+  if (!row) return '';
+  const summary = row.querySelector('.iqc-arm-summary');
+  if (!summary) return '';
+  const { count, items } = iqcCountItemsFromRow(row);
+  const derived = count === null ? '' : iqcDeriveCountedResult(count, items);
+  const legacy = summary.dataset.legacyResult || '';
+  const anyItem = Object.keys(items).some(k => items[k] && String(items[k].result || '').trim());
+  let text = '-';
+  if (count === null) text = legacy || '-';
+  else if (count === 0) text = derived || 'NA';
+  else if (derived) text = derived;
+  else if (anyItem) text = 'Incomplete';
+  const valueEl = summary.querySelector('.iqc-arm-summary-value');
+  if (valueEl) valueEl.textContent = text;
+  summary.classList.toggle('is-pass', /^(pass|ok|yes|good)$/i.test(text));
+  summary.classList.toggle('is-fail', /^(fail|nok|no|defect|damaged)$/i.test(text));
+  summary.classList.toggle('is-na', /^(na|n\/a|not applicable)$/i.test(text));
+  return derived;
+}
+
+function renderIqcCountItems(row, opts) {
+  if (!row) return;
+  const box = row.querySelector('.iqc-count-items');
+  if (!box) return;
+  const countEl = row.querySelector('.iqc-count-select');
+  const raw = countEl ? String(countEl.value == null ? '' : countEl.value).trim() : '';
+  const count = raw === '' ? null : Math.max(0, Math.min(IQC_COUNT_MAX, Math.floor(Number(raw) || 0)));
+  const label = row.dataset.countedLabel || 'Item';
+  const prev = (opts && opts.items) || {};
+  if (!opts && box.children && box.children.length) {
+    box.querySelectorAll('.iqc-count-item').forEach(it => {
+      const k = String(it.dataset.item || '');
+      const sel = it.querySelector('.iqc-count-item-result');
+      if (k) prev[k] = { result: sel ? sel.value || '' : '' };
+    });
+  }
+  if (count === null || count <= 0) {
+    box.innerHTML = count === 0
+      ? `<span class="iqc-count-empty">No ${escHtml(label)} on this drone - result is set to NA.</span>`
+      : '';
+    updateIqcCountSummary(row);
+    return;
+  }
+  const optsHtml = iqcResultOptions.map(o => `<option value="${escHtml(o)}">${escHtml(o)}</option>`).join('');
+  let html = '';
+  for (let i = 1; i <= count; i++) {
+    const rec = prev[String(i)];
+    const val = rec && typeof rec === 'object' ? (rec.result || '') : (rec || '');
+    const selected = (o) => (String(o) === String(val) ? ' selected' : '');
+    html += `<label class="iqc-count-item" data-item="${i}">
+      <span class="iqc-count-item-label">${escHtml(label)} ${i}</span>
+      <select class="form-input iqc-count-item-result" data-id="${escHtml(row.dataset.id || '')}" data-item="${i}" aria-label="${escHtml(label)} ${i} result" onchange="onIqcCountItemChange(this)">
+        <option value=""></option>${iqcResultOptions.map(o => `<option value="${escHtml(o)}"${selected(o)}>${escHtml(o)}</option>`).join('')}
+      </select>
+    </label>`;
+  }
+  box.innerHTML = html;
+  updateIqcCountSummary(row);
+}
+
+function onIqcCountChange(el) {
+  const row = el && el.closest ? el.closest('.iqc-row') : null;
+  if (!row) return;
+  const summary = row.querySelector('.iqc-arm-summary');
+  if (summary && summary.dataset.legacyResult) summary.dataset.legacyResult = '';
+  renderIqcCountItems(row);
+}
+
+function onIqcCountItemChange(el) {
+  const row = el && el.closest ? el.closest('.iqc-row') : null;
+  if (!row) return;
+  const summary = row.querySelector('.iqc-arm-summary');
+  if (summary && summary.dataset.legacyResult) summary.dataset.legacyResult = '';
+  updateIqcCountSummary(row);
 }
 
 function iqcArmsFromRow(row) {
@@ -18829,6 +19119,17 @@ function reRenderIqcTables() {
         arms = {};
         armEls.forEach(el => { if (el.dataset.arm) arms[el.dataset.arm] = el.value || ''; });
       }
+      const countEl = row.querySelector('.iqc-count-select');
+      let count = null, countItems = null;
+      if (countEl) {
+        count = countEl.value == null ? '' : String(countEl.value);
+        countItems = {};
+        row.querySelectorAll('.iqc-count-item').forEach(it => {
+          const k = String(it.dataset.item || '');
+          const sel = it.querySelector('.iqc-count-item-result');
+          if (k) countItems[k] = { result: sel ? sel.value || '' : '' };
+        });
+      }
       const summary = row.querySelector('.iqc-arm-summary');
       prior[id] = {
         result: row.querySelector('.iqc-result')?.value || '',
@@ -18836,12 +19137,16 @@ function reRenderIqcTables() {
         name:   row.querySelector('.iqc-name')?.value || '',
         checks: row.querySelector('.iqc-checks')?.value || '',
         arms,
+        count,
+        countItems,
+        custom: row.dataset.custom === '1',
         legacyResult: (summary && summary.dataset.legacyResult) || '',
       };
     });
     body.innerHTML = buildIqcRowsHTML();
     Object.entries(prior).forEach(([id, cell]) => {
-      const row = body.querySelector(`.iqc-row[data-id="${id}"]`);
+      let row = body.querySelector(`.iqc-row[data-id="${id}"]`);
+      if (!row && cell.custom && /^E\d+$/.test(id)) row = ensureIqcCustomRow(w, id);
       if (!row) return;
       const resultEl = row.querySelector('.iqc-result');
       if (resultEl && cell.result) resultEl.value = cell.result;
@@ -18856,6 +19161,14 @@ function reRenderIqcTables() {
         if (summary && cell.legacyResult) summary.dataset.legacyResult = cell.legacyResult;
         updateIqcArmSummary(row);
       }
+      const countEl = row.querySelector('.iqc-count-select');
+      if (countEl && cell.count !== null && cell.count !== undefined) {
+        countEl.value = cell.count;
+        const summary = row.querySelector('.iqc-arm-summary');
+        if (summary && cell.legacyResult) summary.dataset.legacyResult = cell.legacyResult;
+        renderIqcCountItems(row, { items: cell.countItems || {} });
+      }
+      if (row.querySelector('.iqc-row-photo-panel')) renderImageEvidence(iqcRowPhotoKey(id));
     });
   });
 }
@@ -18952,6 +19265,7 @@ function applyIqcConfigFromModal() {
     else if (type === 'editable') z.editable = true;
     const prev = iqcZonesList().find(p => p.id === id);
     if (prev && iqcZoneArmCount(prev)) z.arms = iqcZoneArmCount(prev);
+    if (prev && iqcZoneCountedLabel(prev)) z.counted = iqcZoneCountedLabel(prev);
     newZones.push(z);
   });
   // Saving an accidentally emptied table must not leave every IR with a blank
@@ -19167,9 +19481,20 @@ function populateFieldValue(sectionId, fieldId, value, isDraft = false) {
   // not a declared field; attach it to the field's player rather than dropping it.
   if (/_audio_links$/.test(fieldId)) {
     const base = fieldId.replace(/_audio_links$/, '');
-    const link = safeUrl(String(value || '').split(',')[0].trim());
+    const rawLink = String(value || '').split(',')[0].trim();
+    if (!rawLink) {
+      // An explicit empty `_audio_links` value (a deleted-audio marker in a
+      // draft) clears any loaded note, even when the saved record had a link.
+      if (audioNotes[base]) {
+        delete audioNotes[base];
+        refreshAudioNote(base);
+      }
+      return;
+    }
+    const link = safeUrl(rawLink);
     if (link) {
       audioNotes[base] = Object.assign(audioNotes[base] || {}, { link: link, file: null });
+      delete audioNotes[base].deleted;
       refreshAudioNote(base);
     }
     return;
@@ -19283,16 +19608,22 @@ function populateFieldValue(sectionId, fieldId, value, isDraft = false) {
     if (!wrapper) return;
     Object.entries(value).forEach(([zoneId, cell]) => {
       if (!cell) return;
-      const resultEl = wrapper.querySelector(`.iqc-result[data-id="${zoneId}"]`);
-      const remarkEl = wrapper.querySelector(`.iqc-remark[data-id="${zoneId}"]`);
-      const nameEl   = wrapper.querySelector(`.iqc-name[data-id="${zoneId}"]`);
-      const checksEl = wrapper.querySelector(`.iqc-checks[data-id="${zoneId}"]`);
+      let row = wrapper.querySelector(`.iqc-row[data-id="${zoneId}"]`);
+      // Saved or drafted data may contain extra E.5, E.6... blank rows added with
+      // the "+ Add another item" button. Recreate them before filling values.
+      if (!row && /^E\d+$/.test(String(zoneId))) {
+        row = ensureIqcCustomRow(wrapper, zoneId);
+      }
+      if (!row) return;
+      const resultEl = row.querySelector('.iqc-result');
+      const remarkEl = row.querySelector('.iqc-remark');
+      const nameEl   = row.querySelector('.iqc-name');
+      const checksEl = row.querySelector('.iqc-checks');
       if (resultEl) resultEl.value = cell.result || '';
       if (remarkEl) remarkEl.value = cell.remark || '';
       if (nameEl)   nameEl.value   = cell.name || '';
       if (checksEl) checksEl.value = cell.checks || '';
-      const row = wrapper.querySelector(`.iqc-row[data-id="${zoneId}"]`);
-      const armEls = row ? row.querySelectorAll('.iqc-arm-result') : [];
+      const armEls = row.querySelectorAll('.iqc-arm-result');
       if (armEls.length) {
         const arms = (cell.arms && typeof cell.arms === 'object') ? cell.arms : {};
         armEls.forEach(el => {
@@ -19301,6 +19632,22 @@ function populateFieldValue(sectionId, fieldId, value, isDraft = false) {
         const summary = row.querySelector('.iqc-arm-summary');
         if (summary) summary.dataset.legacyResult = (!cell.arms && cell.result) ? cell.result : '';
         updateIqcArmSummary(row);
+      }
+      const countEl = row.querySelector('.iqc-count-select');
+      if (countEl) {
+        const hasCount = cell.count !== undefined && cell.count !== null && String(cell.count).trim() !== '';
+        countEl.value = hasCount ? String(cell.count) : '';
+        const summary = row.querySelector('.iqc-arm-summary');
+        if (summary) summary.dataset.legacyResult = (!hasCount && cell.result) ? cell.result : '';
+        renderIqcCountItems(row, { items: (cell.items && typeof cell.items === 'object') ? cell.items : {} });
+        if (!hasCount) updateIqcCountSummary(row);
+      }
+      if (row.querySelector('.iqc-row-photo-panel')) {
+        const photoKey = iqcRowPhotoKey(zoneId);
+        const photos = savedEvidenceEntries(sectionId, photoKey, cell.photos, isDraft)
+          .map(e => ({ caption: e.caption || '', link: e.link || '', file: null, url: null, type: e.type || '', name: e.name || '' }));
+        evidenceState[photoKey] = photos;
+        renderImageEvidence(photoKey);
       }
     });
     return;
@@ -19497,8 +19844,33 @@ function collectSectionValues(sectionId) {
               cell.result = (summary && summary.dataset.legacyResult) || '';
             }
           }
+          const countEl = row.querySelector('.iqc-count-select');
+          if (countEl) {
+            const countInfo = iqcCountItemsFromRow(row);
+            if (countInfo.count === null) {
+              const summary = row.querySelector('.iqc-arm-summary');
+              cell.result = (summary && summary.dataset.legacyResult) || '';
+            } else {
+              cell.count = countInfo.count;
+              cell.itemLabel = row.dataset.countedLabel || '';
+              cell.items = countInfo.count > 0 ? countInfo.items : {};
+              cell.result = iqcDeriveCountedResult(countInfo.count, countInfo.items);
+            }
+          }
+          const photoKey = iqcRowPhotoKey(zoneId);
+          const photoEntries = evidenceState[photoKey] || [];
+          const photoMeta = photoEntries.map(e => ({
+            caption: e.caption || '', link: e.link || '', type: e.type || '', name: e.name || ''
+          }));
+          if (photoMeta.length) {
+            cell.photos = photoMeta;
+            const pendingPhotos = photoEntries.filter(e => e && e.file).map(e => e.file);
+            if (pendingPhotos.length) fileFields.push({ id: photoKey, files: pendingPhotos });
+          }
           const hasArms = !!(cell.arms && Object.values(cell.arms).some(v => String(v || '').trim()));
-          if (cell.result || remark || cell.name || cell.checks || hasArms) tableData[zoneId] = cell;
+          const hasCounted = countEl && cell.count !== undefined && cell.count !== null;
+          const hasPhotos = photoMeta.length > 0;
+          if (cell.result || remark || cell.name || cell.checks || hasArms || hasCounted || hasPhotos) tableData[zoneId] = cell;
         });
       }
       fieldValues[field.id] = tableData;
@@ -19511,9 +19883,14 @@ function collectSectionValues(sectionId) {
       // Drive. A newly recorded file rides the same save and the backend overwrites the
       // link with the new one.
       const note = audioNotes[field.id];
-      const savedLink = (note && note.link) || currentSectionData?.[sectionId]?.[field.id + '_audio_links'];
-      if (savedLink) fieldValues[field.id + '_audio_links'] = savedLink;
-      if (note && note.file) fileFields.push({ id: field.id + '_audio', files: [note.file] });
+      const deleted = !!(note && note.deleted);
+      if (deleted) {
+        fieldValues[field.id + '_audio_links'] = '';
+      } else {
+        const savedLink = (note && note.link) || currentSectionData?.[sectionId]?.[field.id + '_audio_links'];
+        if (savedLink) fieldValues[field.id + '_audio_links'] = savedLink;
+        if (note && note.file) fileFields.push({ id: field.id + '_audio', files: [note.file] });
+      }
     } else {
       const el = document.getElementById(field.id);
       if (el) fieldValues[field.id] = el.value;
@@ -20110,12 +20487,64 @@ function inspectorSectionFindings(sectionId, ir) {
         }
         return false;
       }
+      const countedLabel = iqcZoneCountedLabel(z);
+      if (countedLabel) {
+        const hasCount = cell.count !== undefined && cell.count !== null && String(cell.count).trim() !== '';
+        if (!hasCount) return !String(cell.result || '').trim();
+        const n = Math.max(0, Math.min(IQC_COUNT_MAX, Math.floor(Number(cell.count) || 0)));
+        if (n <= 0) return false;
+        const items = (cell.items && typeof cell.items === 'object') ? cell.items : {};
+        for (let i = 1; i <= n; i++) {
+          const rec = items[String(i)];
+          const result = rec && typeof rec === 'object' ? rec.result : rec;
+          if (!String(result || '').trim()) return true;
+        }
+        return false;
+      }
       return !String(cell.result || '').trim();
     });
     if (missing.length) {
       add('R-05b', 'block',
-        'Every IQC zone needs PASS, FAIL or NA (and each arm of A.1 needs its own result). Still missing: ' +
+        'Every IQC zone needs PASS, FAIL or NA (each arm of A.1 and each selected ODS item needs its own result). Still missing: ' +
         missing.map(z => z.code || z.id).join(', ') + '.', 'c_iqcTable');
+    }
+    const zonesById = new Map(iqcZonesList().map(z => [z.id, z]));
+    const customZones = [];
+    Object.keys(table).forEach(id => {
+      if (!/^E\d+$/.test(String(id)) || Number(String(id).slice(1)) < 4) return;
+      const z = zonesById.get(id);
+      if (z && !(z.editable && z.photoRequired)) return;
+      if (!customZones.some(x => x.id === id)) {
+        customZones.push({ id, code: (z && z.code) || ('E.' + Number(String(id).slice(1)) + '.') });
+      }
+    });
+    iqcZonesList().forEach(z => {
+      if (!(z.editable && z.photoRequired)) return;
+      if (table[z.id] && !customZones.some(x => x.id === z.id)) {
+        customZones.push({ id: z.id, code: z.code || z.id });
+      }
+    });
+    const customIncomplete = [], photoMissing = [];
+    customZones.forEach(({ id, code }) => {
+      const cell = table[id] || {};
+      const photos = Array.isArray(cell.photos)
+        ? cell.photos.filter(p => p && (p.link || p.name || p.caption || p.file))
+        : [];
+      const used = !!(String(cell.name || '').trim() || String(cell.checks || '').trim() ||
+                      String(cell.result || '').trim() || String(cell.remark || '').trim() || photos.length);
+      if (!used) return;
+      if (!String(cell.name || '').trim() || !String(cell.result || '').trim()) customIncomplete.push(code);
+      if (!photos.length) photoMissing.push(code);
+    });
+    if (customIncomplete.length) {
+      add('R-139', 'block',
+        'Custom accessory rows need an item name and PASS, FAIL or NA result (checks and remarks are optional): ' +
+        customIncomplete.join(', ') + '.', 'c_iqcTable');
+    }
+    if (photoMissing.length) {
+      add('R-140', 'block',
+        'A photo is mandatory for each custom accessory item - use the Capture photo button on: ' +
+        photoMissing.join(', ') + '.', 'c_iqcTable');
     }
   }
 
@@ -20409,6 +20838,22 @@ function collectSectionAttachments(sectionId) {
         });
       });
     }
+  }
+  // Per-row IQC photos (custom accessory rows) live under synthetic evidence keys.
+  if (sectionId === 'sec-c') {
+    Object.keys(evidenceState).forEach(fid => {
+      if (!/^c_iqcTable_photo_/.test(fid)) return;
+      const entries = evidenceState[fid] || [];
+      entries.forEach((e, i) => {
+        if (!e || !e.file || typeof e.file !== 'object') return;
+        items.push({
+          kind: 'evidence', uploadFieldId: fid, fieldId: fid, index: i,
+          name: e.file.name || e.name || 'photo.jpg',
+          mime: (typeof resolveFileMime === 'function' && resolveFileMime(e.file)) || e.file.type || '',
+          type: e.type || 'image', caption: e.caption || '', blob: e.file,
+        });
+      });
+    });
   }
   return items;
 }
@@ -21262,6 +21707,23 @@ const EXPORT_TABLES = {
           .join(', ');
         if (armText) result = (result ? result + ' (' + armText + ')' : armText);
       }
+      if (cell.count !== undefined && cell.count !== null && cell.items && typeof cell.items === 'object') {
+        const label = cell.itemLabel || 'Item';
+        const itemText = Object.keys(cell.items)
+          .filter(i => {
+            const rec = cell.items[i];
+            const val = rec && typeof rec === 'object' ? rec.result : rec;
+            return String(val || '').trim();
+          })
+          .sort((a, b) => Number(a) - Number(b))
+          .map(i => {
+            const rec = cell.items[i];
+            const val = rec && typeof rec === 'object' ? rec.result : rec;
+            return label + ' ' + i + ': ' + String(val).trim();
+          })
+          .join(', ');
+        if (itemText) result = (result ? result + ' (' + itemText + ')' : itemText);
+      }
       return [cell.name || k, result, cell.remark || ''];
     }),
   },
@@ -21945,7 +22407,12 @@ async function refreshEvidenceLinksAfterSave(sectionId, irNumber) {
   const cpFields = fields
     .filter(f => f.type === 'checkpointEvidence')
     .map(f => ({ id: f.id + '_attach', type: 'checkpointEvidence' }));
-  const allEvFields = evFields.concat(cpFields);
+  const iqcPhotoFields = sectionId === 'sec-c'
+    ? Object.keys(evidenceState)
+        .filter(k => /^c_iqcTable_photo_/.test(k) && (evidenceState[k] || []).length)
+        .map(k => ({ id: k, type: 'iqcPhoto' }))
+    : [];
+  const allEvFields = evFields.concat(cpFields, iqcPhotoFields);
   const audioFields = fields
     .filter(f => f.type === 'textarea')
     .map(f => ({ id: f.id, type: 'audio' }));
@@ -21962,9 +22429,11 @@ async function refreshEvidenceLinksAfterSave(sectionId, irNumber) {
       const secFields = data.sections[sectionId] || {};
       allEvFields.forEach(f => mergeEvidenceLinks(f.id, secFields[f.id + '_links']));
       audioFields.forEach(f => {
+        if (audioNotes[f.id] && audioNotes[f.id].deleted) return;
         const link = safeUrl(String(secFields[f.id + '_audio_links'] || '').split(',')[0].trim());
         if (!link) return;
         audioNotes[f.id] = Object.assign(audioNotes[f.id] || {}, { link: link, file: null });
+        delete audioNotes[f.id].deleted;
         refreshAudioNote(f.id);
       });
     }

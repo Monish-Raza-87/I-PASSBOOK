@@ -1201,9 +1201,10 @@
 .iqc-count-panel { align-items: stretch; flex-direction: column; gap: 0.5rem; }
 .iqc-count-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.65rem; }
 .iqc-count-select { flex: 0 0 100px; width: 100px; cursor: pointer; }
+.iqc-count-hint { flex: 1 1 100%; font-size: var(--text-xs); color: var(--ink-gray-5); }
 .iqc-count-items {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
   gap: 6px 10px;
   width: 100%;
 }
@@ -1216,7 +1217,8 @@
   font-weight: var(--weight-medium);
   color: var(--ink-gray-8);
 }
-.iqc-count-item-result { flex: 0 0 96px; width: 96px; cursor: pointer; }
+.iqc-count-item-position { flex: 0 0 108px; width: 108px; cursor: pointer; }
+.iqc-count-item-result { flex: 0 0 92px; width: 92px; cursor: pointer; }
 .iqc-count-empty { font-size: var(--text-xs); color: var(--ink-gray-5); }
 .iqc-row-photo-panel {
   grid-column: 1 / -1;

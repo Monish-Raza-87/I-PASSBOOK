@@ -1674,8 +1674,8 @@ r.ok('...first in showApp, before the landing head is stopped',
   appCode.indexOf('stopBrandTyping();', appCode.indexOf('function showApp()')));
 r.ok('the slow note is armed only on the exchange, never for a refusal that has nothing to wait for',
   appCode.indexOf('armSsoSlowNote();') > appCode.indexOf('if (h.error) {'));
-r.ok('and the exchange has a catch — an unhandled rejection would strand the wait screen',
-  /\.catch\(\(\) => \{[\s\S]{0,400}?showAuth\(\)/.test(waitBlock));
+r.ok('and the exchange has a catch - an unhandled rejection would strand the wait screen',
+  /\.catch\(\(\) => \{[\s\S]{0,400}?(?:showAuth|showAuthErrorCard)\(/.test(waitBlock));
 r.ok('both endings of a failed exchange re-enable the Google button',
   (waitBlock.match(/btn\.disabled = false;/g) || []).length === 2);
 r.ok('the note text is a real timeout, not a promise that never resolves',

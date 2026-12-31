@@ -100,14 +100,24 @@ r.ok('D.5 ODS asks how many ODS are on the drone and hosts dynamic per-ODS items
     const h = T.buildIqcRowsHTML();
     const row = h.match(/<div class="iqc-row iqc-row-counted" data-id="D5a"[\s\S]*?<\/div>\s*<\/div>/);
     return z && T.iqcZoneCountedLabel(z) === 'ODS' && !!row &&
+      JSON.stringify(z.itemOptions) === JSON.stringify(['FRONT', 'BACK', 'LEFT', 'RIGHT', 'BOTTOM']) &&
+      /data-count-options="FRONT\|BACK\|LEFT\|RIGHT\|BOTTOM"/.test(row[0]) &&
       /iqc-count-select/.test(row[0]) &&
       /How many ODS are on this drone\?/.test(row[0]) &&
       /onIqcCountChange\(this\)/.test(row[0]) &&
       /<option value="0">0<\/option>/.test(row[0]) &&
       /<option value="8">8<\/option>/.test(row[0]) &&
       /iqc-count-items/.test(row[0]) &&
-      /iqc-count-summary/.test(row[0]);
+      /iqc-count-summary/.test(row[0]) &&
+      /Then choose the position and result for each ODS\./.test(row[0]);
   })(), T.buildIqcRowsHTML().match(/<div class="iqc-row iqc-row-counted"[\s\S]{0,900}/));
+r.ok('each selected ODS has a position select (FRONT/BACK/LEFT/RIGHT/BOTTOM) beside its result',
+  /class="form-input iqc-count-item-position"/.test(appJs) &&
+  /positions\.map\(p =>/.test(appJs) &&
+  /const positions = iqcCountItemOptionsForRow\(row\);/.test(appJs) &&
+  /position: pos \? pos\.value \|\| '' : ''/.test(appJs) &&
+  /const valPosition = rec && typeof rec === 'object' \? \(rec\.position \|\| ''\) : '';/.test(appJs) &&
+  /itemOptions/.test(appJs));
 r.ok('per-ODS overall result reflects every selected ODS item, with 0 ODS treated as NA',
   (() => {
     const passTwo = T.iqcDeriveCountedResult(2, { 1: { result: 'PASS' }, 2: { result: 'PASS' } }) === 'PASS';
@@ -154,7 +164,7 @@ r.ok('IQC save/load and validation carry the per-arm map and require every arm',
   /cell\.arms\s*=\s*armInfo\.arms/.test(appJs) &&
   /armEls\.forEach\(el => \{\s*if \(el\.dataset\.arm\) el\.value = arms\[el\.dataset\.arm\] \|\| '';/.test(appJs) &&
   /for \(let i = 1; i <= armCount; i\+\+\) \{\s*if \(!String\(arms\[String\(i\)\] \|\| ''\)\.trim\(\)\) return true;/.test(appJs) &&
-  /Every IQC zone needs PASS, FAIL or NA \(each arm of A\.1 and each selected ODS item needs its own result\)/.test(appJs));
+  /Every IQC zone needs PASS, FAIL or NA \(each arm of A\.1 and each selected ODS item needs its position and result\)/.test(appJs));
 r.ok('an older saved IQC config migrates D.2 Antennas and gains the new rows once',
   (() => {
     T.applyIqcConfig({ zones: [

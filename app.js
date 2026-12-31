@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v229';
+const APP_VERSION = 'v230';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -826,6 +826,10 @@ function postJson(fetchFn, fd, retries) {
 // safe to retry.
 const CREDENTIAL_SPENDING_ACTIONS = {
   googleExchange: true,
+  // The backend consumes the ID token hash on the first accepted exchange so a
+  // captured token cannot be replayed. Retrying with the same token would therefore
+  // turn a successful first call with a lost reply into "already used".
+  googleIdExchange: true,
 };
 
 // POST helper for every self-authenticating auth call.
@@ -1881,6 +1885,7 @@ let dispatchChecklistState = {};
 // lines the inspector fills in (extra payloads / accessories). Each non-header
 // row has a PASS/FAIL/NA result dropdown and a per-row remark.
 const IQC_RESULT_OPTIONS_DEFAULTS = ['PASS', 'FAIL', 'NA'];
+const IQC_ODS_POSITIONS = ['FRONT', 'BACK', 'LEFT', 'RIGHT', 'BOTTOM'];
 const IQC_ZONES_DEFAULTS = [
   { id: 'A',      code: 'A',      name: 'Airframe',            header: true },
   { id: 'A1',     code: 'A.1.',  name: 'All Four Arms',       checks: 'Cracks, Bends, Deformations, Loose Arms and Damage To Holes', arms: 4 },
@@ -1902,7 +1907,7 @@ const IQC_ZONES_DEFAULTS = [
   { id: 'D2d',    code: 'D.5.',  name: 'Helical/PPK Antenna', checks: 'Missing, Damage, Scratch' },
   { id: 'D3',     code: 'D.6.',  name: 'Dampeners',          checks: 'Damage, Scratch' },
   { id: 'D4',     code: 'D.7.',  name: 'Radio Controller',   checks: 'Damage, Scratch, Charging Port, Loose Objects Inside, Power On Test and Screen Test' },
-  { id: 'D5a',    code: 'D.8.',  name: 'ODS',                checks: 'Damage, Scratch', counted: 'ODS' },
+  { id: 'D5a',    code: 'D.8.',  name: 'ODS',                checks: 'Damage, Scratch', counted: 'ODS', itemOptions: IQC_ODS_POSITIONS },
   { id: 'D5b',    code: 'D.9.',  name: 'Payload',            checks: 'Damage, Scratch, Loose Objects Inside, SD Card Availability, Payload Cable And Connectors Are Intact' },
   { id: 'D5I',    code: 'D.9.I',  name: '', editable: true },
   { id: 'D5II',   code: 'D.9.II', name: '', editable: true },
@@ -2849,12 +2854,10 @@ function handleGoogleCredential(response) {
   postAuth('googleIdExchange', { idToken: idToken, device: deviceLabel(), version: APP_VERSION })
     .then(d => {
       if (d && d.status === 'ok' && d.sessionToken) { finishAuth(d.email, d); return; }
-      showAuth();
-      setAuthError((d && d.message) || 'Google sign-in failed - use your email and a sign-in code.');
+      showAuthErrorCard((d && d.message) || 'Google sign-in failed - use your email and a sign-in code.');
     })
     .catch(() => {
-      showAuth();
-      setAuthError('Google sign-in failed — check your connection and try again.');
+      showAuthErrorCard('Google sign-in failed - check your connection and try again.');
     });
 }
 
@@ -2973,8 +2976,7 @@ function finishHandoff(h) {
   // A refusal is NOT a wait, so index.html raises no wait screen for one: there is
   // no round trip to sit through, and the door's sentence is already the answer.
   if (h.error) {
-    showAuth();
-    setAuthError(h.error);
+    showAuthErrorCard(h.error);
     return Promise.resolve();
   }
   // A code IS a wait, and the wait screen is already up — index.html raised it
@@ -3010,19 +3012,17 @@ function finishHandoff(h) {
     }
     if (btn) btn.disabled = false;
 
-    // Every refusal is actionable and says what to do instead — ask an admin,
-    // use your email and a sign-in code. showAuth() puts the email form back and
-    // clears the wait screen with it, so the fallback is one tap away.
-    showAuth();
-    setAuthError((d && d.message) || 'Google sign-in failed — use your email and a sign-in code.');
+    // Every refusal is actionable and says what to do instead - ask an admin,
+    // use your email and a sign-in code. showAuthErrorCard() opens the sign-in card
+    // and puts the reason somewhere the person can actually see it.
+    showAuthErrorCard((d && d.message) || 'Google sign-in failed - use your email and a sign-in code.');
   }).catch(() => {
     // The exchange is a POST whose failure postAuth() already turns into a payload,
-    // so this is belt and braces — but it is load-bearing NOW, because without it a
+    // so this is belt and braces - but it is load-bearing NOW, because without it a
     // rejection would leave the wait screen up forever and the only way out would be
     // a reload.
     if (btn) btn.disabled = false;
-    showAuth();
-    setAuthError('Could not reach the backend — use your email and a sign-in code, or try again.');
+    showAuthErrorCard('Could not reach the backend - use your email and a sign-in code, or try again.');
   });
 }
 
@@ -3919,6 +3919,29 @@ function setAuthError(message) {
   if (!el) return;
   el.textContent = message || '';
   el.style.display = message ? 'block' : 'none';
+}
+
+// A failed Google handoff/ID exchange must land on the open sign-in card with the
+// actual reason visible, never on a closed landing page where the error is hidden.
+// When the modern GIS flow failed, keep the legacy domain-scoped account chooser
+// one tap away if it is still configured.
+function showAuthErrorCard(message) {
+  try {
+    if (document.getElementById('landing-film')) document.body.classList.add('login-open');
+  } catch (e) { /* ignore */ }
+  showAuth();
+  try { if (typeof showDoorTab === 'function') showDoorTab('employee'); } catch (e) { /* ignore */ }
+  setAuthError(message || '');
+  try {
+    if (CONFIG && CONFIG.SSO_URL) {
+      const fb = document.getElementById('auth-google-btn');
+      if (fb) {
+        fb.textContent = 'Try Google account chooser instead';
+        fb.style.display = '';
+        fb.disabled = false;
+      }
+    }
+  } catch (e) { /* ignore */ }
 }
 
 function wireAuthForm() {
@@ -18646,6 +18669,7 @@ function buildIqcRowHTML(z, opts) {
         <div class="iqc-count-head">
           <span class="iqc-arm-panel-title">How many ${escHtml(countedLabel)} are on this drone?</span>
           <select class="form-input iqc-count-select" data-id="${escHtml(z.id)}" aria-label="Number of ${escHtml(countedLabel)} on this drone" onchange="onIqcCountChange(this)"><option value=""></option>${countOpts}</select>
+          <span class="iqc-count-hint">Then choose the position and result for each ${escHtml(countedLabel)}.</span>
         </div>
         <div class="iqc-count-items"></div>
       </div>`;
@@ -18667,7 +18691,7 @@ function buildIqcRowHTML(z, opts) {
     (countedLabel ? ' iqc-row-counted' : '') +
     (z.editable && z.photoRequired ? ' iqc-row-custom' : '');
   return `
-    <div class="${rowClass}" data-id="${escHtml(z.id)}"${countedLabel ? ` data-counted-label="${escHtml(countedLabel)}"` : ''}${isCustom ? ' data-custom="1"' : ''}>
+    <div class="${rowClass}" data-id="${escHtml(z.id)}"${countedLabel ? ` data-counted-label="${escHtml(countedLabel)}" data-count-options="${escHtml(iqcZoneCountItemOptions(z).join('|'))}"` : ''}${isCustom ? ' data-custom="1"' : ''}>
       ${zoneCell}
       <div class="iqc-checks-cell">${checksCell}</div>
       ${resultControl}
@@ -18838,7 +18862,15 @@ function cleanIqcZones(list) {
       const arms = Math.round(rawArms);
       if (arms >= 2) o.arms = Math.min(8, arms);
       const counted = String(z.counted || (def && def.counted) || '').trim();
-      if (counted) o.counted = counted.slice(0, 24);
+      if (counted) {
+        o.counted = counted.slice(0, 24);
+        const rawOpts = Array.isArray(z.itemOptions) ? z.itemOptions
+          : (def && Array.isArray(def.itemOptions) ? def.itemOptions : null);
+        if (rawOpts) {
+          const cleanOpts = rawOpts.map(x => String(x == null ? '' : x).trim()).filter(Boolean).slice(0, 12);
+          if (cleanOpts.length) o.itemOptions = cleanOpts;
+        }
+      }
     }
     if (o.editable && (z.photoRequired || (def && def.photoRequired))) o.photoRequired = true;
     out.push(o);
@@ -18900,6 +18932,20 @@ function iqcZoneCountedLabel(z) {
   return s ? s.slice(0, 24) : '';
 }
 
+function iqcZoneCountItemOptions(z) {
+  if (z && Array.isArray(z.itemOptions)) {
+    const out = z.itemOptions.map(x => String(x == null ? '' : x).trim()).filter(Boolean);
+    if (out.length) return out;
+  }
+  return IQC_ODS_POSITIONS.slice();
+}
+
+function iqcCountItemOptionsForRow(row) {
+  const raw = row && row.dataset ? String(row.dataset.countOptions || '') : '';
+  const opts = raw ? raw.split('|').map(x => x.trim()).filter(Boolean) : [];
+  return opts.length ? opts : IQC_ODS_POSITIONS.slice();
+}
+
 const IQC_COUNT_MAX = 8;
 
 function iqcDeriveResultFromVals(vals) {
@@ -18944,8 +18990,12 @@ function iqcCountItemsFromRow(row) {
   row.querySelectorAll('.iqc-count-item').forEach(item => {
     const k = String(item.dataset.item || '');
     if (!k) return;
+    const pos = item.querySelector('.iqc-count-item-position');
     const sel = item.querySelector('.iqc-count-item-result');
-    items[k] = { result: sel ? sel.value || '' : '' };
+    items[k] = {
+      position: pos ? pos.value || '' : '',
+      result: sel ? sel.value || '' : '',
+    };
   });
   return { count, items };
 }
@@ -18957,7 +19007,8 @@ function updateIqcCountSummary(row) {
   const { count, items } = iqcCountItemsFromRow(row);
   const derived = count === null ? '' : iqcDeriveCountedResult(count, items);
   const legacy = summary.dataset.legacyResult || '';
-  const anyItem = Object.keys(items).some(k => items[k] && String(items[k].result || '').trim());
+  const anyItem = Object.keys(items).some(k => items[k] &&
+    (String(items[k].position || '').trim() || String(items[k].result || '').trim()));
   let text = '-';
   if (count === null) text = legacy || '-';
   else if (count === 0) text = derived || 'NA';
@@ -18979,12 +19030,17 @@ function renderIqcCountItems(row, opts) {
   const raw = countEl ? String(countEl.value == null ? '' : countEl.value).trim() : '';
   const count = raw === '' ? null : Math.max(0, Math.min(IQC_COUNT_MAX, Math.floor(Number(raw) || 0)));
   const label = row.dataset.countedLabel || 'Item';
+  const positions = iqcCountItemOptionsForRow(row);
   const prev = (opts && opts.items) || {};
   if (!opts && box.children && box.children.length) {
     box.querySelectorAll('.iqc-count-item').forEach(it => {
       const k = String(it.dataset.item || '');
+      const pos = it.querySelector('.iqc-count-item-position');
       const sel = it.querySelector('.iqc-count-item-result');
-      if (k) prev[k] = { result: sel ? sel.value || '' : '' };
+      if (k) prev[k] = {
+        position: pos ? pos.value || '' : '',
+        result: sel ? sel.value || '' : '',
+      };
     });
   }
   if (count === null || count <= 0) {
@@ -18994,18 +19050,22 @@ function renderIqcCountItems(row, opts) {
     updateIqcCountSummary(row);
     return;
   }
-  const optsHtml = iqcResultOptions.map(o => `<option value="${escHtml(o)}">${escHtml(o)}</option>`).join('');
   let html = '';
   for (let i = 1; i <= count; i++) {
     const rec = prev[String(i)];
-    const val = rec && typeof rec === 'object' ? (rec.result || '') : (rec || '');
-    const selected = (o) => (String(o) === String(val) ? ' selected' : '');
-    html += `<label class="iqc-count-item" data-item="${i}">
+    const valPosition = rec && typeof rec === 'object' ? (rec.position || '') : '';
+    const valResult = rec && typeof rec === 'object' ? (rec.result || '') : (rec || '');
+    const selected = (o) => (String(o) === String(valResult) ? ' selected' : '');
+    const selectedPos = (o) => (String(o) === String(valPosition) ? ' selected' : '');
+    html += `<div class="iqc-count-item" data-item="${i}">
       <span class="iqc-count-item-label">${escHtml(label)} ${i}</span>
+      <select class="form-input iqc-count-item-position" data-id="${escHtml(row.dataset.id || '')}" data-item="${i}" aria-label="${escHtml(label)} ${i} position" onchange="onIqcCountItemChange(this)">
+        <option value=""></option>${positions.map(p => `<option value="${escHtml(p)}"${selectedPos(p)}>${escHtml(p)}</option>`).join('')}
+      </select>
       <select class="form-input iqc-count-item-result" data-id="${escHtml(row.dataset.id || '')}" data-item="${i}" aria-label="${escHtml(label)} ${i} result" onchange="onIqcCountItemChange(this)">
         <option value=""></option>${iqcResultOptions.map(o => `<option value="${escHtml(o)}"${selected(o)}>${escHtml(o)}</option>`).join('')}
       </select>
-    </label>`;
+    </div>`;
   }
   box.innerHTML = html;
   updateIqcCountSummary(row);
@@ -19139,8 +19199,12 @@ function reRenderIqcTables() {
         countItems = {};
         row.querySelectorAll('.iqc-count-item').forEach(it => {
           const k = String(it.dataset.item || '');
+          const pos = it.querySelector('.iqc-count-item-position');
           const sel = it.querySelector('.iqc-count-item-result');
-          if (k) countItems[k] = { result: sel ? sel.value || '' : '' };
+          if (k) countItems[k] = {
+            position: pos ? pos.value || '' : '',
+            result: sel ? sel.value || '' : '',
+          };
         });
       }
       const summary = row.querySelector('.iqc-arm-summary');
@@ -20510,7 +20574,8 @@ function inspectorSectionFindings(sectionId, ir) {
         for (let i = 1; i <= n; i++) {
           const rec = items[String(i)];
           const result = rec && typeof rec === 'object' ? rec.result : rec;
-          if (!String(result || '').trim()) return true;
+          const position = rec && typeof rec === 'object' ? rec.position : '';
+          if (!String(result || '').trim() || !String(position || '').trim()) return true;
         }
         return false;
       }
@@ -20518,7 +20583,7 @@ function inspectorSectionFindings(sectionId, ir) {
     });
     if (missing.length) {
       add('R-05b', 'block',
-        'Every IQC zone needs PASS, FAIL or NA (each arm of A.1 and each selected ODS item needs its own result). Still missing: ' +
+        'Every IQC zone needs PASS, FAIL or NA (each arm of A.1 and each selected ODS item needs its position and result). Still missing: ' +
         missing.map(z => z.code || z.id).join(', ') + '.', 'c_iqcTable');
     }
     const zonesById = new Map(iqcZonesList().map(z => [z.id, z]));
@@ -21732,7 +21797,8 @@ const EXPORT_TABLES = {
           .map(i => {
             const rec = cell.items[i];
             const val = rec && typeof rec === 'object' ? rec.result : rec;
-            return label + ' ' + i + ': ' + String(val).trim();
+            const pos = rec && typeof rec === 'object' ? String(rec.position || '').trim() : '';
+            return label + ' ' + i + (pos ? ' (' + pos + ')' : '') + ': ' + String(val).trim();
           })
           .join(', ');
         if (itemText) result = (result ? result + ' (' + itemText + ')' : itemText);

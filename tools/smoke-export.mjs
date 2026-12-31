@@ -232,16 +232,18 @@ r.ok('an IQC row with per-arm results exports the overall result and each arm', 
   name: 'All Four Arms', result: 'FAIL', remark: 'arm 2 bent',
   arms: { 1: 'PASS', 2: 'FAIL', 3: 'PASS', 4: 'PASS' }
 } } }, null).blocks.find(b => b.kind === 'table') || {}).rows);
-r.ok('an IQC row with counted ODS items exports each ODS inline', (() => {
+r.ok('an IQC row with counted ODS items exports each ODS with its position', (() => {
   const t = T.sectionPdfModel('sec-c', { c_iqcTable: { D5a: {
     name: 'ODS', result: 'FAIL', itemLabel: 'ODS', count: 2,
-    items: { 1: { result: 'PASS' }, 2: { result: 'FAIL' } }, remark: 'front ODS fault'
+    items: { 1: { position: 'FRONT', result: 'PASS' }, 2: { position: 'BOTTOM', result: 'FAIL' } },
+    remark: 'bottom ODS fault'
   } } }, null).blocks.find(b => b.kind === 'table');
-  return !!t && t.rows[0][1] === 'FAIL (ODS 1: PASS, ODS 2: FAIL)' &&
-    t.rows[0][2] === 'front ODS fault';
+  return !!t && t.rows[0][1] === 'FAIL (ODS 1 (FRONT): PASS, ODS 2 (BOTTOM): FAIL)' &&
+    t.rows[0][2] === 'bottom ODS fault';
 })(), (T.sectionPdfModel('sec-c', { c_iqcTable: { D5a: {
   name: 'ODS', result: 'FAIL', itemLabel: 'ODS', count: 2,
-  items: { 1: { result: 'PASS' }, 2: { result: 'FAIL' } }, remark: 'front ODS fault'
+  items: { 1: { position: 'FRONT', result: 'PASS' }, 2: { position: 'BOTTOM', result: 'FAIL' } },
+  remark: 'bottom ODS fault'
 } } }, null).blocks.find(b => b.kind === 'table') || {}).rows);
 r.ok('the cost table renders Item ID and Item Name columns in order', (() => {
   // Costing is its own section since 2026-10-13; d_repairTable resolves to

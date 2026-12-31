@@ -1929,75 +1929,49 @@ const staleMsg = refuse(() => ctx.restoreField('IR900', 'sec-b', 'b_remarks', 'i
 r.ok('a stale expectCurrent is refused', /changed while you were looking/.test(staleMsg || ''), staleMsg);
 r.ok('...and nothing at all was written', unchangedAfter(staleMsg));
 
-// 3. NO EDIT RIGHT. A restore IS a write, so it needs the same right as typing a new
-// value in — somebody whose department has switched the section off may look at the
-// history and may not rewind it.
+// 3. NO EDIT RIGHT. A restore IS a write, so it needs edit rights. Staff accounts
+// always have edit on every section now; a customer account (scoped, role customer)
+// has no section edit and is the real no-edit case.
 //
-// ⚠ THIS IS ALSO THE KEYSTONE FOR THE v95 INVERSION, and it lives here rather than in
-// smoke-access because it goes through the REAL store rather than a hand-built object.
-// Edit is the default for everyone now, so the ONLY way to produce a caller without the
-// right is to untick a box — and the honest test of that is to write it the way the app
-// writes it and read it back through getEffectiveAccess.
+// Also pinned here: departments no longer restrict section edits. A legacy revoke
+// posted by an old cached client is ignored and never stored.
 ctx.saveSection('__IRS__', 'IR900', { status: 'Production' }, [], ADMIN);
 const noEdit = 'angad.kumbhar@indrones.com';
-// ⚠ The membership has to be RE-SEEDED here, and that is not a convenience.
-// purgeUsers() ran earlier in this very file (§10, the "treat this as new development"
-// reset) and it removes every account except the admins — access.json has carried only
-// the admin's membership ever since. seedMemberships() is ADD ONLY, so re-running it
-// here restores the edge the earlier section destroyed without disturbing anything the
-// sections between then and now have written.
 ctx.seedMemberships();
 ctx.saveDepartment({ key: 'qc', name: 'QC', revokes: JSON.stringify({ 'sec-d': true }), triage: 'false' }, ADMIN);
 reexec();
-r.ok('a department that unticked a section really does take edit away',
-  ctx.getEffectiveAccess(noEdit).permissions['sec-d'] === 'view',
+r.ok('a legacy revoke posted for a department does not take edit away from staff',
+  ctx.getEffectiveAccess(noEdit).permissions['sec-d'] === 'edit',
   ctx.getEffectiveAccess(noEdit).permissions);
-r.ok('...and is NAMED as the reason, so the person can be told who did it',
-  (ctx.getEffectiveAccess(noEdit).revokedBy['sec-d'] || []).indexOf('QC') > -1,
+r.ok('...and saveDepartment clears the legacy revoke map instead of storing it',
+  Object.keys((fresh('access.json').departments.qc || {}).revokes || {}).length === 0,
+  fresh('access.json').departments.qc);
+r.ok('...and revokedBy stays empty, since there is no department attribution any more',
+  Object.keys(ctx.getEffectiveAccess(noEdit).revokedBy || {}).length === 0,
   ctx.getEffectiveAccess(noEdit).revokedBy);
-// Triage is the other axis and must be untouched by any of this. QC never held it.
-r.ok('...while switching a section off does not touch the Triage axis',
+r.ok('a department still carries its Triage switch untouched',
   ctx.getEffectiveAccess(noEdit).triage === false, ctx.getEffectiveAccess(noEdit).triage);
+ctx.seedDepartments();
+reexec();
+r.ok('re-seeding keeps every staff member editing every section',
+  ctx.getEffectiveAccess(noEdit).permissions['sec-d'] === 'edit',
+  ctx.getEffectiveAccess(noEdit).permissions);
+const labelBody = ctx.saveDepartment({ key: 'qc', name: 'QC' }, ADMIN);
+r.ok('a body without revokes is accepted now (departments are labels + TR only)',
+  labelBody && labelBody.status === 'ok', labelBody);
+ctx.saveDepartment({ key: 'cr', name: 'CR', triage: 'true' }, ADMIN);
+reexec();
+r.ok('CR still holds Triage through its department record',
+  ctx.getEffectiveAccess('adhik.nair@indrones.com').triage === true,
+  ctx.getEffectiveAccess('adhik.nair@indrones.com').triage);
+// A customer is the real no-edit caller. Scope an existing on-domain account
+// temporarily, then clear that scope so the rest of the suite is unaffected.
+ctx.setCustomerCompany({ email: noEdit, company: 'Acme' }, ADMIN);
 const forbMsg = refuse(() => ctx.restoreField('IR900', 'sec-d', 'd_findings', 'bearing worn', 'bearing worn', noEdit, {}));
+ctx.setCustomerCompany({ email: noEdit, company: '' }, ADMIN);
 r.ok('a caller without edit right is refused by name',
   /Forbidden: you do not have edit access to sec-d/.test(forbMsg || ''), forbMsg);
 
-// ⚠ AND THE REVOKE SURVIVES A RE-SEED. This is the whole reason `revokes` is a SIBLING
-// key of `grants` rather than a value inside it: seedDepartments used to UPSERT and delete
-// any section key its own list did not name, so a revoke stored in the grant map would be
-// wiped by the next run and edit would quietly come back to the whole department — with no
-// error and nothing on screen to say so. This assertion is what says that trap is closed.
-ctx.seedDepartments();
-reexec();
-r.ok('RE-SEEDING DOES NOT PUT EDIT BACK — the revoke outlives the seed',
-  ctx.getEffectiveAccess(noEdit).permissions['sec-d'] === 'view',
-  ctx.getEffectiveAccess(noEdit).permissions);
-r.ok('...and the seed did not resurrect a populated `grants` map either',
-  Object.keys((fresh('access.json').departments.qc || {}).grants || {}).length === 0,
-  fresh('access.json').departments.qc);
-
-// ⚠ ABSENCE IS NOT CONSENT. A shell cached from before the flip posts `grants` and does
-// not mention `revokes` at all. Reading that as "{}" would clear the revoke above and hand
-// edit back to the whole department, so it is REFUSED instead — and the refusal must not
-// have written anything.
-//
-// ⚠ saveDepartment REPORTS a refusal, it does not THROW one: it returns
-// `{status:'error', message}`, which is the shape every POST handler in this backend
-// shares, so `refuse()` above (which only catches throws) cannot see it.
-const staleBody = ctx.saveDepartment({ key: 'qc', name: 'QC', grants: JSON.stringify({ 'sec-b': true }) }, ADMIN);
-r.ok('a body that does not mention `revokes` at all is refused, not guessed at',
-  staleBody && staleBody.status === 'error' && /out of date/.test(staleBody.message || ''),
-  staleBody);
-r.ok('...and that refusal left the stored revoke exactly where it was',
-  fresh('access.json').departments.qc.revokes['sec-d'] === true,
-  fresh('access.json').departments.qc.revokes);
-
-// Put it back: the rest of this suite runs with this account able to edit.
-ctx.saveDepartment({ key: 'qc', name: 'QC', revokes: '{}', triage: 'false' }, ADMIN);
-reexec();
-r.ok('and unticking then re-ticking is a round trip — edit comes back',
-  ctx.getEffectiveAccess(noEdit).permissions['sec-d'] === 'edit',
-  ctx.getEffectiveAccess(noEdit).permissions);
 
 // 4. A SENTINEL STORE. A `__…__` store has a different key shape and its own
 // allowlist gate, so restoring into one is a different action, not a smaller one.

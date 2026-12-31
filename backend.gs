@@ -5755,6 +5755,10 @@ function getUserDepartments(email) {
 // `grants` is deliberately NOT returned. It is frozen legacy data now, and returning
 // it would invite the truthiness read that used to live here to come back.
 function departmentCapabilities(email) {
+  // Departments are labels only now: every staff account edits every section.
+  // The only capability a department still carries is TRIAGE (Allot CAPS); the
+  // legacy `revokes`/`grants` fields in access.json are intentionally ignored.
+  // `revokes: {}` stays in the answer for API compatibility with older clients.
   var out = { revokes: {}, triage: false };
   var keys = getUserDepartments(email);
   if (!keys.length) return out;          // short-circuit: no departments, no 2nd read
@@ -5763,14 +5767,6 @@ function departmentCapabilities(email) {
     var d = depts[k];
     if (!d) return;                      // a membership naming a department that is gone
     if (String(d.active === undefined ? 'yes' : d.active).trim().toLowerCase() === 'no') return;
-    var r = d.revokes || {};
-    var label = String(d.name || k);
-    SECTION_KEYS.forEach(function (s) {
-      if (!r[s]) return;
-      if (!out.revokes[s]) out.revokes[s] = [];
-      // One department naming a section twice is one line in the note, not two.
-      if (out.revokes[s].indexOf(label) < 0) out.revokes[s].push(label);
-    });
     if (d.triage) out.triage = true;
   });
   return out;
@@ -5826,37 +5822,27 @@ function getEffectiveAccess(email) {
              customerOf: company, revokedBy: {} };
   }
 
-  // Default: view + comment everywhere, then EDIT on every section no department has
-  // switched off. Built BEFORE the department read so that any failure below still
-  // leaves a usable, minimum-privilege profile — the catch fails open on reads and
-  // closed on writes, never to locked-out. `triage` is set early for the same reason:
-  // a throw must not leave it undefined-but-true.
+  // Default: view + comment everywhere, and EDIT on every section for every staff
+  // account. Departments no longer restrict sections - they only carry TRIAGE
+  // (Allot CAPS) and the CR membership used by correction approval. Built BEFORE
+  // the access.json reads so a failure leaves a usable, minimum-privilege profile
+  // rather than locked-out or silently over-privileged.
   var perms = {};
   SECTION_KEYS.forEach(function (s) { perms[s] = 'view'; });
   perms[OVERVIEW_KEY] = 'view';
   var depts = [];
   var triage = false;
-  var revokedBy = {};
   try {
     depts = getUserDepartments(email);
     var caps = departmentCapabilities(email);
-    SECTION_KEYS.forEach(function (s) {
-      // A revoke leaves the key at 'view' — the section stays VISIBLE and commentable
-      // and the pane keeps its tab. That is the difference between taking edit away
-      // and taking the section away, and it is why getPassbook's canView() filter
-      // needs no change: 'view' is still viewable.
-      if (caps.revokes[s]) { revokedBy[s] = caps.revokes[s]; return; }
-      perms[s] = 'edit';
-    });
+    SECTION_KEYS.forEach(function (s) { perms[s] = 'edit'; });
     triage = caps.triage === true;
-  } catch (e) { /* keep view-only, no triage, no attribution */ }
+  } catch (e) { /* keep view-only, no triage */ }
   // Triage also turns the Overview's two inputs editable, through the SAME
-  // canEdit() seam every section uses — so the frontend needs no special case.
-  // The Overview is NEVER revoked: it is not in SECTION_KEYS, so neither the write
-  // end nor the read end of the revoke map can name it.
+  // canEdit() seam every section uses - so the frontend needs no special case.
   if (triage) perms[OVERVIEW_KEY] = 'edit';
   return { role: 'user', permissions: perms, departments: depts, triage: triage,
-           customerOf: '', revokedBy: revokedBy };
+           customerOf: '', revokedBy: {} };
 }
 
 // Refuse a customer at a door that is staff-only. Named rather than inlined so the
@@ -6136,18 +6122,16 @@ function listUsers(authEmail) {
 
   var departments = Object.keys(store.departments).map(function (key) {
     var d = store.departments[key] || {};
-    // A FULL boolean map over SECTION_KEYS, exactly as `grants` used to be, so the
-    // grid can read one cell per section without caring whether the key is absent.
-    // `true` means the department has switched that section OFF.
+    // Departments are labels now; the full-false revokes map stays only for old
+    // cached clients that still expect the field. It is never read for access.
     var revokes = {};
-    SECTION_KEYS.forEach(function (s) { revokes[s] = !!(d.revokes && d.revokes[s]); });
+    SECTION_KEYS.forEach(function (s) { revokes[s] = false; });
     return {
       key: key,
       name: String(d.name || key),
       active: String(d.active === undefined ? 'yes' : d.active).toLowerCase() !== 'no',
       revokes: revokes,
-      // The second axis on the same record. Kept OUT of both maps so no code that
-      // walks either can mistake Triage for a section.
+      // Triage (Allot CAPS) is the one capability still carried by a department.
       triage: !!d.triage,
       members: counts[key] || 0
     };
@@ -7820,39 +7804,15 @@ function setUserStatus(params, authEmail) {
   });
 }
 
-// POST saveDepartment (admin) — create a department, or update the sections it
-// switches OFF.
-//
-// The grid posts TICKS, and a tick means "edit is ON". What is STORED is the
-// complement, so `params.revokes` names the sections switched off.
+// POST saveDepartment (admin) - create or update a department label and its TR
+// (Allot CAPS) switch. Departments no longer control section edit rights; any
+// `revokes` posted by an older cached client is ignored and never stored.
 function saveDepartment(params, authEmail) {
   requireAdmin(authEmail);
   var name = (params.name || '').toString().trim();
   var key  = deptKeyFromName((params.key || '').toString().trim() || name);
   if (!name && !key) return { status: 'error', message: 'A department needs a name.' };
-  if (!key) return { status: 'error', message: 'Could not derive a key from that name — use letters or digits.' };
-
-  // ⚠ `params.revokes` ABSENT is NOT the same as '{}'. Absent means the client does not
-  // speak this field at all — a shell cached from before the v95 flip, whose grid still
-  // posts section grants. Treating absent as '{}' would CLEAR every revoke and silently
-  // hand edit back to everyone in the department, which is the worst outcome available
-  // anywhere in this change; and honouring the old grants instead would leave an admin
-  // unticking a box and nothing happening, which is the second worst. So a body that
-  // does not mention `revokes` is REFUSED rather than guessed at — the same shape as
-  // saveSection's own "Reload the app" guard on a stale shell.
-  if (params.revokes === undefined || params.revokes === null) {
-    return { status: 'error',
-             message: 'This Access screen is out of date and cannot change permissions safely. Reload the app, then try again.' };
-  }
-  var posted = {};
-  try { posted = JSON.parse(params.revokes || '{}'); } catch (e) { posted = {}; }
-
-  // Filtered to SECTION_KEYS at the WRITE end, so a hand-crafted body cannot store a
-  // revoke against OVERVIEW_KEY and take the Overview away from a Triager.
-  // departmentCapabilities() filters again on the way out — either end alone would do,
-  // and both, because the keys this map may name are exactly the keys a reader may act on.
-  var sectionRevokes = {};
-  SECTION_KEYS.forEach(function (s) { if (posted[s]) sectionRevokes[s] = true; });
+  if (!key) return { status: 'error', message: 'Could not derive a key from that name - use letters or digits.' };
 
   return withRowLockOrThrow(function () {
     var store = readJsonLocked('access.json') || { departments: {}, memberships: {} };
@@ -7863,21 +7823,16 @@ function saveDepartment(params, authEmail) {
     store.departments[key] = {
       name:      name || key,
       active:    (params.active === 'no' ? 'no' : 'yes'),
-      revokes:   sectionRevokes,
-      // Triage is its own posted field now, stored OUTSIDE both maps so no code walking
-      // them can mistake Triage for a section. It used to be read out of the posted
-      // `grants`; that was the last consumer of the field, and it is gone.
+      // Section restrictions are retired. Emptying the legacy map on save also
+      // cleans up any restriction left from before the change.
+      revokes:   {},
+      // Triage (Allot CAPS) is the one capability a department still carries.
       triage:    params.triage === true || String(params.triage) === 'true',
-      // ⚠ CARRIED THROUGH UNTOUCHED, never rebuilt from params. `grants` is frozen
-      // legacy data that nothing reads, and the only reason it survives at all is that
-      // a rollback to the pre-v95 backend needs it intact. Rebuilding it from a body
-      // that no longer posts it would quietly destroy that rollback.
+      // Frozen legacy data, carried through untouched for rollback compatibility.
       grants:    prev.grants || {},
       updatedAt: Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MMM-yyyy HH:mm:ss'),
       updatedBy: authEmail
     };
-    // Replaces ONE key. Writing the whole departments object would delete every other
-    // department, and with it every revoke in the company.
     writeJsonLocked('access.json', store);
     return { status: 'ok', key: key, message: (existed ? 'Saved ' : 'Created ') + key };
   });
@@ -10943,8 +10898,8 @@ function seedDepartments() {
     lines.push('');
     lines.push('ADD ONLY — this never changes a department that already exists. Not its');
     lines.push('permissions, not its Triage, not its active flag.');
-    lines.push('Every staff account can edit every section by default. To take that away,');
-    lines.push('untick a section for a department in User Access → Departments.');
+    lines.push('Departments are labels only. Every staff account can edit every section.');
+    lines.push('Use the TR switch on a department to give its members Allot CAPS (status, assignee, priority, category, Overview).');
     return lines.join('\n');
   }));
 }

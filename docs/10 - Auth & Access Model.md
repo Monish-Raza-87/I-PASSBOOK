@@ -89,7 +89,7 @@ hand over the link and the sign-in steps. No password is created.
 **Person, once ever:** open the link → enter email → Continue → enter the 6-digit
 code emailed to that address → in.
 
-From then on: view + comment everywhere, edit on their departments' sections, and
+From then on: view, comment and edit everywhere for every staff account, and
 one sign-in per working day — email + emailed 6-digit code — because the session is
 8h30m and **absolute**, so it does not carry someone from one shift into the next.
 
@@ -203,120 +203,34 @@ noticed — that parked-human step was the actual onboarding bug.
 |---|---|---|
 | **View + comment** | every signed-in account, on all seven sections **and the Overview** | the floor in `getEffectiveAccess` — *nothing* records it |
 | **Edit** | **every staff account, by default** | the same function, with the floor raised to `'edit'` |
-| **Edit, switched off** | a section, for the people in a department that has unticked it | `access.json` → `departments[].revokes` + `memberships` |
 
 Comment travels with view — there is no separate comment level to grant. The
 owner's words: *"Just two — view and edit. view and comment are for everyone.
 i.e., comment comes with view. and edit comes with access provided."*
 
-### Edit is the default, and a department's only job is to take it away
+### Staff edit every section; departments are labels only
 
-**This inverted on 2026-10-14** and the old shape is worth naming, because it is what a
-future session would otherwise restore. Until v95 a department *granted* the sections
-its people might edit, and a person in no department could edit nothing. The owner
-replaced that with the off-switch — his words: *"let us give edit access to all
-employees for now with functionality to revoke edit permission if required at any
-later point of time … our department grid remains relevant at the same time we have
-control button in our hand."*
+**Since v235 departments no longer control section edit rights.** Every staff
+account can view, comment on and edit every section. A department is a label for
+grouping employees; crossing a department tick in or out never takes edit rights
+away. The only capabilities a department still carries are:
 
-So the department record carries a **`revokes` map** instead of a `grants` map, and the
-**grid tick means "edit is ON"**. The tick is the normal state; unticking it is the
-whole control. A tick is also the *complement* of what is stored — see below.
+- **TR / Triage (Allot CAPS)** - change an IR's status, assignee, priority and
+  category, and edit the Overview panel.
+- **Customer Relations (CR)** membership - approves Inspector corrections.
 
-| Case | Rule |
-|---|---|
-| Two departments, one switching `S` off, one not | The person **loses** edit on `S`. **Deny wins.** |
-| A person in no department | Keeps edit on all seven. |
-| A department with no `revokes` key (every existing one) | Takes nothing away. |
-| A department marked inactive | Applies **neither** axis — revokes nothing, triages nothing. |
-| `sec-a` (the Overview) | Never revocable; it is not in `SECTION_KEYS`, so neither end of the revoke map can name it. |
-| A customer | Unchanged: every section `'none'`, the Overview `'view'`. |
-| An admin | Bypasses the whole thing. |
-
-**Deny-wins is not a preference.** Without it, adding someone to a revoking department
-would do nothing while they hold any other department, and the owner's own use case —
-*switch one person off* — would not work at all.
-
-**The one honest limitation.** Department-only *can* switch one person off (deny-wins
-does it) and it **cannot** switch one person back on. "Department A needs Section F,
-department B does not" is not expressible for the same person; the only escape is
-removing them from the revoking department, which affects its other members. If that is
-ever hit, the fix is a per-person allow-override, deliberately not built.
-
-### The revoke is a SIBLING key, and that is what makes it survive
-
-`revokes` sits beside `grants` and `triage` on the department record rather than inside
-any of them, and the whole design rests on that one placement. Two writers would
-otherwise erase it:
-
-- **`seedDepartments`** used to *delete* every section key of a named department that
-  was not in its own mapping, so a revoke stored in `grants` would be wiped by the next
-  re-seed and the department would quietly get edit back. It is now **add-only** — see
-  "Departments".
-- **`saveDepartment` replaces the whole record**, so an ordinary Save is the write-side
-  twin of the same trap.
-
-`grants` is now **frozen legacy data**: carried through the save untouched, read by
-nothing. It is kept rather than deleted because it is the only record of what the old
-model granted, so it is the rollback reference.
-
-**Absence is not consent.** `saveDepartment` refuses a body that does not mention
-`revokes` at all — *"This Access screen is out of date — reload the app…"* — rather than
-reading the absence as `{}`. A shell cached from before the flip posts section `grants`
-instead, and treating that silence as "revoke nothing" would silently restore edit to
-everyone in the department. Present but empty **replaces**; absent **refuses**. Same
-shape as `saveSection`'s own "Reload the app".
-
-### The person it affects has to be told, by name
-
-⚠ **This screen has one viewer who can never feel the change and one who can.** An admin
-bypasses `canEdit` entirely, so a pane whose edit a department has switched off looks
-perfectly normal to him and is dead for everybody else. That is this repo's recurring
-failure — a control that works for the one person testing it — and it is not detectable
-from the admin's side at all.
-
-The backend therefore reports **`revokedBy`** — `{ 'sec-f': ['Production', …] }` — beside
-`permissions` in `getMyAccess`, and it is **explanatory only**: the gate stays
-`permissions`, where the section already arrives as `'view'`. Two things are painted from
-it, and only when the payload actually named somebody:
-
-- a one-line note **in the pane itself**, under the section title, in a distinct class
-  (`.section-edit-off-note`; the server-stale note looks itself up by its own class, so
-  two painters cannot delete each other's element);
-- the tooltip on the disabled Close and on the add-row.
-
-With nobody named — an admin, a customer, a backend that predates v95, or the synthetic
-fallback profile — **the note is not painted at all** and the tooltip falls back to the
-plain sentence. Detectability is not attribution: *"this section is read-only"* is a fact,
-*"Production switched it off"* is a claim, and only the server may make it.
-
-The admin gets the mirror of the same fact, since he cannot see the pane: the department
-card's own sub-line gains a suffix only when something is off — `5 people · edit off:
-Section F`.
-
-**Edit is many-to-many in both directions.** One person may hold several
-departments; one department holds many people. `memberships` is therefore
-`{ email: [departmentKey, …] }` — a **list per person**, so one person's departments
-are one key read rather than a scan of an edge list (which is what the sheet version
-did on every single access check, and `getEffectiveAccess` runs on every
-authenticated request). A wide `dept1|dept2|…` layout was rejected for the same
-reason it was before: it forces a schema change every time a department is added.
-
+Legacy `revokes` / `grants` maps on department records in `access.json` are
+ignored by `departmentCapabilities()` and `getEffectiveAccess()`;
+`saveDepartment()` clears `revokes` on save so old restrictions disappear. One
+person may still belong to several departments and a department holds many people:
+`memberships` is a list per person (`{ email: [departmentKey, ...] }`).
 ### Triage is a second axis, not a seventh section
 
-Editing the **Overview** — the customer's owner and contact phone, and the ticket
-status — is gated on a **`triage`** flag stored as a **sibling of `grants` and
-`revokes`** in the department record, not as a section grant. It is granted to **CR**
-(who owned the ticket header before) and to **Management** (who asked for it).
-
-Do not model it as a seventh grant — and note that the storage makes that hard to do
-by accident: `triage` is not inside `grants`, so nothing iterating section grants can
-pick it up. A department may triage while editing **no section at all**, and that is
-exactly what CR and Management get — so a `sec-a`-as-a-section design would have
-forced them to hold an edit grant they must never have. The two axes are read in one
-pass (`departmentCapabilities`, whose only caller is `getEffectiveAccess`) and
-answered by two separate questions on the frontend: `canEditSection(id)` and
-`canTriage()`.
+Editing the **Overview** - the customer's owner and contact phone, and the ticket
+status - is gated on a **`triage`** flag stored on the department record, not as a
+section grant. It is granted to **CR** and **Management**. It is kept separate from
+section access so a department can hold TR without touching the seven section
+permissions; the frontend asks `canEditSection(id)` and `canTriage()` separately.
 
 `getEffectiveAccess` sets `perms['sec-a']` to `'view'` for everyone and raises it to
 `'edit'` when triage is held, so the Overview's two inputs go through the **existing**
@@ -332,18 +246,14 @@ save is rejected without the flag.
 > and the cutover check in [08](08 - Development Guide.md) signs in as a CR *and* a
 > Production account rather than trusting the admin's view.
 
-### Why the revokes are not in a sentinel store
+### Why access state is not in a sentinel store
 
 There is an admin-editable team directory persisted to a `__CONFIG__` sentinel,
 which is a tempting home for department assignment. **Do not put access state there.**
-`__`-prefixed irNumbers skip *every* ACL check in `saveSection`, so a revoke stored
-as a sentinel could be rewritten through `saveSection` by the very people it is
-meant to restrain. `revokes` lives in `access.json` inside `_store/`, which is reached
-only through `accessStore()` and the admin actions, all behind `requireAdmin` — and
-`_store/` itself is Private, so it is not readable through the Drive UI either.
-
-The same argument is why the flip did not move access state *out* of the store: the
-one reader every path funnels through is the thing keeping the write surface small.
+`__`-prefixed irNumbers skip *every* ACL check in `saveSection`, so access data
+stored as a sentinel could be rewritten by any signed-in user. Departments,
+memberships and the triage flag live in `access.json` inside `_store/`, reached
+only through `accessStore()` and admin actions behind `requireAdmin`.
 
 ### The fallback fails closed — and it matters MORE since v95
 
@@ -668,14 +578,11 @@ user could loop it and take out password recovery for the whole company.
   company and with no departments. One "Save all" posts the grid, and
   unchanged rows are skipped, so a 19-person grid with one edit is one write. Per-row
   actions: enable/disable, plus the department ticks.
-- **Departments** — the department → section grant grid (seven checkboxes, **A–G**,
-  with the labels taken from `sectionLetter()`) plus a **Triage** checkbox rendered after them and labelled `TR`, so it reads as a
-  different kind of thing, plus a member count. *"Need one person to edit one
-  section? Create a department with just that person in it."* The collector reads
-  `.acc-grant[data-key]` generically, so the Triage box is saved with no change to
-  the collector — it only needed the extra label. ⚠️ The new **Costing** box starts
-  **unticked for every department** and is ticked by hand: the seed (`SEED_GRANTS`) only
-  applies to a fresh `seedDepartments` run, which would strip hand-ticked boxes.
+- **Departments** - department labels only, each with a member count and a
+  **TR** (Allot CAPS) checkbox. Every staff account edits every section; a
+  department does not restrict section editing. CR membership still approves
+  Inspector corrections. Add/delete departments here.
+
 - **Create people** — single add, a bulk textarea (one email per line, split on
   `[\s,;]+`, deduped, **skip-and-report** so one typo cannot abort a 19-person
   run), and the passwordless handover panel.
@@ -790,21 +697,14 @@ snapshot is a real file instead.
 Production · QC · Flight Test · IQC · Purchase · Inventory · CR · Compliance ·
 Engineering · Management
 
-Departments are created in the admin UI, and since v95 their only job on the section
-axis is the **off-switch** (see above). The department *names* come from a seed; nothing
-else about them does.
+Departments are created in the admin UI. They are labels only and their only
+switch is **TR** (Allot CAPS). The department *names* come from a seed; nothing else
+about them does.
 
-**`seedDepartments()` is ADD ONLY, and it is now the last destructive writer to have
-been removed.** Until v95 it was an upsert: it created missing departments, rewrote the
-`grants` of existing ones to match `SEED_GRANTS`, and **deleted** any key its mapping did
-not reproduce — printing a `dropped` list of what it had taken away. That is why
-`SEED_GRANTS` had to be treated as the owner's own written mapping rather than an
-inference. It now **creates what is MISSING and touches nothing else** — not `grants`,
-not `revokes`, not `triage`, not `active` — which matches the philosophy its companion
-`seedMemberships()` has documented since it was written: *add, and say so.* Re-running it
-can therefore no longer take edit away from anyone, and the report says that in words and
-points at the control that can (*"To take edit away, untick a section in User Access →
-Departments"*).
+**`seedDepartments()` is ADD ONLY.** It creates missing departments and touches
+nothing on existing ones. Every staff account edits every section regardless of
+department membership.
+
 
 `SEED_GRANTS` is **kept in the source and labelled `HISTORICAL — no longer read`.** It is
 the only in-repo record of what the pre-v95 model granted, so deleting it would destroy
@@ -827,9 +727,7 @@ release that needed it — was:
 it creates. Under the new model that table is the *only* part of the old mapping with a
 job, and it is right that it is the only part still read.
 
-**Rollback, if the off-switch ever has to go:** tick every box back (a Save posts
-`revokes: '{}'`), then restore the previous files. The frozen `grants` are still there and
-still describe the old model exactly.
+**Legacy data:** old `revokes`/`grants` fields are kept in `access.json` but ignored by the current backend; saving a department clears `revokes`.
 
 `seedMemberships()` writes the person↔department edges from `SEED_MEMBERSHIPS`.
 It **only ever adds** and says so in its report ("Nothing removed"), because it must
@@ -855,8 +753,7 @@ membership list, deleting a list that becomes empty. Otherwise a dangling member
 would resurrect the department's settings the moment its key was recreated —
 silently, and under the same name. The access matrix and the department record are
 in the **same file**, so this is one locked write, not two that can half-fail. The
-confirm text flipped with the model: deleting a department now **restores** edit on
-anything it had switched off, and says so.
+Deleting a department removes a label (and its TR switch) without changing anyone's section edit access.
 
 ### The re-lettering hazard is gone
 

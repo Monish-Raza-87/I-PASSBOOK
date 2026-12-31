@@ -224,20 +224,15 @@ const ACCESS_USERS = [
   { email: 'support@farmvista.com', name: 'Vikram Iyer', status: 'active', isAdmin: false,
     departments: [], customerOf: 'FarmVista Solutions', lastLoginAt: '05-Oct-2026 09:30' },
 ];
-// ⚠ `revokes`, NOT `grants`, and a FULL boolean map over SECTION_KEYS — which is what
-// listUsers actually returns (backend.gs). `grants` was the v94 shape; a fixture still
-// speaking it would read as "revokes undefined" in the grid, where every box comes out
-// TICKED, which is the correct default and therefore renders perfectly while describing
-// a server that no longer exists. Production revokes Section F so the card's own
-// sub-line — the only place the admin can SEE what he cannot feel, because he bypasses
-// canEdit entirely — is exercised here.
+// Departments are labels only now (plus the TR switch); the legacy revokes map is
+// kept all-false in the fixture so the shape matches listUsers for older caches.
 const ACCESS_DEPTS = [
   { key: 'qa',   name: 'Quality',    triage: false, members: 3, active: true,
     revokes: { 'sec-b': false, 'sec-c': false, 'sec-d': false, 'sec-cost': false,
                'sec-e': false, 'sec-f': false, 'sec-g': false } },
-  { key: 'prod', name: 'Production', triage: false, members: 5, active: true,
+  { key: 'prod', name: 'Production', triage: true, members: 5, active: true,
     revokes: { 'sec-b': false, 'sec-c': false, 'sec-d': false, 'sec-cost': false,
-               'sec-e': false, 'sec-f': true,  'sec-g': false } },
+               'sec-e': false, 'sec-f': false, 'sec-g': false } },
 ];
 
 // The register, in the shape `listUsers` returns it. TWO of the companies on the IRs are

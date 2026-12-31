@@ -38,7 +38,7 @@ const appJs = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 
 const T = loadApp(`
   SECTION_IDS, OVERVIEW_KEY, ADMIN_EMAILS, isAdmin, myAccess,
-  canViewSection, canCommentSection, canEditSection, canTriage, sectionRevokedBy,
+  canViewSection, canCommentSection, canEditSection, canTriage,
   setUser: u => { currentUser = u; },
   clearUserAccess: () => { if (currentUser) delete currentUser.access; },
 `);
@@ -64,12 +64,6 @@ const staffUser = (over = {}) => ({
 // THE OTHER END: every section switched off by a department. Built by flipping the whole
 // map rather than by naming one section, so a later section that is added to SECTION_IDS
 // arrives already revoked here instead of silently becoming editable in the fixture.
-const revokedUser = (over = {}) => ({
-  name: 'Revoked', email: 'revoked@indrones.com', sessionToken: 't',
-  access: Object.assign({ role: 'user', permissions: permsOf('view'),
-                          departments: ['QC'], triage: false, revokedBy: {} }, over),
-});
-
 // ── Who is an admin ───────────────────────────────────────────────────────────
 r.head('the admin list');
 r.ok('exactly one admin address', T.ADMIN_EMAILS.length === 1, T.ADMIN_EMAILS);
@@ -120,50 +114,26 @@ r.ok('and still cannot Triage — the default is seven sections, not the ticket 
 r.ok('the retired ids are not in the section list',
   ['sec-a', 'sec-h', 'sec-i'].every(s => !SECTIONS.includes(s)), SECTIONS);
 
-// ── The one account that cannot edit: everything switched off ──────────────────
-r.head('a department that unticked every section takes edit away, and the sections stay VISIBLE');
-T.setUser(revokedUser());
-r.ok('the premise holds — nothing is editable', !SECTIONS.some(s => T.canEditSection(s)),
-  SECTIONS.filter(s => T.canEditSection(s)));
-// ⚠ THE LEVER TAKES EDIT, NEVER THE SECTION. A revoked person can still read every
-// pane and still comment on it; only the write controls go dead. If a revoke ever hid
-// a tab, the app would be answering "you may not edit this" with "this does not exist",
-// and the person would have no way to tell which had happened.
-r.ok('every section is still VIEWABLE — a revoke never hides a tab',
-  SECTIONS.every(s => T.canViewSection(s)), SECTIONS.filter(s => !T.canViewSection(s)));
-r.ok('and still commentable', SECTIONS.every(s => T.canCommentSection(s)),
-  SECTIONS.filter(s => !T.canCommentSection(s)));
-
-// ── A write right on one section does not leak to the next ─────────────────────
-r.head('the resolved map is what the frontend obeys, one key per section');
-// The frontend receives a map the backend has already resolved, and this is the shape
-// of it. What is being proved here is NOT the resolution (that is getEffectiveAccess,
-// proved in smoke-store.mjs) but that the frontend reads it KEY BY KEY and invents
-// nothing — no "has any edit at all, therefore edit everywhere", which is the mistake
-// a union-across-departments model invites and deny-wins exists to defeat.
-T.setUser(staffUser({
-  permissions: Object.assign(permsOf('edit'), { 'sec-c': 'view' }),
-  departments: ['IQC', 'Production'],
-  revokedBy: { 'sec-c': ['IQC'] },
-}));
-r.ok('the revoked section is not editable', T.canEditSection('sec-c') === false);
-r.ok('...and the other six are untouched by it',
-  SECTIONS.filter(s => s !== 'sec-c').every(s => T.canEditSection(s)),
-  SECTIONS.filter(s => s !== 'sec-c' && !T.canEditSection(s)));
-r.ok('view is unaffected on the revoked section',
-  T.canViewSection('sec-c') && T.canCommentSection('sec-c'));
-// The independence case, and the one that matters most: holding edit on seven sections
-// must NOT confer Triage. If the two were conflated, an ordinary editor would also get
-// the ticket header — status, assignee, priority — for every IR.
-r.ok('an edit right on any section does NOT confer Triage', T.canTriage() === false);
+// Departments are labels only now: membership never removes edit rights.
+r.head('departments are labels only - a member of any department still edits every section');
+T.setUser(staffUser({ departments: ['QC'] }));
+r.ok('a QC member edits every section', SECTIONS.every(s => T.canEditSection(s)),
+  SECTIONS.filter(s => !T.canEditSection(s)));
+r.ok('and every section stays viewable and commentable',
+  SECTIONS.every(s => T.canViewSection(s) && T.canCommentSection(s)));
+r.ok('a department without TR does not grant Triage', T.canTriage() === false);
+r.ok('myAccess carries the department labels for the UI',
+  T.myAccess().departments.join(',') === 'QC', T.myAccess().departments);
+r.ok('department records carry no revokes from the server profile',
+  !T.myAccess().revokedBy || Object.keys(T.myAccess().revokedBy).length === 0,
+  T.myAccess().revokedBy);
+T.setUser(staffUser({ departments: ['IQC', 'Production'] }));
+r.ok('two departments still leave every section editable',
+  SECTIONS.every(s => T.canEditSection(s)), SECTIONS.filter(s => !T.canEditSection(s)));
 r.ok('the department list is carried for the UI',
   T.myAccess().departments.join(',') === 'IQC,Production', T.myAccess().departments);
-// The attribution the pane's note is painted from. Absent must read as "nobody said",
-// which is a different sentence from "no department did it" — see the sweep below.
-r.ok('and the revoking department is carried by name, so the person can be told',
-  T.sectionRevokedBy('sec-c').join(',') === 'IQC', T.sectionRevokedBy('sec-c'));
-r.ok('a section nobody revoked attributes to nobody',
-  T.sectionRevokedBy('sec-b').length === 0, T.sectionRevokedBy('sec-b'));
+r.ok('holding edit on sections does NOT confer Triage', T.canTriage() === false);
+
 
 // ── Triage is a SECOND axis, and the two do not leak into each other ─────────
 r.head('CR and Management hold Triage, and Triage is not what gives them their sections');
@@ -323,7 +293,7 @@ const fakePane = () => ({
   querySelector: sel => {
     if (sel.charAt(0) !== '.') return null;
     const cls = sel.slice(1);
-    if (cls !== 'section-edit-off-note' && cls !== 'section-server-note') return null;
+    if (cls !== 'section-server-note') return null;
     return paneNotes.find(n => n.className === cls) || null;
   },
   firstChild: null,
@@ -365,22 +335,22 @@ D.document.getElementById = id => {
 // two states it distinguishes are the point: a section switched off by a NAMED
 // department, and a section that is view-only for a reason the server did not name
 // (an older backend, a customer, the fallback profile).
-const sweepAs = (revokes, revokedBy) => {
+const sweepAs = (revokes) => {
   const perms = permsOf('edit');
   Object.keys(revokes || {}).forEach(s => { perms[s] = revokes[s]; });
   D.setUser({ email: 'u@indrones.com', sessionToken: 't',
               access: { role: 'user', permissions: perms, departments: [], triage: false,
-                        revokedBy: revokedBy || {} } });
+                        revokedBy: {} } });
   thePane = fakePane();
   paneNotes = [];
   sweepEls = [
     fakeEl('btn-add-evidence'),      // 0  + Add image / PDF
-    fakeEl('btn-add-evidence'),      // 1  📷 Capture photo
-    fakeEl('field-nudge-btn'),       // 2  💬 comment — a read-adjacent act
+    fakeEl('btn-add-evidence'),      // 1  Capture photo
+    fakeEl('field-nudge-btn'),       // 2  comment - a read-adjacent act
     fakeEl('btn-add-row'),           // 3  a write
     fakeEl('form-input'),            // 4  an ordinary field
     fakeEl(),                        // 5  the hidden pickers (its type is set below)
-    fakeEl('field-hist-btn'),        // 6  🕓 a field's history — a READ
+    fakeEl('field-hist-btn'),        // 6  a field's history - a READ
   ];
   sweepEls[5].type = 'file';
   fakeSave = fakeEl('btn');
@@ -388,10 +358,10 @@ const sweepAs = (revokes, revokedBy) => {
   return { add: sweepEls[0], cap: sweepEls[1], comment: sweepEls[2],
            addRow: sweepEls[3], field: sweepEls[4], file: sweepEls[5],
            hist: sweepEls[6], save: fakeSave,
-           note: paneNotes.find(n => n.className === 'section-edit-off-note') || null };
+           note: paneNotes.find(n => n.className === 'section-server-note') || null };
 };
 
-const vo = sweepAs({ [VSEC]: 'view' }, { [VSEC]: ['QC'] });
+const vo = sweepAs({ [VSEC]: 'view' });
 r.ok('the premise holds — this user really is view-only here',
   D.canEditSection(VSEC) === false && D.canEditSection('sec-c') === true);
 r.ok('"+ Add image / PDF" is DISABLED — it is a write',
@@ -406,28 +376,14 @@ r.ok('every write button agrees with Close, which is what makes the click silent
   vo.addRow.disabled === vo.save.disabled,
   { add: vo.add.disabled, save: vo.save.disabled, addRow: vo.addRow.disabled });
 r.ok('...and it says WHY, like Close does, instead of hovering like a live button',
-  vo.add.title.length > 0 && vo.add.title === vo.cap.title && /QC/.test(vo.add.title),
+  vo.add.title.length > 0 && vo.add.title === vo.cap.title && /view-only/.test(vo.add.title),
   vo.add.title);
-// ⚠ AND IT NAMES THE DEPARTMENT, which is the whole reason the revoke can be diagnosed
-// at all. The admin who flips the switch bypasses canEdit entirely and can never see the
-// pane they changed, so if the affected person is not told in words, the ONLY symptom is a
-// Save button that does nothing — no error, no dialog, which is the failure shape this
-// repo keeps being bitten by. `revokedBy` comes from the server, so the note is painted
-// only when the server actually said who; see the unattributed case below.
-r.ok('the tooltip NAMES the department that switched it off, rather than saying "view-only"',
-  /QC/.test(vo.add.title) && /QC/.test(vo.cap.title) &&
-  /QC/.test(vo.addRow.title || ''), { add: vo.add.title, addRow: vo.addRow.title });
-r.ok('and the same sentence is painted into the pane itself, so it is not hidden in a tooltip',
-  !!vo.note && /QC/.test(vo.note.textContent), vo.note && vo.note.textContent);
-// The note must never claim MORE than the server said. An attribution of [] means "nobody
-// told us" — an admin, a customer, a backend older than v95 — and guessing a department
-// from a map that merely lacks 'edit' would put a colleague's name on a change they did
-// not make. So the note stands down entirely and the generic sentence is used instead.
-const voAnon = sweepAs({ [VSEC]: 'view' }, {});
-r.ok('with nobody named, the pane note is NOT painted at all — no guess is made',
-  voAnon.note === null, voAnon.note);
-r.ok('...and the tooltip falls back to the plain sentence, with no invented department',
-  /view-only/.test(voAnon.add.title) && !/QC/.test(voAnon.add.title), voAnon.add.title);
+r.ok('the tooltip says plainly that this pane is view-only, with no department blame',
+  /view-only/.test(vo.add.title) && /view-only/.test(vo.cap.title) &&
+  /view-only/.test(vo.addRow.title || '') && !/QC/.test(vo.add.title),
+  { add: vo.add.title, addRow: vo.addRow.title });
+r.ok('no department edit-off note is painted any more', vo.note === null, vo.note);
+
 r.ok('the disabled button is styled disabled, not merely inert',
   vo.add.style.opacity === '0.5' && vo.add.style.cursor === 'not-allowed', vo.add.style);
 // Not an over-correction: commenting is NOT editing, and comment comes with view.
@@ -446,7 +402,7 @@ r.ok('the ordinary field is disabled (unchanged behaviour)', vo.field.disabled =
 r.ok('the hidden file inputs are disabled (this is what made the click a no-op)',
   vo.file.disabled === true);
 
-const ed = sweepAs({ 'sec-c': 'view' }, { 'sec-c': ['IQC'] });
+const ed = sweepAs({ 'sec-c': 'view' });
 r.ok('an EDITOR gets live buttons — the sweep does not run at all',
   ed.add.disabled === false && ed.cap.disabled === false && ed.save.disabled === false,
   { add: ed.add.disabled, save: ed.save.disabled });

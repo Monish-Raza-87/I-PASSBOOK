@@ -64,7 +64,7 @@ const LOCATION = {
 
 const BINDINGS = `
   document,
-  renderCustomersTab, renderPeopleTab, renderAccessPanel, knownCompanies, loadAccessData,
+  renderCustomersTab, renderPeopleTab, renderDepartmentsTab, renderAccessPanel, knownCompanies, loadAccessData,
   customerPortalLink, customerHandoverTxt, savePeopleMatrix, companyFormToFields, companyToFields,
   blankCompanyForm, companyFormFromRecord,
   set companyForm(v) { companyForm = v; },
@@ -768,6 +768,8 @@ r.head('customers and employees are separate lists in User access');
     (html.match(/acc-dept-tick/g) || []).length === 2, (html.match(/acc-dept-tick/g) || []).length);
   r.ok('...and the tab says where customers are managed',
     /Customers<\/em> tab/.test(html));
+  r.ok('...and says departments are labels only and everyone edits every section',
+    /labels only/.test(html) && /every signed-in employee can edit every section/.test(html));
 
   // The dangerous half: an empty tick set for a customer must never be written as
   // "departments: []", which would be a silent write to an account this grid cannot see.
@@ -779,6 +781,28 @@ r.head('customers and employees are separate lists in User access');
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+r.head('departments tab is labels + TR only, with no per-section edit boxes');
+{
+  const { A } = boot(STAFF, IRS);
+  A.T.accessCache = { users: STAFF, departments: [
+    { key: 'qa', name: 'Quality', triage: true, members: 2, active: true,
+      revokes: { 'sec-b': true, 'sec-c': false } },
+  ], apiVersion: 8 };
+  const panel = A.T.document.getElementById('access-panels');
+  A.T.renderDepartmentsTab();
+  const html = panel.innerHTML;
+  r.ok('no section A-G edit checkboxes are rendered any more',
+    !/data-sec="sec-b"/.test(html) && !/data-sec="sec-c"/.test(html) &&
+    (html.match(/class="acc-grant"/g) || []).length === 1);
+  r.ok('only the TR (Allot CAPS) checkbox remains',
+    /class="acc-grant"[^>]*data-sec="triage"[^>]*checked/.test(html) &&
+    /Allot CAPS/.test(html));
+  r.ok('the tab explains departments are labels and everyone edits every section',
+    /labels only/.test(html) && /every signed-in employee can edit every section/.test(html));
+  r.ok('it does not mention the old section off-switch / untick wording',
+    !/untick/i.test(html) && !/what each department may edit/i.test(html));
+}
+
 r.head('the portal link is built from where this app is served, not from a constant');
 // ═══════════════════════════════════════════════════════════════════════════════
 {

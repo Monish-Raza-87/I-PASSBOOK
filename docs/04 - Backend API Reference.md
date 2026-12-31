@@ -10,125 +10,67 @@ The backend is a **Google Apps Script (GAS) web app** deployed from `backend.gs`
 
 ---
 
-## Access Control (two levels: view+comment, or edit)
+## Access Control (view + comment + edit for every staff account)
 
-There is **no per-user permission list**. The whole model is two sentences:
+There is **no per-user permission list**. Every signed-in staff account can:
 
-- **Every signed-in account can view and comment on everything.** Nothing is stored
-  to record this; it is the default inside `getEffectiveAccess`. That includes the
-  **Overview** (`sec-a`), which is not one of the sections and so needed naming
-  explicitly in `getPassbook`'s filter — see below.
-- **Edit is the default too, and comes from nothing.** Since v95 the same floor is
-  raised to `'edit'` for every staff account; a person in no department may edit all
-  seven sections. What a department does is the **opposite** of granting: it may
-  **switch edit off** on a subset of the seven for its own people. The mapping is
-  many-to-many in both directions — one person may hold several departments, one
-  department holds many people — and **deny wins**: any held department revoking a
-  section takes it away, whatever the others say.
-- **Triage is a separate axis.** Editing the Overview (ticket owner, status) is
-  gated on the **`Triage`** flag in `DEPARTMENTS`, not on a section revoke, and is
-  granted by the seed to **CR** and **Management**. A department may triage while
-  switching no section off — which is exactly what those two do. Do not model it as a
-  seventh section.
+- **view and comment** on every section and the Overview (`sec-a`);
+- **edit every section** - departments no longer restrict section editing.
 
-`ADMIN_EMAILS` → `{ role: 'admin', permissions: { every section: 'edit' }, triage: true }`,
-and admins bypass every check **by role, not by the permission map** — an admin whose
-`getMyAccess` failed still gets edit, or they would be locked out of their own
-provisioning screen.
+**Departments are labels only.** Their only capability is the **TR (Allot CAPS /
+`triage`)** switch, which lets a member edit the ticket header (status, assignee,
+priority, category) and the Overview. `cr` department membership still lets that
+member approve Inspector corrections. `departmentCapabilities(email)` reads only
+`triage` and returns an empty `revokes` map for compatibility; legacy `revokes` /
+`grants` fields in `access.json` are ignored, and `saveDepartment()` clears
+`revokes` on save.
 
-Access state lives in `access.json`, in `_store/` — never in a sentinel store (see below):
+Access state lives in `access.json`, in `_store/` - never in a sentinel store:
 
 | Key | Shape |
 |---|---|
-| `departments` | `{ "cr": { name, active, revokes: { "sec-b": true, … }, triage: true }, … }`. A section appears in `revokes` only when the department has switched edit **off** for its people — absent, absent key and `{}` all mean "takes nothing away", so a record written before v95 revokes nothing and needs no migration. `triage` is a sibling of `revokes`, deliberately outside it. `grants` is still carried on old records as **frozen legacy** — `saveDepartment` passes it through untouched and nothing reads it. |
-| `memberships` | `{ "someone@indrones.com": ["production", "qa"], … }` — **a list per person**, so reading one person's departments is one key read rather than a scan of an edge list. |
-| `customers` | `{ "ops@agrikart.in": "AgriKart Pvt Ltd", … }` — a **scope**, not a permission. The value is a company name and it is the whole setting. Read by `customerCompany(email)`, the only reader of that map. |
+| `departments` | `{ "cr": { name, active, revokes: {}, triage: true }, ... }`. `triage` is the live capability; `revokes` is legacy and ignored. `grants` is frozen legacy data carried through untouched. |
+| `memberships` | `{ "someone@indrones.com": ["production", "qa"], ... }` - one list per person; used for department labels, TR and CR correction rights. |
+| `customers` | `{ "ops@agrikart.in": "AgriKart Pvt Ltd", ... }` - a company scope for customer portal accounts. |
 
-**A customer is not a third level on the list above.** `getEffectiveAccess` resolves
-the scope *before* building the section map, and returns every `SECTION_KEY` as
-`'none'` with `none[OVERVIEW_KEY] = 'view'` — so the withholding rides the existing
-`canView()` filter in `getPassbook` and needs no new code, and the Overview's two
-inputs are disabled by the same `canEdit()` seam. `role` is three-valued
-(`admin` / `customer` / `user`) and `refuseCustomer(access, what)` blocks a customer at
-endpoints with no per-record ACL: `saveSection`, the comment thread, `getAuditLog`,
-`getLegacyIR` and `listLegacyIRs`. Those are the sharp ones — the audit log trusts the
-caller's token for the whole repository, and the legacy reads take an arbitrary IR
-number. Clearing a scope is **refused** for an outside address rather than written,
-because "no company" means *every* IR. See
-[10](10 - Auth & Access Model.md#a-customer-is-a-scope-not-a-third-level).
-
-There is no positional read and no column offset to keep in sync: a revoke is a key,
-and `triage` lives in its own field precisely so that nothing iterating `revokes` can
-mistake it for a seventh section. Both ends filter to `SECTION_KEYS`, so a hand-edited
-file carrying `sec-a` cannot reach the Overview.
+**A customer is not a staff account.** `getEffectiveAccess` resolves the company
+scope first and returns every `SECTION_KEY` as `'none'` with the Overview as
+`'view'`. `role` is `admin` / `customer` / `user`. Customers cannot call staff
+endpoints (`refuseCustomer`). Clearing a customer scope is refused for an outside
+address unless disabled.
 
 `canView(perms, sec)` accepts any non-empty level and `canComment` follows it;
-`canEdit` requires exactly `edit`. The frontend mirrors this in `canViewSection` /
-`canCommentSection` / `canEditSection`, plus `canTriage()` for the second axis.
-`departmentCapabilities(email)` reads **both** axes in one pass (one read of
-`access.json`, one function) and is the only department reader in the access path.
+`canEdit` requires exactly `'edit'`. The frontend mirrors this in
+`canViewSection` / `canCommentSection` / `canEditSection`, plus `canTriage()`.
+Admins bypass every check by role (`ADMIN_EMAILS`): admin gets edit on every section,
+Triage, and `getMyAccess` returns `revokedBy: {}` and `triage: true`.
 
-> ⚠️ **`getEffectiveAccess` builds the per-section map as `'view'` *before* its `try`,
-> and raises it to `'edit'` *inside* it.** Since v95 the default is a *write*, so the
-> `catch` is the only thing standing between an unreadable `access.json` and a
-> company-wide edit grant. A refactor that hoisted the loop out of the `try` — which
-> would look like a simplification — fails open. `tools/smoke-backend.mjs` pins the
-> order, not just the words.
+> **`getEffectiveAccess` builds the per-section map as `'view'` before its `try`
+> and raises it to `'edit'` inside it.** If `access.json` cannot be read, staff get
+> the fail-closed view-only profile rather than a company-wide edit grant.
 
-`getMyAccess` returns one field beside `permissions` and `triage`: **`revokedBy`** —
-`{ "sec-f": ["Production"] }` — naming which department switched which section off.
-It is **explanatory only**; the gate is `permissions`, where the section has already
-arrived as `'view'`. The frontend paints a note from it (and a tooltip) so the person
-who lost edit is told *who* took it, and the admin — who bypasses `canEdit` and
-therefore cannot feel the change on any pane — sees the same fact as an `edit off:`
-suffix on the department card. Both are suppressed when nobody is named.
+> **The frontend fallback** (no `access` yet - first paint or a transient
+> `getMyAccess` failure) grants view + comment everywhere and edit nowhere. The
+> backend enforces independently regardless.
 
-> ⚠️ **The frontend's fallback (no `access` yet — first paint, or a transient
-> `getMyAccess` failure) grants view + comment everywhere and edit *nowhere*.**
-> That asymmetry is deliberate: a disabled Save button is recoverable, an
-> unauthorised write is not. It used to fail open on edit, which turned
-> "permissions have not arrived yet" into "everyone can write". The backend
-> enforces independently regardless — do not make the frontend the only check.
+Legacy compatibility: `getMyAccess` still carries `revokedBy: {}` and
+`listUsers` still returns a `revokes` field with all `false` entries for older
+cached clients; neither affects access.
 
-The admin entry points are `listUsers` (read everything the modal needs in one
-call), `createUser` / `bulkCreateUsers`, `setUserStatus`,
-`setUserDepartments`, `saveDepartment`, `deleteDepartment`, `purgeUsers`,
-`inviteCustomer` and `setCustomerCompany` — all gated by `requireAdmin`. There is no
-request-access flow: nobody asks, the admin grants.
+The admin entry points are `listUsers`, `createUser`, `bulkCreateUsers`,
+`setUserStatus`, `setUserDepartments`, `saveDepartment`, `deleteDepartment`,
+`purgeUsers`, `inviteCustomer`, `setCustomerCompany` and `saveCompany` - all
+gated by `requireAdmin`.
 
-Every function that mutates the store (`saveSection`, `mintSession`, `issueAuthCode`,
-`doLogout`, `revokeAllSessions`, `pruneSessions`, `recordFailedLogin`,
-`clearFailedLogin`, the sign-in flows, the user/department mutations, `purgeUsers`,
-`deleteDepartment`, `setUserDepartments`, `seedDepartments`, `seedMemberships`,
-`maintenancePruneAuditLog`) runs inside `withRowLock()` — a `LockService` script lock
-taken **before** the read.
+Every function that mutates the store runs inside `withRowLock()` / `withRowLockOrThrow()`
+(a `LockService` script lock taken before the read). The snapshot is read **inside**
+the lock with `readJsonLocked`, never the memoised `readJson`. Uploads happen
+**outside** the lock.
 
-The reason is specific to a file store: **Drive has no transactions, no atomic
-append and no compare-and-set.** Every write is a whole-file `setContent`, so two
-writers that each read before the other wrote lose one of the two changes. In the
-sheet version two saves upserted two separate *rows* and could not clobber each
-other, so this is a genuine new cost of the move and it is why the lock is not
-optional. Three rules follow:
+`purgeUsers` takes `dryRun=1` and `expect=<count>`, and writes a
+`backups/purge-users-<timestamp>.json` snapshot of `users.json`, `access.json`
+and `sessions.json` **before** its first destructive write.
 
-- The snapshot is read **inside** the lock, and always with `readJsonLocked` —
-  never the memoised `readJson`, whose copy may predate the lock. `smoke-store.mjs`
-  asserts both halves: that the read is inside, and that a racing save is refused
-  rather than lost.
-- If the lock cannot be taken the call **refuses** rather than proceeding
-  unprotected, and says so in words that tell the user the change was **not saved**
-  (`withRowLock`) or throws, for paths whose return value is not a response envelope
-  (`withRowLockOrThrow` — a session token or a count read as an error object would
-  be a truthy token that authenticates nothing).
-- Uploads — base64 decode, `createFile`, `setSharing`, `MailApp.sendEmail` — happen
-  **outside** the lock, so one person's file upload does not queue every other write.
-
-`purgeUsers` additionally takes `dryRun=1` (returns the plan, deletes nothing) and
-`expect=<count>` (refuses if the account list changed since the plan was reviewed) —
-so an irreversible delete removes what a human actually saw, or nothing. Because
-`restoreAppDataFromBackup` is gone with the sheet, it writes a
-`backups/purge-users-<timestamp>.json` snapshot of `users.json`, `access.json` and
-`sessions.json` **before** its first destructive write, and names that file in its
-response.
 
 ---
 
@@ -174,9 +116,7 @@ per-cell length ceiling to hit silently.
 > the allowlist is what makes zero-redeploy keys possible, and also means these are
 > shared scratch space, not access-controlled storage. Never put anything
 > sensitive in one — and **never put a permission in one.** That is why the
-> department revokes live in `access.json` inside `_store/`: an off-switch stored as a
-> sentinel could be rewritten through `saveSection` by the very people it is meant
-> to restrain. (`access.json` is not a sentinel; it is reached only through
+> access-control data (departments, memberships, triage, customer scopes) lives in `access.json` inside `_store/`: it must not be writable through `saveSection`. (`access.json` is not a sentinel; it is reached only through
 > `accessStore()` and the admin actions, all behind `requireAdmin`.)
 >
 > A sentinel write is also refused if it carries a **file upload** — that branch

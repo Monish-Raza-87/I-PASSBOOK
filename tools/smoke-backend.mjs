@@ -503,24 +503,17 @@ r.head('Triage is a second axis, not a seventh grant');
 // of access.json answering both axes, with the section loop bounded by SECTION_KEYS so
 // Triage can never be walked as if it were a section.
 const cap = fnBody('departmentCapabilities');
-r.ok('the two axes are returned as one object',
+r.ok('the capability object keeps the legacy revokes key empty and carries triage',
   /\{\s*revokes:\s*\{\},\s*triage:\s*false\s*\}/.test(cap),
   (cap.match(/revokes:\s*\{\},\s*triage[^\n]*/) || [''])[0]);
 r.ok('triage is read in the same pass, from its own field', /out\.triage\s*=\s*true/.test(cap),
   (cap.match(/[^\n]*out\.triage[^\n]*/) || [''])[0]);
-r.ok('the section loop stays bounded by SECTION_KEYS, so Triage is not in it',
-  /SECTION_KEYS\.forEach[\s\S]{0,80}out\.revokes\[s\]/.test(cap),
-  (cap.match(/[^\n]*SECTION_KEYS\.forEach[^\n]*/) || [''])[0]);
+r.ok('departments no longer read or return section revokes or grants',
+  !/d\.revokes/.test(cap) && !/d\.grants/.test(cap) && !/SECTION_KEYS/.test(cap),
+  (cap.match(/[^\n]*d\.(revokes|grants)[^\n]*/g) || []).slice(0, 3));
 r.ok('triage is stored OUTSIDE the section map, so nothing walking it can mistake Triage for a section',
   !/revokes\[.triage.\]/.test(cap) && /d\.triage/.test(cap),
   (cap.match(/[^\n]*triage[^\n]*/g) || []).slice(0, 3));
-// The revoke is read off the DEPARTMENT RECORD, and this is what keeps it safe from the
-// two writers that would otherwise erase it. `grants` is frozen legacy data now: a reader
-// that went back to it would read a map nothing writes any more, and — worse — would be
-// reading the exact field the old seed used to rewrite.
-r.ok('the revoke is read from the department record, and `grants` is not read at all',
-  /d\.revokes/.test(cap) && !/d\.grants/.test(cap),
-  (cap.match(/[^\n]*d\.(revokes|grants)[^\n]*/g) || []).slice(0, 3));
 r.ok('a deactivated department grants neither axis',
   /toLowerCase\(\)\s*===\s*'no'\)\s*return/.test(cap), (cap.match(/[^\n]*'no'[^\n]*/) || [''])[0]);
 r.ok('it short-circuits before a second read when there are no departments',
@@ -2669,8 +2662,8 @@ r.ok('...and therefore never writes a revoke, a grant, a triage flag or an activ
 r.ok('it reports created / left untouched instead',
   /Created \(/.test(sd) && /Left untouched/.test(sd),
   (sd.match(/[^\n]*(Created|Left untouched)[^\n]*/g) || []).slice(0, 2));
-r.ok('and it says in words that the seed cannot take edit away, and points at the control that can',
-  /ADD ONLY/.test(sd) && /untick a section/i.test(sd),
+r.ok('and it says departments are labels only and points at the TR switch for Allot CAPS',
+  /ADD ONLY/.test(sd) && /labels only/i.test(sd) && /TR switch/i.test(sd),
   (sd.match(/[^\n]*ADD ONLY[^\n]*/) || [''])[0]);
 r.ok('it writes ONE key per department, as one file',
   /store\.departments\[key\] = /.test(sd) && /writeJsonLocked\('access\.json', store\)/.test(sd),

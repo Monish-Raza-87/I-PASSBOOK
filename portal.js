@@ -4521,7 +4521,7 @@
       // "When a code is sent and resend button is clicked, the same code is to be sent
       // again." So this call carries `resend`, and the backend re-mails the digits that
       // are already out instead of issuing a second code that would retire the first.
-      const res = await apiPost('login', { email: email, device: deviceLabel(), resend: true });
+      const res = await apiPost('login', { email: email, device: deviceLabel(), portal: 'customer', resend: true });
       if (res && res.status === 'ok' && res.otpRequired) {
         if (res.codeSent === false) {
           // The server's 60-second gap is still running. Restart the visible countdown
@@ -4568,7 +4568,7 @@
 
       // ── The daily door ──
       // No `password` key at all: the backend reads that absence as the passwordless door.
-      const fields = { email: email, device: deviceLabel() };
+      const fields = { email: email, device: deviceLabel(), portal: 'customer' };
       if (code) fields.code = code;
 
       const res = await apiPost('login', fields);

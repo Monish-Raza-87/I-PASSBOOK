@@ -103,10 +103,12 @@ r.ok('Google ID exchange is not retried after the backend consumes the one-time 
   /googleIdExchange: true/.test(app) && /CREDENTIAL_SPENDING_ACTIONS/.test(app));
 r.ok('a failed Google sign-in opens the sign-in card and shows the real reason',
   /function showAuthErrorCard\(message\)/.test(app) &&
-  /function handleGoogleCredential\(response\)[\s\S]{0,900}showAuthErrorCard\(/.test(app) &&
+  /function handleGoogleCredential\(response\)[\s\S]{0,2200}showAuthErrorCard\(/.test(app) &&
   /function finishHandoff\(h\)[\s\S]{0,500}showAuthErrorCard\(h\.error\)/.test(app) &&
   /document\.body\.classList\.add\('login-open'\)/.test(app.match(/function showAuthErrorCard[\s\S]*?\n\}/)[0]) &&
-  /Try Google account chooser instead/.test(app));
+  /Try Google account chooser instead/.test(app) &&
+  /Trying the Google account chooser instead/.test(app) &&
+  /submitGoogleSignIn\(\);[\s\S]{0,60}\}, 500\)/.test(app));
 r.ok('Google ID tokens are consumed once so a captured token cannot be replayed',
   /function consumeGoogleIdToken\(idToken, expSec\)/.test(backend) &&
   /if \(!consumeGoogleIdToken\(params\.idToken, v\.exp\)\)/.test(backend) &&

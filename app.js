@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v230';
+const APP_VERSION = 'v231';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -2854,9 +2854,24 @@ function handleGoogleCredential(response) {
   postAuth('googleIdExchange', { idToken: idToken, device: deviceLabel(), version: APP_VERSION })
     .then(d => {
       if (d && d.status === 'ok' && d.sessionToken) { finishAuth(d.email, d); return; }
-      showAuthErrorCard((d && d.message) || 'Google sign-in failed - use your email and a sign-in code.');
+      const msg = (d && d.message) || 'Google sign-in failed - use your email and a sign-in code.';
+      // Technical GIS/token failures (replayed token, token rejected, transient
+      // reply) get one automatic try through the domain-scoped account-chooser door
+      // instead of dead-ending the employee on the landing page. Account-specific
+      // refusals (unknown/disabled/off-domain) stay visible on the card.
+      if (CONFIG.SSO_URL && /(already been used|different app|unexpected issuer|verified|unexpected reply|expired|email is not verified|did not return)/i.test(msg)) {
+        showAuthErrorCard(msg + ' Trying the Google account chooser instead...');
+        setTimeout(() => { try { submitGoogleSignIn(); } catch (e) { /* ignore */ } }, 500);
+        return;
+      }
+      showAuthErrorCard(msg);
     })
     .catch(() => {
+      if (CONFIG.SSO_URL) {
+        showAuthErrorCard('Google sign-in failed - trying the Google account chooser instead...');
+        setTimeout(() => { try { submitGoogleSignIn(); } catch (e) { /* ignore */ } }, 500);
+        return;
+      }
       showAuthErrorCard('Google sign-in failed - check your connection and try again.');
     });
 }

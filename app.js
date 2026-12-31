@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v226';
+const APP_VERSION = 'v227';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -1871,7 +1871,7 @@ let dispatchChecklistState = {};
 const IQC_RESULT_OPTIONS_DEFAULTS = ['PASS', 'FAIL', 'NA'];
 const IQC_ZONES_DEFAULTS = [
   { id: 'A',      code: 'A',      name: 'Airframe',            header: true },
-  { id: 'A1',     code: 'A.1.',  name: 'All Four Arms',       checks: 'Cracks, Bends, Deformations, Loose Arms and Damage To Holes' },
+  { id: 'A1',     code: 'A.1.',  name: 'All Four Arms',       checks: 'Cracks, Bends, Deformations, Loose Arms and Damage To Holes', arms: 4 },
   { id: 'A2',     code: 'A.2.',  name: 'Air Vehicle Body',    checks: 'Damage, Crack, Scratch, Missing/Loose Screws, Loose Objects Inside' },
   { id: 'A3',     code: 'A.3.',  name: 'Landing Gears/Legs', checks: 'Damage' },
   { id: 'B',      code: 'B',      name: 'Propulsion',          header: true },
@@ -1884,14 +1884,16 @@ const IQC_ZONES_DEFAULTS = [
   { id: 'C3',     code: 'C.3.',  name: 'Battery Charger',    checks: 'Power On Test, Damage, Scratch, Loose Objects Inside, Power Cable' },
   { id: 'D',      code: 'D',      name: 'Avionics And Sensors', header: true },
   { id: 'D1',     code: 'D.1.',  name: 'GPS',                checks: 'Damage, Scratch' },
-  { id: 'D2',     code: 'D.2.',  name: 'Antennas',           checks: 'Missing, Damage, Scratch' },
-  { id: 'D3',     code: 'D.3.',  name: 'Dampeners',          checks: 'Damage, Scratch' },
-  { id: 'D4',     code: 'D.4.',  name: 'Radio Controller',   checks: 'Damage, Scratch, Charging Port, Loose Objects Inside, Power On Test and Screen Test' },
-  { id: 'D5a',    code: 'D.5.',  name: 'ODS',                checks: 'Damage, Scratch' },
-  { id: 'D5b',    code: 'D.5.',  name: 'Sensor/Payload',     checks: 'Damage, Scratch, Loose Objects Inside, SD Card Availability, Payload Cable And Connectors Are Intact' },
-  { id: 'D5I',    code: 'D.5.I',  name: '', editable: true },
-  { id: 'D5II',   code: 'D.5.II', name: '', editable: true },
-  { id: 'D5III',  code: 'D.5.III', name: '', editable: true },
+  { id: 'D2',     code: 'D.2.',  name: 'Drone Antennas',     checks: 'Missing, Damage, Scratch' },
+  { id: 'D2b',    code: 'D.3.',  name: 'RC Antennas',        checks: 'Missing, Damage, Scratch' },
+  { id: 'D2c',    code: 'D.4.',  name: 'Antenna Mount',      checks: 'Missing, Damage, Crack, Loose Mount' },
+  { id: 'D3',     code: 'D.5.',  name: 'Dampeners',          checks: 'Damage, Scratch' },
+  { id: 'D4',     code: 'D.6.',  name: 'Radio Controller',   checks: 'Damage, Scratch, Charging Port, Loose Objects Inside, Power On Test and Screen Test' },
+  { id: 'D5a',    code: 'D.7.',  name: 'ODS',                checks: 'Damage, Scratch' },
+  { id: 'D5b',    code: 'D.8.',  name: 'Sensor/Payload',     checks: 'Damage, Scratch, Loose Objects Inside, SD Card Availability, Payload Cable And Connectors Are Intact' },
+  { id: 'D5I',    code: 'D.8.I',  name: '', editable: true },
+  { id: 'D5II',   code: 'D.8.II', name: '', editable: true },
+  { id: 'D5III',  code: 'D.8.III', name: '', editable: true },
   { id: 'E',      code: 'E',      name: 'Accessories',        header: true },
   { id: 'E1',     code: 'E.1.',  name: 'Base With Bag',      checks: 'Damage, Scratch, Missing Part (Antenna, Charging Cable), Power On Test' },
   { id: 'E2',     code: 'E.2.',  name: 'Tripod/BiPod, Center Pole', checks: 'Damage, Missing Part' },
@@ -17558,6 +17560,7 @@ function buildField(field, irNumber, sectionId) {
       : '';
     control = `
       <div class="iqc-table-wrapper" id="${id}">
+        <p class="iqc-photo-hint">${iconSvg('camera')} Remember to attach inspection photos using the <strong>Capture photo</strong> camera option in the Inspection photos section below.</p>
         <div class="iqc-table-header">
           <span>Zone / Item</span>
           <span>Visual checks to perform</span>
@@ -18557,12 +18560,27 @@ function buildIqcRowsHTML() {
     const checksCell = z.editable
       ? `<input type="text" class="form-input iqc-checks" data-id="${escHtml(z.id)}" placeholder="Checks to perform" />`
       : `<span class="iqc-checks-text">${escHtml(z.checks || '')}</span>`;
+    const armCount = iqcZoneArmCount(z);
+    const resultControl = armCount
+      ? `<div class="iqc-arm-summary" data-id="${escHtml(z.id)}"><span class="iqc-arm-summary-label">Overall</span><span class="iqc-arm-summary-value">-</span></div>`
+      : `<select class="form-input iqc-result" data-id="${escHtml(z.id)}"><option value=""></option>${resultOpts}</select>`;
+    const armPanel = armCount ? (() => {
+      const arms = Array.from({ length: armCount }, (_, i) => String(i + 1));
+      return `
+        <div class="iqc-arm-panel" role="group" aria-label="Result for each arm">
+          <span class="iqc-arm-panel-title">Select result for each arm</span>
+          <div class="iqc-arm-grid">
+            ${arms.map(n => `<label class="iqc-arm-field"><span class="iqc-arm-label">Arm ${n}</span><select class="form-input iqc-arm-result" data-id="${escHtml(z.id)}" data-arm="${n}" aria-label="Arm ${n} result" onchange="onIqcArmResultChange(this)"><option value=""></option>${resultOpts}</select></label>`).join('')}
+          </div>
+        </div>`;
+    })() : '';
     return `
-      <div class="iqc-row" data-id="${escHtml(z.id)}">
+      <div class="iqc-row${armCount ? ' iqc-row-arms' : ''}" data-id="${escHtml(z.id)}">
         ${zoneCell}
         <div class="iqc-checks-cell">${checksCell}</div>
-        <select class="form-input iqc-result" data-id="${escHtml(z.id)}"><option value=""></option>${resultOpts}</select>
+        ${resultControl}
         <input type="text" class="form-input iqc-remark" data-id="${escHtml(z.id)}" placeholder="Remark" />
+        ${armPanel}
       </div>`;
   }).join('');
 }
@@ -18641,9 +18659,109 @@ function cleanIqcZones(list) {
     const o = { id: id || ('z' + out.length), code, name, checks };
     if (z.header) o.header = true;
     if (z.editable) o.editable = true;
+    // Per-arm result rows (A.1 All Four Arms). If an older saved config predates
+    // the `arms` property, restore the default by id so existing deployments get
+    // the four arm dropdowns without re-saving the admin config.
+    if (!o.header && !o.editable) {
+      const def = IQC_ZONES_DEFAULTS.find(d => d.id === o.id);
+      const rawArms = Number(z.arms || (def && def.arms) || 0);
+      const arms = Math.round(rawArms);
+      if (arms >= 2) o.arms = Math.min(8, arms);
+    }
     out.push(o);
   });
-  return out.length ? out : null;
+  if (!out.length) return null;
+  // D.2 Antennas was split into Drone Antennas, RC Antennas and Antenna Mount.
+  // Migrate an older saved config once, detected by the legacy single-row label,
+  // without discarding any other customisations in the config.
+  const oldAntennas = out.find(z => !z.header && !z.editable &&
+    (z.id === 'D2' || z.code === 'D.2.') && /^antennas$/i.test(String(z.name || '').trim()));
+  if (oldAntennas) {
+    oldAntennas.code = 'D.2.';
+    oldAntennas.name = 'Drone Antennas';
+    if (!oldAntennas.checks) oldAntennas.checks = 'Missing, Damage, Scratch';
+    const di = out.indexOf(oldAntennas);
+    if (!out.some(z => z.id === 'D2b')) {
+      const rc = IQC_ZONES_DEFAULTS.find(d => d.id === 'D2b');
+      if (rc) out.splice(di + 1, 0, JSON.parse(JSON.stringify(rc)));
+    }
+    if (!out.some(z => z.id === 'D2c')) {
+      const mount = IQC_ZONES_DEFAULTS.find(d => d.id === 'D2c');
+      if (mount) out.splice(di + 2, 0, JSON.parse(JSON.stringify(mount)));
+    }
+    const renumber = {
+      D3: 'D.5.', D4: 'D.6.', D5a: 'D.7.', D5b: 'D.8.',
+      D5I: 'D.8.I', D5II: 'D.8.II', D5III: 'D.8.III',
+    };
+    out.forEach(z => {
+      if (renumber[z.id]) z.code = renumber[z.id];
+    });
+  }
+  return out;
+}
+
+function iqcZoneArmCount(z) {
+  const n = Math.round(Number(z && z.arms) || 0);
+  return n >= 2 ? Math.min(8, n) : 0;
+}
+
+// Overall row result derived from the per-arm results. Any failing arm fails the
+// whole item; all-NA is NA; otherwise a complete non-failing set is PASS.
+function iqcDeriveResultFromArms(arms, count) {
+  const vals = [];
+  for (let i = 1; i <= count; i++) {
+    const v = String((arms && arms[String(i)]) || '').trim();
+    if (!v) return '';
+    vals.push(v);
+  }
+  if (!vals.length) return '';
+  const fail = vals.find(v => /^(fail|nok|no|defect|damaged)$/i.test(v));
+  if (fail) return fail;
+  const na = vals.find(v => /^(na|n\/a|not applicable)$/i.test(v));
+  if (na && vals.every(v => /^(na|n\/a|not applicable)$/i.test(v))) return na;
+  const pass = vals.find(v => /^(pass|ok|yes|good)$/i.test(v));
+  if (pass) return pass;
+  return vals.every(v => v.toLowerCase() === vals[0].toLowerCase()) ? vals[0] : '';
+}
+
+function iqcArmsFromRow(row) {
+  const armEls = row ? Array.from(row.querySelectorAll('.iqc-arm-result')) : [];
+  const arms = {};
+  let any = false;
+  armEls.forEach(el => {
+    const k = String(el.dataset.arm || '');
+    const v = String(el.value || '').trim();
+    if (!k) return;
+    arms[k] = v;
+    if (v) any = true;
+  });
+  return { arms, any, count: armEls.length };
+}
+
+function updateIqcArmSummary(row) {
+  if (!row) return '';
+  const summary = row.querySelector('.iqc-arm-summary');
+  if (!summary) return '';
+  const { arms, any, count } = iqcArmsFromRow(row);
+  const derived = any ? iqcDeriveResultFromArms(arms, count) : '';
+  const legacy = summary.dataset.legacyResult || '';
+  const text = any ? (derived || 'Incomplete') : (legacy || '-');
+  const valueEl = summary.querySelector('.iqc-arm-summary-value');
+  if (valueEl) valueEl.textContent = text;
+  summary.classList.toggle('is-pass', /^(pass|ok|yes|good)$/i.test(text));
+  summary.classList.toggle('is-fail', /^(fail|nok|no|defect|damaged)$/i.test(text));
+  summary.classList.toggle('is-na', /^(na|n\/a|not applicable)$/i.test(text));
+  return derived;
+}
+
+function onIqcArmResultChange(el) {
+  const row = el && el.closest ? el.closest('.iqc-row') : null;
+  if (!row) return;
+  // Once the user starts choosing arm results, the old single overall result no
+  // longer applies; the summary is driven by the arms from here on.
+  const summary = row.querySelector('.iqc-arm-summary');
+  if (summary && summary.dataset.legacyResult) summary.dataset.legacyResult = '';
+  updateIqcArmSummary(row);
 }
 
 function cleanIqcResultOptions(list) {
@@ -18705,21 +18823,39 @@ function reRenderIqcTables() {
     body.querySelectorAll('.iqc-row').forEach(row => {
       const id = row.dataset.id;
       if (!id) return;
+      const armEls = row.querySelectorAll('.iqc-arm-result');
+      let arms = null;
+      if (armEls.length) {
+        arms = {};
+        armEls.forEach(el => { if (el.dataset.arm) arms[el.dataset.arm] = el.value || ''; });
+      }
+      const summary = row.querySelector('.iqc-arm-summary');
       prior[id] = {
         result: row.querySelector('.iqc-result')?.value || '',
         remark: row.querySelector('.iqc-remark')?.value || '',
         name:   row.querySelector('.iqc-name')?.value || '',
         checks: row.querySelector('.iqc-checks')?.value || '',
+        arms,
+        legacyResult: (summary && summary.dataset.legacyResult) || '',
       };
     });
     body.innerHTML = buildIqcRowsHTML();
     Object.entries(prior).forEach(([id, cell]) => {
       const row = body.querySelector(`.iqc-row[data-id="${id}"]`);
       if (!row) return;
-      if (cell.result) row.querySelector('.iqc-result').value = cell.result;
-      if (cell.remark) row.querySelector('.iqc-remark').value = cell.remark;
+      const resultEl = row.querySelector('.iqc-result');
+      if (resultEl && cell.result) resultEl.value = cell.result;
+      if (cell.remark) { const r = row.querySelector('.iqc-remark'); if (r) r.value = cell.remark; }
       const nameEl = row.querySelector('.iqc-name');   if (nameEl && cell.name)   nameEl.value = cell.name;
       const checksEl = row.querySelector('.iqc-checks'); if (checksEl && cell.checks) checksEl.value = cell.checks;
+      if (cell.arms) {
+        row.querySelectorAll('.iqc-arm-result').forEach(el => {
+          if (el.dataset.arm && cell.arms[el.dataset.arm] != null) el.value = cell.arms[el.dataset.arm];
+        });
+        const summary = row.querySelector('.iqc-arm-summary');
+        if (summary && cell.legacyResult) summary.dataset.legacyResult = cell.legacyResult;
+        updateIqcArmSummary(row);
+      }
     });
   });
 }
@@ -18814,6 +18950,8 @@ function applyIqcConfigFromModal() {
     const z = { id, code, name, checks };
     if (type === 'header') z.header = true;
     else if (type === 'editable') z.editable = true;
+    const prev = iqcZonesList().find(p => p.id === id);
+    if (prev && iqcZoneArmCount(prev)) z.arms = iqcZoneArmCount(prev);
     newZones.push(z);
   });
   // Saving an accidentally emptied table must not leave every IR with a blank
@@ -19139,7 +19277,7 @@ function populateFieldValue(sectionId, fieldId, value, isDraft = false) {
     return;
   }
 
-  // Handle iqcTable type — value is { [zoneId]: { result, remark, name?, checks? } }
+  // Handle iqcTable type - value is { [zoneId]: { result, remark, name?, checks?, arms? } }
   if (field?.type === 'iqcTable' && value && typeof value === 'object') {
     const wrapper = document.getElementById(fieldId);
     if (!wrapper) return;
@@ -19153,6 +19291,17 @@ function populateFieldValue(sectionId, fieldId, value, isDraft = false) {
       if (remarkEl) remarkEl.value = cell.remark || '';
       if (nameEl)   nameEl.value   = cell.name || '';
       if (checksEl) checksEl.value = cell.checks || '';
+      const row = wrapper.querySelector(`.iqc-row[data-id="${zoneId}"]`);
+      const armEls = row ? row.querySelectorAll('.iqc-arm-result') : [];
+      if (armEls.length) {
+        const arms = (cell.arms && typeof cell.arms === 'object') ? cell.arms : {};
+        armEls.forEach(el => {
+          if (el.dataset.arm) el.value = arms[el.dataset.arm] || '';
+        });
+        const summary = row.querySelector('.iqc-arm-summary');
+        if (summary) summary.dataset.legacyResult = (!cell.arms && cell.result) ? cell.result : '';
+        updateIqcArmSummary(row);
+      }
     });
     return;
   }
@@ -19331,14 +19480,25 @@ function collectSectionValues(sectionId) {
         wrapper.querySelectorAll('.iqc-row').forEach(row => {
           const zoneId = row.dataset.id;
           if (!zoneId) return;
-          const result  = row.querySelector('.iqc-result')?.value || '';
+          const resultEl = row.querySelector('.iqc-result');
+          const armInfo = iqcArmsFromRow(row);
           const remark  = row.querySelector('.iqc-remark')?.value || '';
           const nameEl  = row.querySelector('.iqc-name');
           const checksEl = row.querySelector('.iqc-checks');
-          const cell = { result, remark };
+          const cell = { result: resultEl ? resultEl.value || '' : '', remark };
           if (nameEl)  cell.name  = nameEl.value || '';
           if (checksEl) cell.checks = checksEl.value || '';
-          if (result || remark || cell.name || cell.checks) tableData[zoneId] = cell;
+          if (armInfo.count) {
+            if (armInfo.any) {
+              cell.arms = armInfo.arms;
+              cell.result = iqcDeriveResultFromArms(armInfo.arms, armInfo.count);
+            } else {
+              const summary = row.querySelector('.iqc-arm-summary');
+              cell.result = (summary && summary.dataset.legacyResult) || '';
+            }
+          }
+          const hasArms = !!(cell.arms && Object.values(cell.arms).some(v => String(v || '').trim()));
+          if (cell.result || remark || cell.name || cell.checks || hasArms) tableData[zoneId] = cell;
         });
       }
       fieldValues[field.id] = tableData;
@@ -19938,10 +20098,23 @@ function inspectorSectionFindings(sectionId, ir) {
   if (sectionId === 'sec-c') {
     const table = fieldValues.c_iqcTable || {};
     const required = iqcZonesList().filter(z => !z.header && !z.editable);
-    const missing = required.filter(z => !table[z.id] || !String(table[z.id].result || '').trim());
+    const missing = required.filter(z => {
+      const cell = table[z.id] || {};
+      const armCount = iqcZoneArmCount(z);
+      if (armCount) {
+        const arms = (cell.arms && typeof cell.arms === 'object') ? cell.arms : null;
+        // Legacy rows saved before per-arm results existed had one overall result.
+        if (!arms) return !String(cell.result || '').trim();
+        for (let i = 1; i <= armCount; i++) {
+          if (!String(arms[String(i)] || '').trim()) return true;
+        }
+        return false;
+      }
+      return !String(cell.result || '').trim();
+    });
     if (missing.length) {
       add('R-05b', 'block',
-        'Every IQC zone needs PASS, FAIL or NA. Still missing: ' +
+        'Every IQC zone needs PASS, FAIL or NA (and each arm of A.1 needs its own result). Still missing: ' +
         missing.map(z => z.code || z.id).join(', ') + '.', 'c_iqcTable');
     }
   }
@@ -21078,7 +21251,19 @@ const EXPORT_TABLES = {
   },
   iqcTable: {
     columns: ['Zone / Item', 'Result', 'Remark'],
-    rows: v => Object.keys(v || {}).map(k => [(v[k] || {}).name || k, (v[k] || {}).result || '', (v[k] || {}).remark || '']),
+    rows: v => Object.keys(v || {}).map(k => {
+      const cell = v[k] || {};
+      let result = cell.result || '';
+      if (cell.arms && typeof cell.arms === 'object') {
+        const armText = Object.keys(cell.arms)
+          .filter(a => String(cell.arms[a] || '').trim())
+          .sort((a, b) => Number(a) - Number(b))
+          .map(a => 'Arm ' + a + ': ' + String(cell.arms[a]).trim())
+          .join(', ');
+        if (armText) result = (result ? result + ' (' + armText + ')' : armText);
+      }
+      return [cell.name || k, result, cell.remark || ''];
+    }),
   },
   costTable: {
     columns: ['Item ID', 'Item Name', 'Qty', 'Unit cost', 'Total cost', 'Remark'],

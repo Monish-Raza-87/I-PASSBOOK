@@ -104,31 +104,25 @@ r.ok('Google ID exchange is not retried after the backend consumes the one-time 
   /googleIdExchange: true/.test(app) && /CREDENTIAL_SPENDING_ACTIONS/.test(app));
 r.ok('a failed Google sign-in opens the sign-in card and shows the real reason',
   /function showAuthErrorCard\(message\)/.test(app) &&
-  /function handleGoogleCredential\(response\)[\s\S]{0,2200}showAuthErrorCard\(/.test(app) &&
+  /function handleGoogleCredential\(response\)[\s\S]{0,1800}showAuthErrorCard\(/.test(app) &&
   /function finishHandoff\(h\)[\s\S]{0,500}showAuthErrorCard\(h\.error\)/.test(app) &&
   /document\.body\.classList\.add\('login-open'\)/.test(app.match(/function showAuthErrorCard[\s\S]*?\n\}/)[0]) &&
-  /Use Google account chooser instead/.test(indexHtml) &&
-  /id="auth-google-chooser"/.test(indexHtml) &&
-  /set\('auth-google-chooser', entry && gisOn && chooserOn\)/.test(app) &&
-  /Trying the Google account chooser instead/.test(app) &&
-  /submitGoogleSignIn\(\);[\s\S]{0,60}\}, 500\)/.test(app)) &&
-  // GIS is the primary Google door on every device; the account chooser is always
-  // a visible fallback, and GIS failure promotes it instead of leaving an empty slot.
-  /const gisOn = googleIdConfigured\(\);/.test(app) &&
-  /function showGoogleChooserFallback\(message\)/.test(app) &&
-  /showGoogleChooserFallback\('Google button could not load/.test(app) &&
-  /Continue with Google account chooser/.test(app) &&
-  /opened = window\.open\(googleStartUrl\(\), '_blank'\)/.test(app) &&
-  /if \(opened\)/.test(app) &&
-  /location\.href = googleStartUrl\(\);/.test(app);
+  // The broken legacy account-chooser navigation is gone; GIS is the one Google door.
+  /SSO_URL: ''/.test(app) &&
+  !/id="auth-google-chooser"/.test(indexHtml) &&
+  !/Trying the Google account chooser instead/.test(app) &&
+  /function showGoogleLoadError\(message\)/.test(app) &&
+  /Google sign-in could not load/.test(app) &&
+  /set\('auth-google-slot', entry && gisOn\)/.test(app));
+
 r.ok('Google ID tokens are consumed once so a captured token cannot be replayed',
   /function consumeGoogleIdToken\(idToken, expSec\)/.test(backend) &&
   /if \(!consumeGoogleIdToken\(params\.idToken, v\.exp\)\)/.test(backend) &&
-  /return \{ email: usersKey\(info\.email\), exp: Number\(info\.exp\) \|\| 0 \};/.test(backend));
+  /return \{ email: usersKey\(info\.email\), exp: Number\(info\.exp\) \|\| 0, name: String\(info\.name \|\| ''\)\.trim\(\) \};/.test(backend));
 r.ok('a cooldown does not block the correct sign-in code',
   /var duringCooldown = !!\(lockedUntil && lockedUntil\.getTime\(\) > now\);/.test(backend) &&
   /if \(!duringCooldown\) \{/.test(backend));
 r.ok('resend is checked only after the disabled-account gate',
-  /if \(!u \|\| userField\(u, 'status'\)\.toLowerCase\(\) === 'disabled'\) \{\s*return \{ status: 'ok', otpRequired: true, codeSent: false, message: PWLESS_GENERIC_STAGE1 \};\s*\}\s*\/\/ A RESEND/.test(backend));
+  /if \(disabledExisting \|\| \(!u && !domainEmployee\)\) \{\s*return \{ status: 'ok', otpRequired: true, codeSent: false, message: PWLESS_GENERIC_STAGE1 \};\s*\}\s*\/\/ A RESEND/.test(backend));
 
 r.finish();

@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v236';
+const APP_VERSION = 'v237';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -118,10 +118,10 @@ const CONFIG = {
   // Deleting the second deployment in Apps Script reverts the feature with no code
   // change at all. See docs/05 for the deploy steps.
   //
-  // Set 2026-09-20, live: the domain-scoped URL Google hands back for a
-  // "Anyone within indrones.com" deployment — note the `/a/macros/indrones.com/`
-  // segment, which is what distinguishes it from GAS_URL above.
-  SSO_URL: 'https://script.google.com/a/macros/indrones.com/s/AKfycbybK8zQxCvU8-BZIMMAgzI_71sZZhYHE9vh0We5nDtTydOSny_zZ_yQfIi0z22D7uKj/exec',
+  // Disabled: the old domain-scoped deployment returns "Page not found" after
+  // account selection. Google sign-in now uses Google Identity Services only
+  // (GOOGLE_CLIENT_ID below), which shows the real account picker in the app.
+  SSO_URL: '',
 
   // Google Identity Services — the modern "Sign in with Google". Paste the SAME
   // OAuth Client ID here and in backend.gs. Public by design. When set, the sign-in
@@ -2267,6 +2267,7 @@ function loadStoredUser() {
 // code is a screen of its own (`#code-view`), reached by submitting this one.
 let _authFormWired = false;
 let _authMode = 'email';     // 'email' | 'unlock' | 'pattern'
+let _quickPrompted = false;   // auto-trigger the fingerprint prompt once per screen
 
 // ─── THE CODE STEP'S STATE ────────────────────────────────────────────────────
 // Which door asked for the code and the address it was sent to. The code is the
@@ -2654,6 +2655,11 @@ function playLandingVideos() {
 function showAuth() {
   endSsoWait();
   warmBackend();
+  // Quick unlock, when enrolled on this device, IS the login gate: if any method
+  // is set, open the card straight onto its fingerprint/pattern screen instead of
+  // the landing doors and never ask for OTP/Google.
+  const quickMode = quickUnlockReadyFor() || 'email';
+  _quickPrompted = false;
   // THE FILM LAYER IS A SIBLING NOW, so this function has to decide two separate
   // things: whether the film is on screen, and whether the spotlight card is open over
   // it. At boot the answer is "film yes, card no" — the landing is the screen. Coming
@@ -2676,7 +2682,7 @@ function showAuth() {
     // restores the account's own choice on the way into the app.
     document.documentElement.setAttribute('data-theme', 'dark');
     paintThemeChrome('dark');
-    if (returningToCard) document.body.classList.add('login-open');
+    if (returningToCard || quickMode !== 'email') document.body.classList.add('login-open');
     else document.body.classList.remove('login-open');
     if (returningToCard) playLandingVideos();
   }
@@ -2708,17 +2714,23 @@ function showAuth() {
   // code lives on its own screen now (openCodeView) and is only ever reached from a
   // form that was actually submitted, which is a stronger guarantee than the old
   // "never default to 'otp'" rule it replaces.
-  const quick = loadUnlock();
-  // A fingerprint record opens on the fingerprint door; a pattern-only record on
-  // the pattern canvas. Both still offer the email door one tap away.
-  let quickMode = 'email';
-  if (quick && quick.deviceToken && quick.email) {
-    quickMode = (quick.credentialId || quick.mode === 'fingerprint') ? 'unlock' : (quick.patternHash ? 'pattern' : 'email');
-  }
+  // Fingerprint opens its unlock panel and prompts immediately; pattern opens a
+  // drawable canvas directly. Only when neither is enrolled does the entry screen
+  // show the two options (email OTP and Google).
   setAuthMode(quickMode);
-  // A pattern device opens straight onto a drawable canvas, not a blank box that
-  // draws only after the "Use pattern" tap.
   if (quickMode === 'pattern') patternForUnlock();
+  if (quickMode === 'unlock') {
+    try {
+      if (typeof HTMLElement !== 'undefined' && document.body instanceof HTMLElement) {
+        setTimeout(() => {
+          if (_authMode === 'unlock' && !_quickPrompted) {
+            _quickPrompted = true;
+            try { submitUnlock('fingerprint'); } catch (e) { /* the visible button still works */ }
+          }
+        }, 350);
+      }
+    } catch (e) { /* ignore */ }
+  }
 
   const err = document.getElementById('auth-error');
   if (err) { err.textContent = ''; err.style.display = 'none'; }
@@ -2763,24 +2775,14 @@ function loadGis() {
   return _gisLoading;
 }
 
-// If GIS cannot load or render (blocked script, unsupported browser, transient
-// network), promote the account-chooser button to the visible primary Google action
-// instead of leaving an empty slot. Every device therefore always has a Google path.
-function showGoogleChooserFallback(message) {
-  const btn = document.getElementById('auth-google-btn');
+// If GIS cannot load or render, say so plainly instead of leaving an empty slot.
+function showGoogleLoadError(message) {
   const slot = document.getElementById('auth-google-slot');
-  const chooser = document.getElementById('auth-google-chooser');
   if (slot) {
-    slot.style.display = 'none';
     slot.dataset.rendered = '';
+    slot.innerHTML = '<span class="auth-google-loading">' + escHtml(message) + '</span>';
   }
-  if (chooser) chooser.style.display = 'none';
-  if (btn && CONFIG && CONFIG.SSO_URL) {
-    btn.textContent = 'Continue with Google account chooser';
-    btn.style.display = '';
-    btn.disabled = false;
-  }
-  if (message) setAuthError(message);
+  setAuthError(message);
 }
 
 function renderGoogleIdButton() {
@@ -2793,11 +2795,7 @@ function renderGoogleIdButton() {
   loadGis().then(ok => {
     if (!ok || !(window.google && window.google.accounts && window.google.accounts.id)) {
       _gisLoading = null;
-      if (CONFIG.SSO_URL) {
-        showGoogleChooserFallback('Google button could not load - use the Google account chooser below.');
-      } else {
-        setAuthError('Google sign-in could not load. Check your connection and try again.');
-      }
+      showGoogleLoadError('Google sign-in could not load. Check your connection and try again.');
       return;
     }
     try {
@@ -2824,42 +2822,28 @@ function renderGoogleIdButton() {
       slot.dataset.rendered = '1';
     } catch (e) {
       _gisLoading = null;
-      if (CONFIG.SSO_URL) {
-        showGoogleChooserFallback('Google button could not render - use the Google account chooser below.');
-      } else {
-        setAuthError('Google sign-in could not start. Check your connection and try again.');
-      }
+      showGoogleLoadError('Google sign-in could not start. Check your connection and try again.');
     }
   });
 }
 
 function handleGoogleCredential(response) {
   const idToken = response && response.credential;
-  if (!idToken) { setAuthError('Google did not return a credential — try again.'); return; }
+  if (!idToken) { setAuthError('Google did not return a credential - try again.'); return; }
   setAuthError('');
   // The same wait screen a handoff return uses: the exchange is one backend round trip.
   document.documentElement.setAttribute('data-sso', 'wait');
   postAuth('googleIdExchange', { idToken: idToken, device: deviceLabel(), version: APP_VERSION })
     .then(d => {
-      if (d && d.status === 'ok' && d.sessionToken) { finishAuth(d.email, d); return; }
-      const msg = (d && d.message) || 'Google sign-in failed - use your email and a sign-in code.';
-      // Technical GIS/token failures (replayed token, token rejected, transient
-      // reply) get one automatic try through the domain-scoped account-chooser door
-      // instead of dead-ending the employee on the landing page. Account-specific
-      // refusals (unknown/disabled/off-domain) stay visible on the card.
-      if (CONFIG.SSO_URL && /(already been used|different app|unexpected issuer|verified|unexpected reply|expired|email is not verified|did not return)/i.test(msg)) {
-        showAuthErrorCard(msg + ' Trying the Google account chooser instead...');
-        setTimeout(() => { try { submitGoogleSignIn(); } catch (e) { /* ignore */ } }, 500);
+      if (d && d.status === 'ok' && d.sessionToken) {
+        try { finishAuth(d.email, d); }
+        catch (e) { showAuthErrorCard('Signed in, but the app could not start - reload and try again.'); }
         return;
       }
+      const msg = (d && d.message) || 'Google sign-in failed - use your email and a sign-in code.';
       showAuthErrorCard(msg);
     })
     .catch(() => {
-      if (CONFIG.SSO_URL) {
-        showAuthErrorCard('Google sign-in failed - trying the Google account chooser instead...');
-        setTimeout(() => { try { submitGoogleSignIn(); } catch (e) { /* ignore */ } }, 500);
-        return;
-      }
       showAuthErrorCard('Google sign-in failed - check your connection and try again.');
     });
 }
@@ -3048,8 +3032,32 @@ function finishHandoff(h) {
 // or an admin disable revokes the registration — see revokeDevicesForIn.
 const UNLOCK_KEY = 'ipb_unlock';
 
+// A device has exactly ONE quick-unlock method: fingerprint/passkey OR pattern,
+// never both. Older records that carried both are normalised here (fingerprint
+// wins if it has a credential id); new records only ever store one.
+function normalizeUnlockRecord(rec) {
+  if (!rec || typeof rec !== 'object') return null;
+  if (rec.credentialId) {
+    delete rec.patternHash;
+    rec.mode = 'fingerprint';
+  } else if (rec.patternHash) {
+    delete rec.credentialId;
+    delete rec.transports;
+    rec.mode = 'pattern';
+  } else if (rec.mode !== 'fingerprint' && rec.mode !== 'pattern') {
+    rec.mode = 'pattern';
+  }
+  return rec;
+}
 function loadUnlock() {
-  try { return JSON.parse(localStorage.getItem(UNLOCK_KEY) || 'null'); } catch (e) { return null; }
+  try {
+    const raw = JSON.parse(localStorage.getItem(UNLOCK_KEY) || 'null');
+    const rec = normalizeUnlockRecord(raw);
+    if (rec && JSON.stringify(rec) !== JSON.stringify(raw)) {
+      try { localStorage.setItem(UNLOCK_KEY, JSON.stringify(rec)); } catch (e) { /* storage blocked */ }
+    }
+    return rec;
+  } catch (e) { return null; }
 }
 // The quick-unlock door (if any) that this device must show on a cold start for
 // this account. Returns 'unlock' for fingerprint/passkey, 'pattern' for a pattern
@@ -3058,7 +3066,7 @@ function quickUnlockReadyFor(email) {
   const rec = loadUnlock();
   if (!rec || !rec.deviceToken || !rec.email) return '';
   if (email && String(rec.email).toLowerCase() !== String(email).toLowerCase()) return '';
-  if (rec.credentialId || rec.mode === 'fingerprint') return 'unlock';
+  if (rec.credentialId) return 'unlock';
   if (rec.patternHash) return 'pattern';
   return '';
 }
@@ -3068,10 +3076,11 @@ function saveUnlock(rec) {
     clearUnlock();
     return;
   }
-  try { localStorage.setItem(UNLOCK_KEY, JSON.stringify(rec)); } catch (e) { /* storage blocked */ }
+  const one = normalizeUnlockRecord(rec);
+  try { localStorage.setItem(UNLOCK_KEY, JSON.stringify(one)); } catch (e) { /* storage blocked */ }
   // Enrolling answers the offer permanently: a record exists, so the post-login
   // prompt never appears for this person again on this device.
-  if (rec && rec.email) clearUnlockOfferSnooze(rec.email);
+  if (one && one.email) clearUnlockOfferSnooze(one.email);
 }
 function clearUnlock() {
   try { localStorage.removeItem(UNLOCK_KEY); } catch (e) { /* storage blocked */ }
@@ -3211,11 +3220,11 @@ async function submitUnlock(method, patternSeq) {
     // owner reported it verbatim as landing "on a login page of either signin
     // with google or with code and not showing option to choose fingerprint".
     if (!rec || !rec.patternHash) {
-      const hasFingerprint = !!(rec && rec.deviceToken && (rec.credentialId || rec.mode === 'fingerprint'));
+      const hasFingerprint = !!(rec && rec.deviceToken && rec.credentialId);
       setAuthMode(hasFingerprint ? 'unlock' : 'email');
       setAuthError(hasFingerprint
-        ? 'No pattern is set on this device yet — unlock with your fingerprint, then add one from your profile menu (top right).'
-        : 'No quick unlock is set up on this device — sign in with your email and code.');
+        ? 'This device uses fingerprint unlock - tap the fingerprint button to continue.'
+        : 'No quick unlock is set up on this device - sign in with your email and code.');
       return;
     }
     // ── THE LEAD TIME, AND WHERE IT ACTUALLY GOES ──────────────────────────────
@@ -3623,7 +3632,11 @@ async function beginQuickUnlockSetup() {
     clearUnlock();
     st = null;
   }
-  if (st) { if (!st.patternHash) openPatternSetup(); else offerRemoveUnlock(); return; }
+  if (st && (st.credentialId || st.patternHash)) {
+    showToast('Quick unlock is already set up on this device. Remove it from the profile menu to change it.');
+    return;
+  }
+  if (st) { clearUnlock(); st = null; } // incomplete/corrupt record - start fresh
   const biometric = await quickUnlockBiometricAvailable();
   if (biometric) {
     const email = (currentUser && currentUser.email) || '';
@@ -3666,7 +3679,7 @@ async function beginQuickUnlockSetup() {
                    credentialId: bytesToB64url(new Uint8Array(cred.rawId)),
                    transports: transports.length ? transports : ['internal'] });
       syncQuickUnlockMenu();
-      showToast('Fingerprint unlock is on for this device — a pattern can be added from this menu too.');
+      showToast('Fingerprint unlock is on for this device.');
       return;
     } catch (e) {
       // The passkey was refused — say so, then still offer the pattern, which is
@@ -3679,27 +3692,23 @@ async function beginQuickUnlockSetup() {
       // attempt failed rather than pretending the device is untouched. The next
       // attempt mints a fresh one, and the orphan is inert — `residentKey:
       // 'discouraged'` means it is not discoverable and cannot answer a prompt.
-      openPatternSetup(fingerprintErrorMessage(e, false, Date.now() - attemptStart)
+      await startPatternEnrollment(fingerprintErrorMessage(e, false, Date.now() - attemptStart)
         + ' A pattern below will work instead.');
       return;
     }
   }
   // No platform biometric (or, above, the passkey was refused): the pattern is the
-  // quick-unlock door. The device token exists before the overlay opens, so a record
-  // is always complete by the time a first draw can be saved.
-  //
-  // This branch is reached on every desktop without Windows Hello enrolled, and it
-  // used to explain itself with nothing at all. It says why now.
+  // quick-unlock door. Its device token is registered now but the local record is
+  // only saved once a pattern is actually drawn and confirmed.
+  await startPatternEnrollment('This device has no fingerprint or face sensor this browser will use - a pattern is the quick-unlock door here.');
+}
+async function startPatternEnrollment(whyNot) {
   const reg = await deviceRegisterBackend();
   if (!reg || reg.status !== 'ok' || !reg.deviceToken) {
-    showToast((reg && reg.message) || 'Registering this device failed — try again.');
+    showToast((reg && reg.message) || 'Registering this device failed - try again.');
     return;
   }
-  saveUnlock({ email: (currentUser && currentUser.email) || '', mode: 'pattern', deviceToken: reg.deviceToken });
-  syncQuickUnlockMenu();
-  openPatternSetup(biometric
-    ? ''
-    : 'This device has no fingerprint or face sensor this browser will use — a pattern is the quick-unlock door here.');
+  openPatternSetup(whyNot, reg.deviceToken);
 }
 function offerRemoveUnlock() {
   const st = loadUnlock();
@@ -3742,7 +3751,7 @@ function openQuickUnlockOffer() {
   offer.innerHTML =
     '<div class="quick-offer-card">' +
       '<h2 class="quick-offer-title" id="quick-offer-title">Set up Quick unlock</h2>' +
-      '<p class="quick-offer-lede">Sign in with your fingerprint, face, or a pattern instead of waiting for an email code.</p>' +
+      '<p class="quick-offer-lede">Sign in with fingerprint/passkey or a pattern instead of waiting for an email code. Choose one method per device.</p>' +
       '<ul class="quick-offer-list">' +
         '<li>Sign in without a password or a code</li>' +
         '<li>Encrypted and kept on this device</li>' +
@@ -3777,7 +3786,7 @@ function maybeOfferQuickUnlock() {
   // cannot be interactive; the offer is a UI affordance, not logic under test.
   if (typeof HTMLElement === 'undefined' || !(document.body instanceof HTMLElement)) return;
   if (!currentUser || !currentUser.email) return;
-  if (loadUnlock()) return;                       // already enrolled: never ask again
+  if (quickUnlockReadyFor()) return;              // already enrolled: never ask again
   if (document.getElementById('quick-unlock-offer')) return;
   if (document.getElementById('pattern-setup-overlay')) return;
   if (Date.now() < unlockOfferUntil(currentUser.email)) return;
@@ -3807,7 +3816,7 @@ function scheduleQuickUnlockOffer() {
 // so anything printed behind it is a message that was written and never read. It
 // goes in `#pattern-setup-note`, the same slot the mismatch message already uses, and
 // the first draw clears it — by then it has been read or it is no longer needed.
-function openPatternSetup(whyNot) {
+function openPatternSetup(whyNot, deviceToken) {
   if (document.getElementById('pattern-setup-overlay')) return;
   {
     const mine = (currentUser && currentUser.email) || '';
@@ -3857,10 +3866,22 @@ function openPatternSetup(whyNot) {
           showToast('This quick-unlock record belongs to another account - nothing was saved.');
           return;
         }
-        if (rec) { rec.patternHash = first; rec.mode = rec.credentialId ? 'fingerprint' : 'pattern'; saveUnlock(rec); }
+        if (rec && rec.credentialId) {
+          ov.remove();
+          showToast('Fingerprint unlock is already set on this device. Remove it first to use a pattern instead.');
+          return;
+        }
+        const token = deviceToken || (rec && rec.deviceToken) || '';
+        if (!token) {
+          ov.remove();
+          showToast('Registering this device failed - try again.');
+          return;
+        }
+        saveUnlock({ email: mine || (rec && rec.email) || '', mode: 'pattern',
+                     deviceToken: token, patternHash: first });
         ov.remove();
         syncQuickUnlockMenu();
-        showToast('Pattern saved — quick unlock now uses it on the sign-in screen.');
+        showToast('Pattern unlock is on for this device.');
       } else {
         first = null;
         title.textContent = 'Draw a pattern to unlock — 4 dots or more.';
@@ -3868,14 +3889,17 @@ function openPatternSetup(whyNot) {
       }
     }
   });
-  ov.querySelector('#pattern-setup-cancel').addEventListener('click', () => ov.remove());
+  ov.querySelector('#pattern-setup-cancel').addEventListener('click', () => {
+    ov.remove();
+    if (deviceToken) deviceRevokeBackend(deviceToken);
+  });
 }
 
 // The offer, once per device, after a real sign-in: a toast, a menu entry —
 // never a screen that forces the question.
 function maybePromptQuickUnlock(email) {
   try {
-    if (loadUnlock()) return;
+    if (quickUnlockReadyFor()) return;
     if (!window.PublicKeyCredential) return;
     if (!window.matchMedia('(display-mode: standalone)').matches) return;
     if (localStorage.getItem('ipb_unlock_offer') === email + ':seen') return;
@@ -3893,21 +3917,18 @@ function setAuthMode(mode) {
   const set = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
   hideMethodInactiveNote();
 
-  // 'email' and 'unlock' are the SAME entry screen: Option 1 OTP, Option 2 Google,
-  // Option 3 fingerprint / passkey. The pattern canvas is only shown when a legacy
-  // pattern-only device opens straight onto it.
-  const entry = (mode === 'email' || mode === 'unlock');
+  // 'email' is the two-option entry screen (email OTP + Google). 'unlock' and
+  // 'pattern' are the sole quick-unlock gate when this device has one enrolled;
+  // OTP and Google are hidden then. No separate Option 3 button exists on entry.
+  const entry = (mode === 'email');
   set('auth-signin-btn', entry);
   set('auth-otp-option', entry);
-
-  set('auth-quick', entry);
+  set('auth-email', entry);
+  set('auth-quick', mode === 'unlock');
   set('auth-pattern', mode === 'pattern');
   set('auth-back-link', !entry);
   const backOut = document.getElementById('auth-back-link');
-  if (backOut) backOut.textContent = 'Back to sign in';
-  // The email field feeds the entry screen. Only the pattern canvas has none: that
-  // screen knows the email from the device's own record.
-  set('auth-email', mode !== 'pattern');
+  if (backOut) backOut.textContent = 'Use email / Google instead';
   // GIS is the primary Google door on every device (browser and installed PWA):
   // Google's own button opens the real account picker and returns an ID token to
   // this same page. The legacy account-chooser stays as a visible fallback button
@@ -3918,7 +3939,6 @@ function setAuthMode(mode) {
   set('auth-google-option', entry && googleOn);
   set('auth-google-btn', entry && !gisOn && chooserOn);
   set('auth-google-slot', entry && gisOn);
-  set('auth-google-chooser', entry && gisOn && chooserOn);
   if (entry && gisOn) renderGoogleIdButton();
   const hint = document.getElementById('auth-hint-text');
   if (hint) { hint.textContent = ''; hint.style.display = 'none'; }
@@ -3937,8 +3957,7 @@ function setAuthError(message) {
 
 // A failed Google handoff/ID exchange must land on the open sign-in card with the
 // actual reason visible, never on a closed landing page where the error is hidden.
-// When the modern GIS flow failed, keep the legacy domain-scoped account chooser
-// one tap away if it is still configured.
+// A failed Google exchange always lands on the open sign-in card with the real error;
 function showAuthErrorCard(message) {
   try {
     if (document.getElementById('landing-film')) document.body.classList.add('login-open');
@@ -3989,11 +4008,9 @@ function wireAuthForm() {
   if (backLink) backLink.addEventListener('click', () => setAuthMode('email'));
   const googleBtn = document.getElementById('auth-google-btn');
   if (googleBtn) googleBtn.addEventListener('click', submitGoogleSignIn);
-  const googleChooser = document.getElementById('auth-google-chooser');
-  if (googleChooser) googleChooser.addEventListener('click', submitGoogleSignIn);
 
-  // Quick unlock, on the sign-in screen. Option 3 is ALWAYS drawn (see setAuthMode),
-  // so a tap has two possible meanings and the record decides which: open the door,
+  // Quick unlock, on the sign-in screen. The quick gate is shown only when this
+  // device has one method enrolled (setAuthMode), never as a third entry option.
   // or explain how to get one. Nothing here re-reads the record from a closure
   // captured at wiring time - `loadUnlock()` is the live value, and the setup overlay
   // writes it while this page is open.
@@ -8399,11 +8416,13 @@ function syncQuickUnlockMenu() {
   const rm  = document.getElementById('quick-unlock-remove-btn');
   if (!btn) return;
   let st = loadUnlock();
+  if (st && !quickUnlockReadyFor(st.email)) st = null;
   const mine = (currentUser && currentUser.email) || '';
   if (st && mine && String(st.email || '').toLowerCase() !== String(mine).toLowerCase()) st = null;
   if (!st) btn.textContent = 'Turn on Quick unlock';
-  else if (!st.patternHash) btn.textContent = 'Add unlock pattern';
-  btn.style.display = (st && st.patternHash) ? 'none' : '';
+  // One method only: once fingerprint OR pattern is enrolled, the setup row goes
+  // away and only Remove quick unlock remains.
+  btn.style.display = st ? 'none' : '';
   if (rm) rm.style.display = st ? '' : 'none';
 }
 
@@ -8416,22 +8435,14 @@ function signOut() {
   // Revoke the server session (best-effort), then clear local state.
   const st = currentUser && currentUser.sessionToken;
   try { clearDraftsForOwner((currentUser && currentUser.email) || ''); } catch { /* non-fatal */ }
-  // Explicit sign-out leaves no quick-unlock bearer record behind on a shared
-  // browser; a normal working-day expiry keeps it so the device can unlock again.
-  // The server also revokes THIS device's enrolled token (or all account devices
-  // if an older client cannot name it), so the credential dies server-side too.
-  let unlockDeviceToken = '';
-  try {
-    const unlockRec = JSON.parse(localStorage.getItem('ipb_unlock') || 'null');
-    unlockDeviceToken = (unlockRec && unlockRec.deviceToken) || '';
-  } catch { /* storage blocked or malformed */ }
-  try { localStorage.removeItem('ipb_unlock'); } catch { /* storage blocked */ }
+  // Signing out ends this session but KEEPS the enrolled quick-unlock record on
+  // this device: the login gate stays fingerprint/pattern until the person
+  // explicitly chooses "Remove quick unlock" from the profile menu.
   if (st) {
     try {
       const fd = new FormData();
       fd.append('action', 'logout');
       fd.append('sessionToken', st);
-      if (unlockDeviceToken) fd.append('deviceToken', unlockDeviceToken);
       // _origFetch, not the intercepted one: the interceptor's rules are built
       // around keeping a live session, and this call is deliberately ending one.
       // keepalive lets the logout survive the immediate reload below.

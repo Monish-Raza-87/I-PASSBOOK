@@ -2177,11 +2177,11 @@ r.ok('an address outside the domain is refused, and the password door is offered
 asGoogle('nobody@indrones.com');
 reexec();
 const noAccount = ctx.doGoogleStart();
-r.ok('an in-domain address with NO account is refused — a Google identity is not a membership',
-  /No account found/.test(doorError(noAccount)), doorError(noAccount));
-r.ok('...and the refusal did NOT create the account — there is still no self-signup',
-  !(fresh('users.json') || {})['nobody@indrones.com'],
-  Object.keys(fresh('users.json') || {}).length + ' account(s)');
+r.ok('an in-domain address with NO row is auto-provisioned and gets a handoff code',
+  !!doorCode(noAccount), doorError(noAccount));
+r.ok('...and the account row was created active automatically - any @indrones.com can visit',
+  ((fresh('users.json') || {})['nobody@indrones.com'] || {}).status === 'active',
+  (fresh('users.json') || {})['nobody@indrones.com']);
 
 const GDIS = 'g.disabled@indrones.com';
 mkUser(GDIS);
@@ -2546,11 +2546,23 @@ r.ok('stage 1 (email only, passwordless) asks for a code and mints NO session',
 r.ok('...it REUSED the live code — no mail, codeSent:false',
   pless1.codeSent === false, pless1.message);
 
-const outsiderStage1 = ctx.doLoginPassword({ email: 'nobody.at.all@indrones.com' });
-r.ok('stage 1 answers IDENTICALLY for an email with no account — no existence oracle',
-  outsiderStage1.status === 'ok' && outsiderStage1.otpRequired === true && outsiderStage1.codeSent === false,
-  outsiderStage1);
-
+const OUTSIDER = 'new.person@indrones.com';
+reexec();
+// Keep only DEV's code so the global hourly code budget from earlier tests does not
+// mask this check; then ask for a code for a domain address with no account row.
+setCodes(codeEntries().filter(e => e.email === DEV));
+const outsiderStage1 = ctx.doLoginPassword({ email: OUTSIDER });
+r.ok('an unknown @indrones.com address can request a code, and no row is created yet',
+  outsiderStage1.status === 'ok' && outsiderStage1.otpRequired === true && outsiderStage1.codeSent === true &&
+  !((fresh('users.json') || {})[OUTSIDER]), outsiderStage1);
+const outsiderCode = liveLoginCode(OUTSIDER);
+r.ok('...a live code exists for it', !!outsiderCode, codeEntries().map(e => e.email));
+reexec();
+const outsiderStep2 = ctx.doLoginPassword({ email: OUTSIDER, code: outsiderCode ? outsiderCode.code : '000000' });
+r.ok('verifying that code auto-creates the employee account and signs in',
+  outsiderStep2.status === 'ok' && !!outsiderStep2.sessionToken &&
+  ((fresh('users.json') || {})[OUTSIDER] || {}).status === 'active',
+  { res: outsiderStep2, row: (fresh('users.json') || {})[OUTSIDER] });
 reexec();
 const plessSession = ctx.doLoginPassword({ email: DEV, code: DEVCODE });
 r.ok('stage 2 (email + emailed code) mints a REAL session without a password anywhere',
@@ -2660,7 +2672,7 @@ r.ok('a password reset REVOKES the device tokens, so the unlocked phone is out t
 // persistent flag is ignored. Explicit sign-out must end the quick-unlock device
 // credential server-side: clearing only localStorage left a stolen deviceToken able
 // to mint a fresh session after the person had signed out.
-r.head('explicit sign-out revokes registered quick-unlock devices server-side');
+r.head('explicit sign-out revokes the session but KEEPS quick unlock enrolled');
 const LDEV = 'logout.device@indrones.com';
 mkUser(LDEV);
 reexec();
@@ -2674,20 +2686,19 @@ r.ok('quick unlock mints a normal 8h30m session even when persistent=true is sen
 const logoutRes = ctx.doLogout(lunlock.sessionToken, lreg.deviceToken);
 const ldevAfter = (fresh('devices.json') || { devices: {} }).devices[lreg.deviceToken];
 const ldevOtherAfter = (fresh('devices.json') || { devices: {} }).devices[lregOther.deviceToken];
-r.ok('doLogout revokes the signing-out device token and session token',
-  logoutRes.status === 'ok' && !!ldevAfter && typeof ldevAfter.revokedAt === 'number' &&
-  !!fresh('sessions.json').tokens[lunlock.sessionToken].revokedAt, ldevAfter);
-r.ok('...while another device\'s quick unlock stays enrolled',
-  !!ldevOtherAfter && !ldevOtherAfter.revokedAt, ldevOtherAfter);
+r.ok('doLogout revokes the session token',
+  logoutRes.status === 'ok' && !!fresh('sessions.json').tokens[lunlock.sessionToken].revokedAt,
+  fresh('sessions.json').tokens[lunlock.sessionToken]);
+r.ok('...and keeps the enrolled quick-unlock device token active for the next login',
+  !!ldevAfter && !ldevAfter.revokedAt && !!ldevOtherAfter && !ldevOtherAfter.revokedAt, ldevAfter);
 const lreuse = ctx.doDeviceUnlock({ deviceToken: lreg.deviceToken, email: LDEV, method: 'pattern', persistent: 'true' });
-r.ok('...and the revoked device token can no longer mint a session after sign-out',
-  lreuse.status === 'error' && !lreuse.sessionToken, lreuse);
+r.ok('...so the same fingerprint/pattern device can sign straight back in after sign-out',
+  lreuse.status === 'ok' && !!lreuse.sessionToken, lreuse);
 const lotherUnlock = ctx.doDeviceUnlock({ deviceToken: lregOther.deviceToken, email: LDEV, method: 'pattern' });
-r.ok('...and the other enrolled device can still unlock',
+r.ok('...and the other enrolled device can still unlock too',
   lotherUnlock.status === 'ok' && !!lotherUnlock.sessionToken, lotherUnlock.status);
 
-// Legacy records minted under the old client-selected 100-year expiry must not stay
-// usable: lookupSession caps them to the normal 8h30m window from createdAt.
+
 const legacyTok = 'legacy-persistent-token-for-test';
 ctx.withRowLockOrThrow(function () {
   var s = ctx.readJsonLocked('sessions.json');

@@ -113,7 +113,7 @@ function canvasEl() {
 // a synchronous stub cannot express.
 function drive(record, counters, fetchImpl, extraGlobals) {
   const T = loadApp(`
-    submitUnlock, saveUnlock, loadUnlock, clearUnlock, localStorage, UNLOCK_KEY,
+    submitUnlock, saveUnlock, loadUnlock, quickUnlockReadyFor, clearUnlock, localStorage, UNLOCK_KEY,
     setAuthMode, patternHashOf, showMethodInactiveNote, hideMethodInactiveNote,
     tFloor,
     // A typeof on a name that is no longer declared is safe, so this reads the app's
@@ -151,7 +151,7 @@ r.ok('routeBoot gates a stored session behind quick unlock',
   /if \(stored && storedSession\) \{[\s\S]{0,1200}if \(quickUnlockReadyFor\(stored\.email\)\) \{\s*showAuth\(\);\s*return;\s*\}/.test(appJs) &&
   /function quickUnlockReadyFor\(email\)/.test(appJs));
 {
-  const U = loadApp('quickUnlockReadyFor, saveUnlock, clearUnlock', { splitStorage: true });
+  const U = loadApp('quickUnlockReadyFor, saveUnlock, loadUnlock, clearUnlock', { splitStorage: true });
   U.clearUnlock();
   r.ok('no unlock record means no quick-unlock gate', U.quickUnlockReadyFor('a@b.com') === '');
   U.saveUnlock({ email: 'a@b.com', deviceToken: 'tok', mode: 'fingerprint', credentialId: 'cred' });
@@ -161,20 +161,32 @@ r.ok('routeBoot gates a stored session behind quick unlock',
   U.saveUnlock({ email: 'a@b.com', deviceToken: 'tok', mode: 'pattern', patternHash: 'hash' });
   r.ok('a pattern-only record gates with the pattern door',
     U.quickUnlockReadyFor('a@b.com') === 'pattern');
+  U.clearUnlock();
+  U.saveUnlock({ email: 'a@b.com', deviceToken: 'tok', mode: 'fingerprint', credentialId: 'cred',
+                transports: ['internal'], patternHash: 'legacyhash' });
+  r.ok('one method only: a record carrying both keeps fingerprint and drops the pattern hash',
+    U.loadUnlock().mode === 'fingerprint' && U.loadUnlock().credentialId === 'cred' && !U.loadUnlock().patternHash,
+    U.loadUnlock());
+  U.saveUnlock({ email: 'a@b.com', deviceToken: 'tok', mode: 'pattern', patternHash: 'hash', credentialId: '' });
+  r.ok('...and a pattern-only record carries no credential id',
+    U.loadUnlock().mode === 'pattern' && !!U.loadUnlock().patternHash && !U.loadUnlock().credentialId,
+    U.loadUnlock());
 }
 
 const FP_ONLY = { email: 'monish.raza@indrones.com', mode: 'fingerprint',
                   deviceToken: 'a'.repeat(32), credentialId: 'ZmFrZQ' };
+const PAT_ONLY = { email: 'monish.raza@indrones.com', mode: 'pattern',
+                  deviceToken: 'a'.repeat(32), patternHash: hashOf([1, 2, 3, 4]) };
 
 let c1 = { calls: 0 };
 const A = drive(FP_ONLY, c1);
 await A.T.submitUnlock('pattern', [1, 2, 3, 4]);
 r.ok('a fingerprint device is landed back on the fingerprint door, not the email form',
   A.T.getMode() === 'unlock', A.T.getMode());
-r.ok('...and the screen says what is missing',
-  /No pattern is set on this device/.test(errorText(A.byId)), errorText(A.byId));
-r.ok('...and names where the pattern is added, rather than only refusing',
-  /profile menu/i.test(errorText(A.byId)), errorText(A.byId));
+r.ok('...and the screen says this device uses fingerprint, not pattern',
+  /fingerprint unlock/.test(errorText(A.byId)), errorText(A.byId));
+r.ok('...and points at the fingerprint button instead of offering another method',
+  /tap the fingerprint button/.test(errorText(A.byId)), errorText(A.byId));
 r.ok('...and no server call was made for a gesture that could not be checked',
   c1.calls === 0, c1.calls);
 
@@ -190,7 +202,7 @@ r.ok('...and still makes no server call', c2.calls === 0, c2.calls);
 // than PATTERN_MIN_DOTS dots, so this is the belt to that brace — and it must not
 // move the person anywhere.
 let c3 = { calls: 0 };
-const S = drive(Object.assign({}, FP_ONLY, { patternHash: hashOf([1, 2, 3, 4]) }), c3);
+const S = drive(PAT_ONLY, c3);
 S.T.setAuthMode('pattern');
 await S.T.submitUnlock('pattern', null);
 r.ok('a draw of fewer than 4 dots changes nothing at all',
@@ -200,7 +212,7 @@ r.ok('a draw of fewer than 4 dots changes nothing at all',
 // ── 4. A wrong draw is still a wrong draw ────────────────────────────────────
 r.head('a wrong pattern stays on the pattern screen');
 let c4 = { calls: 0 };
-const W = drive(Object.assign({}, FP_ONLY, { patternHash: hashOf([1, 2, 3, 4]) }), c4);
+const W = drive(PAT_ONLY, c4);
 W.T.setAuthMode('pattern');
 await W.T.submitUnlock('pattern', [1, 2, 3, 5]);
 r.ok('the mode does not change', W.T.getMode() === 'pattern', W.T.getMode());
@@ -233,7 +245,7 @@ const settle = async (fn, tries = 200) => {
 };
 
 let cBusy = { calls: 0 };
-const BUSY = drive(Object.assign({}, FP_ONLY, { patternHash: hashOf([1, 2, 3, 4]) }), cBusy,
+const BUSY = drive(PAT_ONLY, cBusy,
                    () => new Promise(() => {}));
 BUSY.T.setAuthMode('pattern');
 const pending = BUSY.T.submitUnlock('pattern', [1, 2, 3, 4]);
@@ -247,7 +259,7 @@ pending.catch(() => {});
 
 // Both ways OUT clear it. The failure path first.
 let cFail = { calls: 0 };
-const FAIL = drive(Object.assign({}, FP_ONLY, { patternHash: hashOf([1, 2, 3, 4]) }), cFail);
+const FAIL = drive(PAT_ONLY, cFail);
 FAIL.T.setAuthMode('pattern');
 await FAIL.T.submitUnlock('pattern', [1, 2, 3, 4]);
 // submitUnlock() deliberately does NOT await the answer — it hands the request off
@@ -263,7 +275,7 @@ r.ok('a backend that cannot be reached leaves the canvas drawable again',
 // hash, so a wrong draw that returns before the request is the one path that could
 // skip the busy state entirely and leave the canvas looking stuck if it ever moved.
 let cWrong = { calls: 0 };
-const WRONG = drive(Object.assign({}, FP_ONLY, { patternHash: hashOf([1, 2, 3, 4]) }), cWrong);
+const WRONG = drive(PAT_ONLY, cWrong);
 WRONG.T.setAuthMode('pattern');
 await WRONG.T.submitUnlock('pattern', [1, 2, 3, 5]);
 r.ok('a wrong draw never reaches the backend, and leaves the canvas drawable too',
@@ -276,7 +288,7 @@ r.ok('a wrong draw never reaches the backend, and leaves the canvas drawable too
 // whole pattern branch is dead.
 r.head('the RIGHT pattern still unlocks');
 let c5 = { calls: 0 };
-const R = drive(Object.assign({}, FP_ONLY, { patternHash: hashOf([1, 2, 3, 4]) }), c5);
+const R = drive(PAT_ONLY, c5);
 R.T.setAuthMode('pattern');
 await R.T.submitUnlock('pattern', [1, 2, 3, 4]);
 // Real FormData API: `entries()` is a METHOD returning the pairs.
@@ -299,45 +311,42 @@ r.ok('...and the token, not a pattern or a hash of one',
 // The entry screen now lists Option 1 OTP, Option 2 Google and Option 3 fingerprint /
 // passkey. The visible "Continue with pattern" option is gone; a device already
 // enrolled with pattern-only quick unlock still opens its canvas directly.
-r.head('the entry screen offers the three options, and the unlock tap says how to get one');
-r.ok('the ids app.js switches are the ids the markup carries, with no pattern option',
+// 5. Entry shows ONLY email OTP + Google when no quick unlock; quick unlock is the
+// sole gate when enrolled, with no separate fingerprint/pattern button in the list.
+r.head('the entry screen shows two options; an enrolled device opens only its quick-unlock gate');
+r.ok('the ids app.js switches are the ids the markup carries, with no pattern link',
   /id="auth-unlock-btn"/.test(indexSrc) && /id="auth-quick"/.test(indexSrc) &&
   /id="auth-otp-option"/.test(indexSrc) && /id="auth-google-option"/.test(indexSrc) &&
-  !/id="auth-pattern-link"/.test(indexSrc));
+  !/id="auth-pattern-link"/.test(indexSrc) && !/Option 3:/.test(indexSrc));
 const shown = (byId, id) => (byId.get(id) || { style: {} }).style.display !== 'none';
 
 const D = drive(FP_ONLY, { calls: 0 });
 D.T.setAuthMode('unlock');
-r.ok('a fingerprint-only device shows the fingerprint / passkey option and the OTP option',
-  shown(D.byId, 'auth-unlock-btn') && shown(D.byId, 'auth-otp-option') && shown(D.byId, 'auth-quick'));
+r.ok('a fingerprint device shows ONLY the fingerprint unlock gate - no OTP, Google, or pattern UI',
+  shown(D.byId, 'auth-unlock-btn') && shown(D.byId, 'auth-quick') &&
+  !shown(D.byId, 'auth-otp-option') && !shown(D.byId, 'auth-google-option') &&
+  !shown(D.byId, 'auth-pattern'));
+r.ok('...with a quiet way back to email/Google if quick unlock stops working',
+  shown(D.byId, 'auth-back-link'));
 
 const E = drive(Object.assign({}, FP_ONLY, { patternHash: hashOf([1, 2, 3, 4]) }), { calls: 0 });
-E.T.setAuthMode('unlock');
-r.ok('a device with both still shows the fingerprint / passkey option',
-  shown(E.byId, 'auth-unlock-btn'));
+r.ok('a legacy record with both methods normalises to fingerprint only',
+  E.T.loadUnlock().mode === 'fingerprint' && !E.T.loadUnlock().patternHash &&
+  E.T.quickUnlockReadyFor('monish.raza@indrones.com') === 'unlock', E.T.loadUnlock());
 
-// The device that has NEITHER is the case the owner was describing - the one that used to
-// see no buttons at all. It still sees Option 3, and the note is what a tap opens.
-const N = drive({ email: 'monish.raza@indrones.com' }, { calls: 0 });
-N.T.setAuthMode('unlock');
-r.ok('a device with neither still sees Option 3', shown(N.byId, 'auth-unlock-btn'));
-const noteOf = (d) => d.byId.get('auth-method-note');
-r.ok('the explanation ships hidden, and a tap on Option 3 opens it',
-  noteOf(N).style.display === 'none' &&
-  (N.byId.get('auth-method-note') || {}).children !== undefined &&
-  N.T.showMethodInactiveNote() === undefined && noteOf(N).style.display === '',
-  noteOf(N).style);
-r.ok('...and switching to another door puts it away again, so it cannot outlive its tap',
-  (N.T.setAuthMode('email'), noteOf(N).style.display === 'none'));
+const N = drive(null, { calls: 0 });
+N.T.setAuthMode('email');
+r.ok('a device with neither method shows OTP and Google and hides the quick gate',
+  shown(N.byId, 'auth-otp-option') && shown(N.byId, 'auth-google-option') &&
+  !shown(N.byId, 'auth-quick') && !shown(N.byId, 'auth-pattern') && !shown(N.byId, 'auth-back-link'));
 
-const F = drive({ email: 'monish.raza@indrones.com', mode: 'pattern',
-                  deviceToken: 'b'.repeat(32), patternHash: hashOf([4, 3, 2, 1]) }, { calls: 0 });
+const F = drive(PAT_ONLY, { calls: 0 });
 F.T.setAuthMode('pattern');
-r.ok('a pattern-only device shows the pattern canvas and hides the three-option entry',
+r.ok('a pattern-only device shows the pattern canvas and hides every other login method',
   shown(F.byId, 'auth-pattern') && shown(F.byId, 'auth-back-link') &&
   !shown(F.byId, 'auth-quick') && !shown(F.byId, 'auth-otp-option') &&
-  !shown(F.byId, 'auth-google-option'),
-  (F.byId.get('auth-quick') || {}).style);
+  !shown(F.byId, 'auth-google-option'));
+
 
 // ── 6. THE FINGERPRINT GESTURE, DRIVEN — every failure says which failure it was ──
 //
@@ -521,10 +530,10 @@ r.ok('the profile menu offers removal as its OWN row, and offers it whenever a r
 r.ok('...and the row is shown by the device state, not left to the primary row\'s three labels',
   /const rm\s+= document\.getElementById\('quick-unlock-remove-btn'\);/m.test(appJs) &&
   /if \(rm\) rm\.style\.display = st \? '' : 'none';/.test(appJs));
-r.ok('...and the primary row now offers what is MISSING, so it can never be the only row',
-  /if \(!st\) btn\.textContent = 'Turn on Quick unlock';\n\s*else if \(!st\.patternHash\) btn\.textContent = 'Add unlock pattern';/.test(appJs) &&
-  /btn\.style\.display = \(st && st\.patternHash\) \? 'none' : '';/.test(appJs));
-// The instruction has to name the row by the words actually on it, or he looks for
+r.ok('...and the setup row disappears once ANY method is enrolled',
+  /if \(!st\) btn\.textContent = 'Turn on Quick unlock';/.test(appJs) &&
+  /btn\.style\.display = st \? 'none' : '';/.test(appJs) &&
+  !/Add unlock pattern/.test(appJs), (appJs.match(/[^\n]*Add unlock pattern[^\n]*/) || [''])[0]);
 // something that is not there — which is the exact failure this section exists for.
 //
 // ⚠ AGAINST COMMENT-STRIPPED SOURCE. The note that explains this bug necessarily QUOTES
@@ -689,9 +698,8 @@ await S2.T.beginQuickUnlockSetup();
 r.ok('a device with no platform authenticator says so, and names the pattern as the door',
   /no fingerprint or face sensor/.test(noteOfSetup(S2.seen)) &&
   /pattern is the quick-unlock door/.test(noteOfSetup(S2.seen)), noteOfSetup(S2.seen));
-r.ok('...and the pattern record IS saved, because that path is a real enrolment',
-  !!(S2.T.loadUnlock() && S2.T.loadUnlock().mode === 'pattern' && S2.T.loadUnlock().deviceToken === 'd'.repeat(32)),
-  S2.T.loadUnlock());
+r.ok('...and no local record is saved until the pattern is actually drawn and confirmed',
+  !S2.T.loadUnlock(), S2.T.loadUnlock());
 
 // (c) THE HAPPY PATH STILL WORKS. Everything above is a failure branch, and a suite
 // that only drives failures cannot tell a fixed error message from a feature that has

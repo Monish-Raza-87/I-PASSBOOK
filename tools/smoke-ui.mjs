@@ -1348,7 +1348,7 @@ r.ok('SSO_URL is its own deployment — empty (the off switch) or a /exec that i
 // ZERO Google calls — there is nothing to probe and nothing to fetch.
 r.ok('a plain load makes no Google call at all — the door is opened by a CLICK, not a probe',
   gPosts.length === 0, gPosts.map(p => p.url));
-r.ok('an EMPTY SSO_URL hides the whole Google option, leaving OTP and the unlock option',
+r.ok('an EMPTY SSO_URL and empty GIS hide Google; entry shows OTP and hides the quick gate',
   (() => {
     const realSso = G.T.CONFIG.SSO_URL;
     const realGis = G.T.CONFIG.GOOGLE_CLIENT_ID;
@@ -1357,11 +1357,12 @@ r.ok('an EMPTY SSO_URL hides the whole Google option, leaving OTP and the unlock
     G.T.setAuthMode('email');
     const btnHidden = G.byId.get('auth-google-btn').style.display === 'none';
     const optionHidden = G.byId.get('auth-google-option').style.display === 'none';
-    const unlockShown = G.byId.get('auth-quick').style.display === '';
+    const otpShown = G.byId.get('auth-otp-option').style.display === '';
+    const quickHidden = G.byId.get('auth-quick').style.display === 'none';
     G.T.CONFIG.SSO_URL = realSso;
     G.T.CONFIG.GOOGLE_CLIENT_ID = realGis;
     G.T.setAuthMode('email');
-    return btnHidden && optionHidden && unlockShown;
+    return btnHidden && optionHidden && otpShown && quickHidden;
   })());
 r.ok('...and a set SSO_URL is what reveals it, when GIS is not configured',
   (() => {
@@ -2090,10 +2091,10 @@ r.ok('...and its setup action calls the same beginQuickUnlockSetup as the avatar
 r.ok('...its copy is honest about being device-local, never cross-device',
   /kept on this device/.test(appCode) && !/across all your devices/i.test(appCode));
 r.ok('...it is never shown to an enrolled device or a snoozed account',
-  /if \(loadUnlock\(\)\) return;/.test(appCode) &&
+  /if \(quickUnlockReadyFor\(\)\) return;/.test(appCode) &&
   /Date\.now\(\) < unlockOfferUntil\(currentUser\.email\)/.test(appCode));
 r.ok('...and enrolling clears the snooze while removal sets one',
-  /clearUnlockOfferSnooze\(rec\.email\)/.test(appCode) &&
+  /clearUnlockOfferSnooze\(one\.email\)/.test(appCode) &&
   /snoozeUnlockOffer\(st\.email, 30\)/.test(appCode));
 r.ok('the sheet is styled, including a phone bottom-sheet layout',
   /\.quick-offer-modal \{/.test(componentsCode) &&
@@ -2210,9 +2211,10 @@ r.ok('comment thread escapes resolvedBy/editedBy before putting them in title at
   nudgeFn.includes("escHtml('Resolved' + (n.resolvedBy ? ' by ' + n.resolvedBy : '')") &&
   nudgeFn.includes("escHtml('Edited' + (n.editedBy ? ' by ' + n.editedBy : '')") &&
   !/title="Resolved\$\{/.test(nudgeFn) && !/title="Edited\$\{/.test(nudgeFn));
-r.ok('sign-out passes the local quick-unlock device token so the server revokes that device',
-  appCode.includes("fd.append('deviceToken', unlockDeviceToken)") &&
-  appCode.includes("unlockRec && unlockRec.deviceToken"));
+r.ok('sign-out keeps the enrolled quick-unlock record on the device so it remains the login gate',
+  /function signOut\(\) \{[\s\S]{0,1200}fd\.append\('action', 'logout'\)[\s\S]{0,400}clearLocalAuth\(\);/.test(appCode) &&
+  !/fd\.append\('deviceToken'/.test((appCode.match(/function signOut\(\) \{[\s\S]*?\n\}/) || [''])[0]) &&
+  !/removeItem\('ipb_unlock'\)/.test((appCode.match(/function signOut\(\) \{[\s\S]*?\n\}/) || [''])[0]));
 
 r.finish();
 

@@ -674,8 +674,8 @@ r.ok('stage 1 without a code is its own branch before any verification',
   pl.indexOf('if (!suppliedCode)') > -1 && pl.indexOf('if (!suppliedCode)') < pl.lastIndexOf('loginOtpStep('));
 r.ok('the session is minted only after the code verifies',
   pl.lastIndexOf('loginOtpStep(') > -1 && pl.indexOf('var token = mintSession') > pl.lastIndexOf('loginOtpStep('));
-r.ok('an unknown or disabled email gets the same generic stage-1 answer',
-  /PWLESS_GENERIC_STAGE1/.test(pl) && /if \(!u \|\| userField\(u, 'status'\)\.toLowerCase\(\) === 'disabled'\)/.test(pl));
+r.ok('an unknown external or disabled email gets the same generic stage-1 answer',
+  /PWLESS_GENERIC_STAGE1/.test(pl) && /if \(disabledExisting \|\| \(!u && !domainEmployee\)\)/.test(pl));
 r.ok('the retired password lifecycle helpers are gone from backend.gs',
   !/function\s+(changePassword|forgotPassword|resetPassword|resetUserPassword|hashPassword|tempPasswordExpired|isTempPasswordAccount)\b/.test(code) &&
   !/TEMP_PW_TTL_DAYS/.test(code));
@@ -3094,12 +3094,12 @@ r.head('the refusal ladder is one function, so both halves cannot disagree');
 const gdoor = fnBody('googleAccountFor');
 r.ok('both Google doors go through it',
   /googleAccountFor\(googleCallerEmail\(\)\)/.test(fnBody('googleDoorCheck')) &&
-  /googleAccountFor\(v\.email\)/.test(fnBody('doGoogleIdExchange')));
+  /googleAccountFor\(v\.email, v\.name\)/.test(fnBody('doGoogleIdExchange')));
 r.ok('an empty identity is refused', /if \(!email\)/.test(gdoor));
 r.ok('a non-domain address is refused against CONFIG.ALLOWED_DOMAIN',
   /CONFIG\.ALLOWED_DOMAIN/.test(gdoor), (gdoor.match(/[^\n]*ALLOWED_DOMAIN[^\n]*/) || [''])[0]);
-r.ok('an address with no account is refused — there is still no self-signup',
-  /findUser\(email\)/.test(gdoor) && /No account found/.test(gdoor));
+r.ok('an in-domain address with no row is auto-provisioned for any @indrones.com account',
+  /findUser\(email\)/.test(gdoor) && /ensureDomainAccount\(email, displayName, 'google'\)/.test(gdoor) && !/No account found/.test(gdoor));
 r.ok('a disabled account is refused', /disabled/.test(gdoor));
 r.ok('a legacy mustChange flag no longer refuses the Google door',
   !/isTempPasswordAccount|tempPasswordExpired|mustChange/.test(gdoor));
@@ -3295,7 +3295,7 @@ r.ok('...and verifies the token against Google\'s own tokeninfo endpoint',
 r.ok('...checking aud, issuer, verified email and expiry itself',
   /info\.aud/.test(git) && /info\.iss/.test(git) && /info\.email_verified/.test(git) && /info\.exp/.test(git));
 r.ok('...then the SAME account ladder as the other Google door',
-  /googleAccountFor\(v\.email\)/.test(gib) &&
+  /googleAccountFor\(v\.email, v\.name\)/.test(gib) &&
   /return googleAccountFor\(googleCallerEmail\(\)\);/.test(fnBody('googleDoorCheck')));
 r.ok('...and the SAME mint, without carrying any client persistent flag',
   /mintGoogleSession\(c\.email, params\.device, params\.version\)/.test(gib));
@@ -3536,12 +3536,11 @@ r.ok('a re-run overwrites rather than creating a second file of the same name',
 // ── Security-audit hardening regressions ────────────────────────────────────
 r.head('audit hardening: session/device revocation, lock scope and upload bounds');
 const logoutBody = fnBody('doLogout');
-r.ok('explicit sign-out revokes the signing-out quick-unlock device server-side (or all account devices as fallback)',
-  /usersKey\(target\.email\) === email/.test(logoutBody) &&
-  /revokeDevicesForIn\(devs, email\)/.test(logoutBody) &&
-  /writeJsonLocked\('devices\.json', devs\)/.test(logoutBody) &&
-  logoutBody.indexOf("readJsonLocked('sessions.json')") < logoutBody.indexOf("readJsonLocked('devices.json')"),
-  (logoutBody.match(/[^\n]*revokeDevicesForIn[^\n]*/) || ['absent'])[0]);
+r.ok('sign-out revokes only the session and keeps quick unlock enrolled on the device',
+  /readJsonLocked\('sessions\.json'\)/.test(logoutBody) &&
+  /rec\.revokedAt = Date\.now\(\)/.test(logoutBody) &&
+  !/revokeDevicesForIn|devices\.json/.test(logoutBody),
+  (logoutBody.match(/[^\n]*devices\.json[^\n]*/) || ['none - quick unlock stays enrolled'])[0]);
 
 const rateBody = fnBody('rateIR');
 const rateLockAt = rateBody.indexOf('withRowLockOrThrow');

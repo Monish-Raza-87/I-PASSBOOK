@@ -1264,11 +1264,12 @@ head('the landing page offers two doors, stacked, each of them collapsible');
   const empForm = (empCard.match(/<form id="auth-form"[\s\S]*?<\/form>/) || [''])[0];
   ok('the employee door still owns the one #auth-form',
     (doorsBlock.match(/<form id="auth-form"/g) || []).length === 1 && empForm.length > 200);
-  ok('...with no login heading, opening directly on the three labelled options',
+  ok('...with no login heading, opening directly on the two entry options plus the hidden quick gate',
     !/auth-title|data-i18n="auth\.loginTitle"|LOG IN TO I-PASSBOOK/.test(empForm) &&
     /<p class="auth-option-label" data-i18n="auth\.optOtp">Option 1: OTP Based Login<\/p>/.test(empForm) &&
     /<p class="auth-option-label" data-i18n="auth\.optGoogle">Option 2: Sign in With Google Authentication<\/p>/.test(empForm) &&
-    /<p class="auth-option-label" data-i18n="auth\.optPasskey">Option 3: Fingerprint \/ Passkey Based Login<\/p>/.test(empForm));
+    /<p class="auth-option-label" data-i18n="auth\.optPasskey">Unlock with fingerprint \/ passkey<\/p>/.test(empForm) &&
+    !/Option 3:/.test(empForm));
   ok('...Option 1 holds the email field and Continue, in that order',
     /<div class="auth-option" id="auth-otp-option">[\s\S]*?<input class="form-input" type="email" id="auth-email"[\s\S]*?<button type="submit" class="btn" id="auth-signin-btn" data-i18n="auth\.continue">Continue<\/button>/.test(empForm));
   ok('...Options 2 and 3 follow in order, and the only filled action is Continue',
@@ -1280,7 +1281,7 @@ head('the landing page offers two doors, stacked, each of them collapsible');
     /id="auth-google-btn"[\s\S]*?data-i18n="auth\.sso">Sign in with Google Authentication<\/button>/.test(empForm) &&
     /id="auth-google-slot"/.test(empForm) &&
     /'auth\.sso':\s*'Sign in with Google Authentication'/.test(i18nJs));
-  ok('...and Option 3 is the fingerprint / passkey button, always present in the markup',
+  ok('...and the hidden quick gate carries the sole fingerprint / passkey button',
     /<div id="auth-quick" class="auth-option" style="display:none">[\s\S]*?id="auth-unlock-btn"[\s\S]*?data-i18n="auth\.unlock">Continue with fingerprint \/ passkey<\/button>/.test(empForm));
   ok('...with no "Continue with pattern" option and no "or" divider any more',
     !/auth-pattern-link/.test(empForm) && !/data-i18n="auth\.usePattern"/.test(empForm) &&

@@ -3467,6 +3467,23 @@ function createUserRow(email, name, createdBy, phone) {
   });
 }
 
+// Any @indrones.com employee can use I-PASSBOOK without an admin pre-creating the
+// row. Create it once, inside the row lock, keeping an existing row untouched
+// (especially a disabled one). `source` is recorded as createdBy for the audit.
+function ensureDomainAccount(email, name, source) {
+  var k = usersKey(email);
+  if (!k) return null;
+  var fallbackName = k.split('@')[0].replace(/[._-]+/g, ' ').trim();
+  return withRowLockOrThrow(function () {
+    var store = readJsonLocked('users.json') || {};
+    if (store[k]) return store[k];
+    var rec = newUserRecord(String(name || '').trim() || fallbackName, source || 'auto', '', Date.now());
+    store[k] = rec;
+    writeJsonLocked('users.json', store);
+    return rec;
+  });
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // RESET CODES — one generic store for the forgot-password flow. No external calls.
 // ──────────────────────────────────────────────────────────────────────────────
@@ -4384,13 +4401,16 @@ function passwordlessLogin(email, suppliedCode, device, version, wantResend, per
   if (locked) return locked;
 
   var u = findUser(email);
+  var domainEmployee = isIndronesDomainEmail(emailKey);
+  var disabledExisting = !!(u && userField(u, 'status').toLowerCase() === 'disabled');
 
   // STAGE 1 - email only, no code. Reuse the live reusable code if there is one;
   // otherwise issue + mail, all of it loginOtpStep's existing behaviour.
   if (!suppliedCode) {
-    // Unknown/disabled accounts get the uniform answer BEFORE the resend branch, so
-    // resend can never mail a code to a disabled account.
-    if (!u || userField(u, 'status').toLowerCase() === 'disabled') {
+    // Disabled, and non-domain accounts with no row, get the uniform answer BEFORE
+    // the resend branch. Any @indrones.com address may request a code; its row is
+    // created only after the code is verified, so typos leave no ghost accounts.
+    if (disabledExisting || (!u && !domainEmployee)) {
       return { status: 'ok', otpRequired: true, codeSent: false, message: PWLESS_GENERIC_STAGE1 };
     }
     // A RESEND asks for the code that is already out to be sent AGAIN, and it is the
@@ -4399,21 +4419,26 @@ function passwordlessLogin(email, suppliedCode, device, version, wantResend, per
       var again = resendLoginCode(email);
       if (again) return again;
     }
-    return loginOtpStep(email, '', userField(u, 'Name'), {});
+    return loginOtpStep(email, '', u ? userField(u, 'Name') : '', {});
   }
 
   // STAGE 2 - email + code. The code IS the credential. A wrong / expired / burned
   // code is answered by verifyAuthCode (inside loginOtpStep) - uniform for both a
   // real and an unknown email, since neither can hold a live code.
-  // Disabled, missing and wrong-code all get the same refusal as redeemCodeIn:
-  // stage 2 must not distinguish a disabled or purged account (or mint a session
-  // for one) from "no live code".
-  if (!u || userField(u, 'status').toLowerCase() === 'disabled') {
+  // Disabled, missing external and wrong-code all get the same refusal as
+  // redeemCodeIn: stage 2 must not distinguish a disabled or purged account (or mint
+  // a session for one) from "no live code".
+  if (disabledExisting || (!u && !domainEmployee)) {
     return { status: 'error', message: 'That sign-in code is not valid or has expired - request a new code.' };
   }
   var otpInfo = {};
-  var otpStep = loginOtpStep(email, suppliedCode, userField(u, 'Name'), otpInfo);
+  var otpStep = loginOtpStep(email, suppliedCode, u ? userField(u, 'Name') : '', otpInfo);
   if (otpStep) return otpStep;      // a refusal, not a verification
+  if (!u) {
+    try { u = ensureDomainAccount(emailKey, '', 'otp'); }
+    catch (e) { u = findUser(email); }
+    if (!u) return { status: 'error', message: 'Could not create your I-PASSBOOK account - try again.' };
+  }
 
   // Last-login stamp, then the audit line (carrying the code's age), then the mint.
   try {
@@ -4492,7 +4517,7 @@ function googleDoorCheck() {
 // The account ladder shared by BOTH Google doors: the old domain-scoped navigation
 // and the new ID-token door below. Returns {error} or {email, user}. Kept in one
 // place so the two doors can never give different answers for the same account.
-function googleAccountFor(rawEmail) {
+function googleAccountFor(rawEmail, displayName) {
   var email = usersKey(rawEmail);
   if (!email) {
     return { error: { status: 'error', message: 'Google did not report an account for this browser. Use your email and a sign-in code instead.' } };
@@ -4501,12 +4526,16 @@ function googleAccountFor(rawEmail) {
   if ((at === -1 ? '' : email.slice(at + 1)) !== CONFIG.ALLOWED_DOMAIN) {
     return { error: { status: 'error', message: 'Sign in with your @' + CONFIG.ALLOWED_DOMAIN + ' Google account, or use your email and a sign-in code instead.' } };
   }
-  // There is still NO self-signup. A Google account is an identity, not a
-  // membership: the admin provisions the row exactly as before, and this door
-  // cannot create one, re-enable one, or hand one a first password.
+  // Any active @indrones.com Google account may enter. The row is provisioned
+  // automatically on first sign-in (display name from Google when available);
+  // a disabled existing row is still refused and never reactivated here.
   var u = findUser(email);
   if (!u) {
-    return { error: { status: 'error', message: 'No account found for this email — ask an admin to create one.' } };
+    try { u = ensureDomainAccount(email, displayName, 'google'); }
+    catch (e) { u = findUser(email); }
+    if (!u) {
+      return { error: { status: 'error', message: 'Could not create your I-PASSBOOK account just now - try again.' } };
+    }
   }
   if (userField(u, 'status').toLowerCase() === 'disabled') {
     return { error: { status: 'error', message: 'This account has been disabled. Ask an admin to re-enable it.' } };
@@ -4948,15 +4977,25 @@ function verifyGoogleIdToken(idToken) {
   }
   var token = String(idToken || '').trim();
   if (!token) return { error: { status: 'error', message: 'Google sign-in did not return a token.' } };
-  var resp;
-  try {
-    resp = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' +
-      encodeURIComponent(token), { muteHttpExceptions: true });
-  } catch (e) {
-    return { error: { status: 'error', message: 'Could not verify Google sign-in just now — try again.' } };
+  var enc = encodeURIComponent(token);
+  // Try the primary tokeninfo host; if it answers anything other than 200 (or
+  // throws), try Google's v3 endpoint too so a transient host issue cannot dead-end
+  // the Google button.
+  var endpoints = [
+    'https://oauth2.googleapis.com/tokeninfo?id_token=' + enc,
+    'https://www.googleapis.com/oauth2/v3/tokeninfo?id_token=' + enc
+  ];
+  var resp = null, lastCode = 0, lastError = '';
+  for (var i = 0; i < endpoints.length; i++) {
+    try {
+      var r = UrlFetchApp.fetch(endpoints[i], { muteHttpExceptions: true });
+      lastCode = r ? r.getResponseCode() : 0;
+      if (r && lastCode === 200) { resp = r; break; }
+    } catch (e) { lastError = String((e && e.message) || e); }
   }
-  if (!resp || resp.getResponseCode() !== 200) {
-    return { error: { status: 'error', message: 'Google sign-in could not be verified — try again.' } };
+  if (!resp) {
+    var detail = lastCode ? ('HTTP ' + lastCode) : (lastError ? 'network' : 'no reply');
+    return { error: { status: 'error', message: 'Google sign-in could not be verified (' + detail + ') - try again.' } };
   }
   var info;
   try { info = JSON.parse(resp.getContentText()); } catch (e) { info = null; }
@@ -4974,7 +5013,7 @@ function verifyGoogleIdToken(idToken) {
   if (info.exp && Number(info.exp) <= Math.floor(Date.now() / 1000)) {
     return { error: { status: 'error', message: 'That Google sign-in has expired - try again.' } };
   }
-  return { email: usersKey(info.email), exp: Number(info.exp) || 0 };
+  return { email: usersKey(info.email), exp: Number(info.exp) || 0, name: String(info.name || '').trim() };
 }
 
 // A Google ID token is a bearer credential until its exp. Consume its hash once so
@@ -5015,7 +5054,7 @@ function consumeGoogleIdToken(idToken, expSec) {
 function doGoogleIdExchange(params) {
   var v = verifyGoogleIdToken(params.idToken);
   if (v.error) return v.error;
-  var c = googleAccountFor(v.email);
+  var c = googleAccountFor(v.email, v.name);
   if (c.error) return c.error;
   if (!consumeGoogleIdToken(params.idToken, v.exp)) {
     return { status: 'error', message: 'That Google sign-in has already been used - try signing in again.' };
@@ -5481,6 +5520,9 @@ function lookupSession(token) {
 // the session account is revoked rather than leaving a bearer credential alive.
 // Self-authenticating: revoking a token you already hold proves nothing else needed.
 function doLogout(sessionToken, deviceToken) {
+  // Signing out revokes only this session. An enrolled quick-unlock device stays
+  // enrolled so the same device can sign straight back in with fingerprint/pattern;
+  // "Remove quick unlock" is the separate explicit action that revokes a device.
   if (!sessionToken) return { status: 'ok' };
   var token = String(sessionToken).trim();
   try {
@@ -5488,27 +5530,12 @@ function doLogout(sessionToken, deviceToken) {
       var store = readJsonLocked('sessions.json');
       if (!store || !store.tokens || !store.tokens[token]) return;
       var rec = store.tokens[token] || {};
-      var email = usersKey(rec.email);
       if (!rec.revokedAt) {
         rec.revokedAt = Date.now();
         writeJsonLocked('sessions.json', store);
       }
-      if (email) {
-        var devs = readJsonLocked('devices.json');
-        if (devs && devs.devices && typeof devs.devices === 'object') {
-          var want = String(deviceToken || '').trim();
-          var changed = false;
-          var target = want ? devs.devices[want] : null;
-          if (target && usersKey(target.email) === email) {
-            if (!target.revokedAt) { target.revokedAt = Date.now(); changed = true; }
-          } else if (revokeDevicesForIn(devs, email)) {
-            changed = true;
-          }
-          if (changed) writeJsonLocked('devices.json', devs);
-        }
-      }
     });
-  } catch (e) { /* non-fatal — the client clears its own copy either way */ }
+  } catch (e) { /* non-fatal - the client clears its own copy either way */ }
   return { status: 'ok' };
 }
 

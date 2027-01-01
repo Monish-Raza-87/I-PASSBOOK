@@ -588,14 +588,13 @@
               <p class="auth-option-label" data-i18n="auth.optGoogle">Option 2: Sign in With Google Authentication</p>
               <button type="button" class="btn btn-secondary" id="auth-google-btn" style="display:none" data-i18n="auth.sso">Sign in with Google Authentication</button>
               <div id="auth-google-slot" class="auth-google-slot" style="display:none"></div>
-              <button type="button" class="btn btn-secondary auth-google-chooser" id="auth-google-chooser" style="display:none">Use Google account chooser instead</button>
             </div>
 
-            <!-- Option 3: fingerprint / passkey quick unlock. Shown on every entry
-                 screen; a tap on a device without an enrolment explains how to add
-                 one. The old "Continue with pattern" option is gone from this list. -->
+            <!-- Quick unlock gate. Hidden on a device with no enrolment; when
+                 fingerprint/passkey is enrolled this is the ONLY employee login gate
+                 (OTP and Google are hidden). A pattern device opens the canvas below. -->
             <div id="auth-quick" class="auth-option" style="display:none">
-              <p class="auth-option-label" data-i18n="auth.optPasskey">Option 3: Fingerprint / Passkey Based Login</p>
+              <p class="auth-option-label" data-i18n="auth.optPasskey">Unlock with fingerprint / passkey</p>
               <button type="button" class="btn btn-secondary" id="auth-unlock-btn" data-i18n="auth.unlock">Continue with fingerprint / passkey</button>
               <!-- The explanation, IN THE PAGE rather than in a tooltip or a toast: it
                    is four steps long, and a toast that has gone before it is read is the

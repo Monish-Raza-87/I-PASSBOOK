@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v237';
+const APP_VERSION = 'v238';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -2267,7 +2267,7 @@ function loadStoredUser() {
 // code is a screen of its own (`#code-view`), reached by submitting this one.
 let _authFormWired = false;
 let _authMode = 'email';     // 'email' | 'unlock' | 'pattern'
-let _quickPrompted = false;   // auto-trigger the fingerprint prompt once per screen
+let _unlockAttemptSeq = 0;   // cancels stale WebAuthn/pattern results after leaving a gate
 
 // ─── THE CODE STEP'S STATE ────────────────────────────────────────────────────
 // Which door asked for the code and the address it was sent to. The code is the
@@ -2659,7 +2659,6 @@ function showAuth() {
   // is set, open the card straight onto its fingerprint/pattern screen instead of
   // the landing doors and never ask for OTP/Google.
   const quickMode = quickUnlockReadyFor() || 'email';
-  _quickPrompted = false;
   // THE FILM LAYER IS A SIBLING NOW, so this function has to decide two separate
   // things: whether the film is on screen, and whether the spotlight card is open over
   // it. At boot the answer is "film yes, card no" — the landing is the screen. Coming
@@ -2714,23 +2713,11 @@ function showAuth() {
   // code lives on its own screen now (openCodeView) and is only ever reached from a
   // form that was actually submitted, which is a stronger guarantee than the old
   // "never default to 'otp'" rule it replaces.
-  // Fingerprint opens its unlock panel and prompts immediately; pattern opens a
-  // drawable canvas directly. Only when neither is enrolled does the entry screen
-  // show the two options (email OTP and Google).
+  // Fingerprint opens its one-button unlock panel; pattern opens a drawable
+  // canvas directly. No automatic system prompt: the user taps once, and the
+  // email/Google fallback link is always right there.
   setAuthMode(quickMode);
   if (quickMode === 'pattern') patternForUnlock();
-  if (quickMode === 'unlock') {
-    try {
-      if (typeof HTMLElement !== 'undefined' && document.body instanceof HTMLElement) {
-        setTimeout(() => {
-          if (_authMode === 'unlock' && !_quickPrompted) {
-            _quickPrompted = true;
-            try { submitUnlock('fingerprint'); } catch (e) { /* the visible button still works */ }
-          }
-        }, 350);
-      }
-    } catch (e) { /* ignore */ }
-  }
 
   const err = document.getElementById('auth-error');
   if (err) { err.textContent = ''; err.style.display = 'none'; }
@@ -3208,6 +3195,7 @@ function deviceRevokeBackend(deviceToken) {
 // wrong gesture cannot even attempt a server guess on the token.
 async function submitUnlock(method, patternSeq) {
   const rec = loadUnlock();
+  const attempt = ++_unlockAttemptSeq;
   if (method === 'pattern') {
     // An incomplete draw is not an attempt — the engine never calls back with
     // fewer than PATTERN_MIN_DOTS dots, so this is only the belt to that brace.
@@ -3246,8 +3234,9 @@ async function submitUnlock(method, patternSeq) {
     warmBackend();
     patternBusy(true);
     const drawn = await patternHashOf(patternSeq);
+    if (attempt !== _unlockAttemptSeq) return;
     if (drawn !== rec.patternHash) {
-      setAuthError('Wrong pattern — try again.');
+      setAuthError('Wrong pattern - try again.');
       resetPatternCanvas();
       return;
     }
@@ -3307,7 +3296,7 @@ async function submitUnlock(method, patternSeq) {
       const opts = {
         challenge,
         userVerification: 'required',
-        timeout: 60000,
+        timeout: 20000,
         allowCredentials: [{
           id: bytesFromB64url(rec.credentialId),
           type: 'public-key',
@@ -3315,20 +3304,22 @@ async function submitUnlock(method, patternSeq) {
         }],
       };
       const cred = await navigator.credentials.get({ publicKey: opts });
+      if (attempt !== _unlockAttemptSeq) return;
       // A resolved-to-null `get()` is vanishingly rare (the spec throws instead),
       // but it is not a cancellation and must not borrow that word.
       if (!cred) {
         unlockIdle();
-        setAuthError('No fingerprint was accepted — try again, or use your email code.');
+        setAuthError('No fingerprint was accepted - try again, or use your email code.');
         return;
       }
     } catch (e) {
+      if (attempt !== _unlockAttemptSeq) return;
       unlockIdle();
       // `true` and not `!!rec.credentialId`: the guard above returns unless there IS an
       // id, so every failure reaching here was a request that named a specific key. The
       // parameter stays because it is what tells the NotAllowedError branch whether a
       // sub-second return means "this device lost the key" rather than "the sheet was
-      // dismissed" — a distinction the spec refuses to make for us.
+      // dismissed" - a distinction the spec refuses to make for us.
       setAuthError(fingerprintErrorMessage(e, true, Date.now() - startedAt));
       return;
     }
@@ -3342,21 +3333,23 @@ async function submitUnlock(method, patternSeq) {
   const patternish = (method === 'pattern');
 
   postAuth('deviceUnlock', { deviceToken: rec.deviceToken, email: rec.email, method, device: deviceLabel(), version: APP_VERSION }).then(d => {
+    if (attempt !== _unlockAttemptSeq) return;
     unlockIdle();
     if (d && d.status === 'ok' && d.sessionToken) { finishAuth(rec.email, d); return; }
-    setAuthError((d && d.message) || 'Unlock failed — sign in with your email and code.');
+    setAuthError((d && d.message) || 'Unlock failed - sign in with your email and code.');
     // Idle title, NOT a verdict. The canvas goes back to asking for a pattern and the
-    // error line above carries what happened — which is exactly how the wrong-draw
+    // error line above carries what happened - which is exactly how the wrong-draw
     // path already behaves a dozen lines up. Giving this one its own "that pattern did
     // not match" title was worse than redundant: the pattern is checked HERE, against
-    // the stored hash, so a refusal from the backend is never a wrong pattern — it is a
+    // the stored hash, so a refusal from the backend is never a wrong pattern - it is a
     // device token the backend no longer accepts. The title would have blamed the
     // person's gesture for the server's answer, and disagreed with the line above it.
     if (patternish) resetPatternCanvas();
   }).catch(() => {
+    if (attempt !== _unlockAttemptSeq) return;
     unlockIdle();
     if (patternish) resetPatternCanvas();
-    setAuthError('Could not reach the backend — use your email and code.');
+    setAuthError('Could not reach the backend - use your email and code.');
   });
 }
 
@@ -3913,9 +3906,18 @@ function maybePromptQuickUnlock(email) {
 // 'unlock' renders the same entry screen, and 'pattern' is kept only for a device
 // that already enrolled pattern-only quick unlock. There is no password mode.
 function setAuthMode(mode) {
+  const changed = _authMode !== mode;
   _authMode = mode;
+  if (changed) _unlockAttemptSeq++;
   const set = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
   hideMethodInactiveNote();
+  // Leaving or entering a quick-unlock gate must leave its button usable and
+  // cancel any stale fingerprint/pattern result from the previous screen.
+  const unlockBtn = document.getElementById('auth-unlock-btn');
+  if (unlockBtn && mode !== 'unlock') {
+    unlockBtn.disabled = false;
+    unlockBtn.textContent = tFloor('auth.unlock', 'Continue with fingerprint / passkey');
+  }
 
   // 'email' is the two-option entry screen (email OTP + Google). 'unlock' and
   // 'pattern' are the sole quick-unlock gate when this device has one enrolled;
@@ -3927,6 +3929,7 @@ function setAuthMode(mode) {
   set('auth-quick', mode === 'unlock');
   set('auth-pattern', mode === 'pattern');
   set('auth-back-link', !entry);
+  set('auth-quick-reset', !entry);
   const backOut = document.getElementById('auth-back-link');
   if (backOut) backOut.textContent = 'Use email / Google instead';
   // GIS is the primary Google door on every device (browser and installed PWA):
@@ -4006,6 +4009,14 @@ function wireAuthForm() {
   // The back door exists on pattern; 'email' is the screen it is a variation of.
   const backLink = document.getElementById('auth-back-link');
   if (backLink) backLink.addEventListener('click', () => setAuthMode('email'));
+  const quickReset = document.getElementById('auth-quick-reset');
+  if (quickReset) quickReset.addEventListener('click', () => {
+    clearUnlock();
+    if (typeof syncQuickUnlockMenu === 'function') syncQuickUnlockMenu();
+    setAuthMode('email');
+    setAuthError('');
+    showToast('Quick unlock removed from this device. Sign in with email or Google.');
+  });
   const googleBtn = document.getElementById('auth-google-btn');
   if (googleBtn) googleBtn.addEventListener('click', submitGoogleSignIn);
 

@@ -19,7 +19,7 @@
 // the "update available" notice. That comparison is only meaningful because the
 // two numbers are pinned together — which is why the pin is load-bearing and not
 // just a tidy convention.
-const APP_VERSION = 'v238';
+const APP_VERSION = 'v239';
 
 // Fill every version slot on the page. One writer, so there is one place to look
 // when the number is wrong — the slots themselves are static markup, present on
@@ -3701,7 +3701,7 @@ async function startPatternEnrollment(whyNot) {
     showToast((reg && reg.message) || 'Registering this device failed - try again.');
     return;
   }
-  openPatternSetup(whyNot, reg.deviceToken);
+  openPatternSetup(whyNot, reg.deviceToken, false, true);
 }
 function offerRemoveUnlock() {
   const st = loadUnlock();
@@ -3809,7 +3809,7 @@ function scheduleQuickUnlockOffer() {
 // so anything printed behind it is a message that was written and never read. It
 // goes in `#pattern-setup-note`, the same slot the mismatch message already uses, and
 // the first draw clears it — by then it has been read or it is no longer needed.
-function openPatternSetup(whyNot, deviceToken) {
+function openPatternSetup(whyNot, deviceToken, replaceFingerprint, revokeOnCancel) {
   if (document.getElementById('pattern-setup-overlay')) return;
   {
     const mine = (currentUser && currentUser.email) || '';
@@ -3859,7 +3859,7 @@ function openPatternSetup(whyNot, deviceToken) {
           showToast('This quick-unlock record belongs to another account - nothing was saved.');
           return;
         }
-        if (rec && rec.credentialId) {
+        if (rec && rec.credentialId && !replaceFingerprint) {
           ov.remove();
           showToast('Fingerprint unlock is already set on this device. Remove it first to use a pattern instead.');
           return;
@@ -3870,6 +3870,7 @@ function openPatternSetup(whyNot, deviceToken) {
           showToast('Registering this device failed - try again.');
           return;
         }
+        // saveUnlock keeps exactly ONE method: saving pattern drops credentialId/transports.
         saveUnlock({ email: mine || (rec && rec.email) || '', mode: 'pattern',
                      deviceToken: token, patternHash: first });
         ov.remove();
@@ -3884,7 +3885,7 @@ function openPatternSetup(whyNot, deviceToken) {
   });
   ov.querySelector('#pattern-setup-cancel').addEventListener('click', () => {
     ov.remove();
-    if (deviceToken) deviceRevokeBackend(deviceToken);
+    if (revokeOnCancel !== false && deviceToken) deviceRevokeBackend(deviceToken);
   });
 }
 
@@ -3930,6 +3931,7 @@ function setAuthMode(mode) {
   set('auth-pattern', mode === 'pattern');
   set('auth-back-link', !entry);
   set('auth-quick-reset', !entry);
+  set('auth-use-pattern', mode === 'unlock');
   const backOut = document.getElementById('auth-back-link');
   if (backOut) backOut.textContent = 'Use email / Google instead';
   // GIS is the primary Google door on every device (browser and installed PWA):
@@ -4016,6 +4018,12 @@ function wireAuthForm() {
     setAuthMode('email');
     setAuthError('');
     showToast('Quick unlock removed from this device. Sign in with email or Google.');
+  });
+  const usePattern = document.getElementById('auth-use-pattern');
+  if (usePattern) usePattern.addEventListener('click', () => {
+    const rec = loadUnlock();
+    if (!rec || !rec.deviceToken) return;
+    openPatternSetup('Fingerprint did not work - draw a pattern to use instead on this device.', rec.deviceToken, true, false);
   });
   const googleBtn = document.getElementById('auth-google-btn');
   if (googleBtn) googleBtn.addEventListener('click', submitGoogleSignIn);

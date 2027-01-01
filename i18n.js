@@ -211,7 +211,7 @@
     'auth.continue':       'Continue',
     'auth.optOtp':         'Option 1: OTP Based Login',
     'auth.optGoogle':      'Option 2: Sign in With Google Authentication',
-    'auth.optPasskey':     'Option 3: Fingerprint / Passkey Based Login',
+    'auth.optPasskey':     'Unlock with fingerprint / passkey',
     // The same button in its other two states, and both are written by app.js rather
     // than by the markup — which is why neither was translated until 2026-10-08 and why
     // they are called out here. `auth.signIn` is the password door's label; the other two
@@ -646,7 +646,7 @@
     'auth.continue':       'जारी रखें',
     'auth.optOtp':         'विकल्प 1: OTP आधारित लॉगिन',
     'auth.optGoogle':      'विकल्प 2: Google प्रमाणीकरण से साइन इन करें',
-    'auth.optPasskey':     'विकल्प 3: फ़िंगरप्रिंट / पासकी आधारित लॉगिन',
+    'auth.optPasskey':     'फ़िंगरप्रिंट / पासकी से अनलॉक करें',
     'auth.sending':        'भेजा जा रहा है…',
     'auth.sso':            'Google प्रमाणीकरण से साइन इन करें',
     'auth.unlock':         'फ़िंगरप्रिंट / पासकी से जारी रखें',
